@@ -1,6 +1,4 @@
-"""Constants for the distance pipeline, ported from Ecobalyse's
-data/common/distances/compute_distances.py (MTES-MCT/ecobalyse, MIT license).
-"""
+"""Constants for the transport journey pipeline."""
 
 import pathlib
 
@@ -12,14 +10,9 @@ OUTPUT_DIR = DATA_DIR / "output"
 
 COUNTRY_LIST_CSV = RAW_DIR / "country_list.csv"
 RECONCILIATION_REPORT_JSON = RAW_DIR / "reconciliation_report.json"
-DISTANCES_PAIRS_JSONL = RAW_DIR / "distances_pairs.jsonl"
-DISTANCES_RAW_JSON = RAW_DIR / "distances_raw.json"
-FAILED_SEA_PAIRS_LOG = RAW_DIR / "failed_sea_pairs.log"
 
 OUTPUT_WIDE_CSV = OUTPUT_DIR / "transport_distances.csv"
-OUTPUT_LONG_CSV = OUTPUT_DIR / "transport_distances_long.csv"
 
-ECOBALYSE_TRANSPORTS_JSON = EXTERNAL_DIR / "transports.json"
 WORLD_PORT_INDEX_JSON = EXTERNAL_DIR / "world_port_index.json"
 OURAIRPORTS_CSV = EXTERNAL_DIR / "ourairports_airports.csv"
 
@@ -29,29 +22,13 @@ OURAIRPORTS_CSV = EXTERNAL_DIR / "ourairports_airports.csv"
 # (Darien Gap, UK-IE, Tokyo-Seoul, Havana-Miami, India-China). Observed
 # country-centroid snap distances were <150km in all tested cases.
 RAIL_DATASET_NAME = "world_railways"
-RAIL_MAX_SNAP_KM = 200
-
-# Curated post-hoc null-outs for routed rail connections found to be bogus
-# (e.g. a snap that lands in the "right" component but represents a
-# real-world gap scgraph's data doesn't capture). Empty after the spike
-# found no false positives - populate only if one is found later. Unlike
-# CONNECTIVITY_ADD/CUT_EDGES (which edit a land-border adjacency graph),
-# these are applied as a post-hoc override on the routed result, since rail
-# connectivity comes from scgraph's own network graph, not our adjacency
-# model.
-RAIL_CUT_EDGES = []
-
-FAILED_RAIL_PAIRS_LOG = RAW_DIR / "failed_rail_pairs.log"
 
 # --- unified multi-modal journey graph ---
-# Real network datasets used for the journey graph specifically (separate
-# from the simplified road model in road_graph.py and the searoute package
-# used for the standalone sea_km candidate column, both of which stay
-# untouched). Validated via scripts/spike_road_graph.py and
-# scripts/spike_sea_graph.py: world_highways has 1198 real components (no
-# false positives across known-impossible pairs); marnet is a single
-# connected component (correct - oceans are all physically linked) with
-# plausible distances on known shipping lanes.
+# Real network datasets the journey graph is built from. Validated via
+# scripts/spike_road_graph.py and scripts/spike_sea_graph.py: world_highways
+# has 1198 real components (no false positives across known-impossible
+# pairs); marnet is a single connected component (correct - oceans are all
+# physically linked) with plausible distances on known shipping lanes.
 ROAD_JOURNEY_DATASET_NAME = "world_highways"
 SEA_JOURNEY_DATASET_NAME = "marnet"
 
@@ -74,9 +51,8 @@ JOURNEYS_PAIRS_JSONL = RAW_DIR / "journeys_pairs.jsonl"
 JOURNEYS_RAW_JSON = RAW_DIR / "journeys_raw.json"
 FAILED_JOURNEY_PAIRS_LOG = RAW_DIR / "failed_journey_pairs.log"
 
-# road and air distance is longer than geodesic distance so we apply a circuity factor
+# air distance is longer than geodesic distance so we apply a circuity factor
 # from https://www.plancarbonegeneral.com/approches-sectorielles/produit-generique/fret-amont-et-aval
-ROAD_CIRCUITY_FACTOR = 1.21
 AIR_CIRCUITY_FACTOR = 1.05
 
 # Self-distance (intra-country domestic transport) is computed per country
@@ -89,33 +65,15 @@ SELF_DISTANCE_DISK_COEFFICIENT = 0.5108
 
 # Fallback self-distance used only if a country's area is unavailable even
 # after MANUAL_AREAS backfill (should not happen for the current 246-country
-# list). Ported from Ecobalyse's original flat constant.
+# list).
 SELF_DISTANCE_FALLBACK = {"road": 500, "sea": None, "air": 500, "rail": 500}
 
-# Supplementary edges added because even if some countries are separated by
-# water, transport is possible by short ferry.
-CONNECTIVITY_ADD_EDGES = [
-    ("ES", "MA"),  # Gibraltar strait ferry
-]
-
-# Edges removed because a land border exists on paper but no through road
-# route does.
-CONNECTIVITY_CUT_EDGES = [
-    ("FR", "BR"),  # French Guiana land border, not a mainland-France road route
-    ("FR", "SR"),  # French Guiana - Suriname, idem
-    ("PA", "CO"),  # Darien Gap: no road between North and South America
-]
-
-# Ecobalyse-inherited limitation: no other real-world ferry connections
-# (UK-IE, JP-KR, LK-IN, etc.) are modeled. Islands/archipelago states without
-# a curated override above will get road=null to every other country.
-
-# countryinfo has an entry (name, ISO codes, borders) for these but no
-# `latlng` centroid. Approximate geographic centroids supplied manually
-# (lat, lon) so these aren't silently dropped from the matrix - all are real,
-# populated trade partners. Deliberately NOT covering AQ (Antarctica), BV
-# (Bouvet Island) or UM (US Minor Outlying Islands): uninhabited/no
-# meaningful trade relevance, left skipped.
+# countryinfo has an entry (name, ISO codes) for these but no `latlng`
+# centroid. Approximate geographic centroids supplied manually (lat, lon) so
+# these aren't silently dropped from the matrix - all are real, populated
+# trade partners. Deliberately NOT covering AQ (Antarctica), BV (Bouvet
+# Island) or UM (US Minor Outlying Islands): uninhabited/no meaningful trade
+# relevance, left skipped.
 MANUAL_CENTROIDS = {
     "AX": (60.1785, 19.9156),  # Aland Islands
     "BL": (17.9000, -62.8333),  # Saint Barthelemy

@@ -71,14 +71,14 @@ def load_ports(
     lat/lon), kept for diagnostics/spot-checking.
 
     `countries`: list of prepared country dicts (alpha_2, lat, lon) as
-    produced by compute_distances.load_countries - required to resolve
+    produced by country_list.load_countries - required to resolve
     "Netherlands Antilles" entries by nearest centroid. Loaded fresh if not
     provided.
     """
     if countries is None:
-        from transport import compute_distances
+        from transport import country_list
 
-        countries = compute_distances.load_countries()
+        countries = country_list.load_countries()
     countries_by_alpha2 = {c["alpha_2"]: c for c in countries}
     our_countries_by_name = {c.get("name", ""): c["alpha_2"] for c in countries if c.get("name")}
     our_countries_by_lower_name = {n.lower(): a2 for n, a2 in our_countries_by_name.items()}

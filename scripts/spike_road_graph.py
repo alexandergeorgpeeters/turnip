@@ -1,8 +1,7 @@
 """S1: diagnostic spike for scgraph's bundled `world_highways` geograph -
-mirrors spike_rail_graph.py exactly, for the real road network that the
-unified journey graph will use (separate from road_graph.py's simplified
-geodesic+circuity model, which stays untouched for the standalone road_km
-candidate column).
+mirrors spike_rail_graph.py exactly, for the real road network the unified
+journey graph is built from (see network_graph.load_road_geograph /
+journey.py).
 
 Usage: python scripts/spike_road_graph.py
 """

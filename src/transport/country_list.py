@@ -1,8 +1,8 @@
 """Build the canonical country list: all ISO 3166-1 countries (via
-`pycountry`), joined to centroid + land-border data from `countryinfo`.
+`pycountry`), joined to centroid + area data from `countryinfo`.
 
 Writes:
-- data/raw/country_list.csv          resolved alpha2/alpha3/name/lat/lon/borders
+- data/raw/country_list.csv          resolved alpha2/alpha3/name/lat/lon/area_km2
 - data/raw/reconciliation_report.json mismatches between the two sources
 """
 
@@ -27,9 +27,9 @@ def build_country_list():
     """Return (resolved_countries, report).
 
     resolved_countries: list of dicts with alpha_2, alpha_3, name, lat, lon,
-    borders (list of alpha-3 codes), area_km2 (float or None) - only
-    countries with both a centroid and a pycountry<->countryinfo match are
-    included (missing area alone does not exclude a country).
+    area_km2 (float or None) - only countries with both a centroid and a
+    pycountry<->countryinfo match are included (missing area alone does not
+    exclude a country).
 
     report: dict with 'missing_from_countryinfo' (pycountry alpha-2 codes with
     no countryinfo match), 'missing_latlng' (matched but no centroid data),
@@ -71,7 +71,6 @@ def build_country_list():
                 "name": country.name,
                 "lat": latlng[0],
                 "lon": latlng[1],
-                "borders": info.borders(),
                 "area_km2": area_km2,
             }
         )
@@ -94,19 +93,35 @@ def build_country_list():
 def write_country_list(resolved, path=config.COUNTRY_LIST_CSV):
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(
-            f,
-            fieldnames=["alpha_2", "alpha_3", "name", "lat", "lon", "borders", "area_km2"],
-        )
+        writer = csv.DictWriter(f, fieldnames=["alpha_2", "alpha_3", "name", "lat", "lon", "area_km2"])
         writer.writeheader()
         for row in resolved:
-            writer.writerow({**row, "borders": ";".join(row["borders"])})
+            writer.writerow(row)
 
 
 def write_reconciliation_report(report, path=config.RECONCILIATION_REPORT_JSON):
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, ensure_ascii=False)
+
+
+def load_countries(path=config.COUNTRY_LIST_CSV):
+    """Read country_list.csv back into a list of {alpha_2, alpha_3, name,
+    lat, lon, area_km2} dicts (lat/lon/area_km2 parsed to float)."""
+    with open(path, newline="", encoding="utf-8") as f:
+        countries = [
+            {
+                "alpha_2": row["alpha_2"],
+                "alpha_3": row["alpha_3"],
+                "name": row["name"],
+                "lat": float(row["lat"]),
+                "lon": float(row["lon"]),
+                "area_km2": float(row["area_km2"]) if row["area_km2"] else None,
+            }
+            for row in csv.DictReader(f)
+        ]
+    countries.sort(key=lambda c: c["alpha_2"])
+    return countries
 
 
 if __name__ == "__main__":

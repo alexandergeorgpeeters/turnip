@@ -2,12 +2,11 @@
 sane, realistically-segmented global rail network, or does it silently
 "teleport" across real-world gaps (oceans, the Darien Gap, gauge breaks)?
 
-This is the go/no-go gate for the rail feature (see the implementation plan)
-- run this BEFORE building rail_graph.py, and use its output to set
-config.RAIL_MAX_SNAP_KM and the initial config.RAIL_CUT_EDGES contents.
+This validates the rail sub-network the unified journey graph is built from
+(see network_graph.load_rail_geograph / journey.py).
 
 Kept as a standing diagnostic tool, not deleted after first use - re-run
-whenever scgraph's dataset updates or RAIL_MAX_SNAP_KM needs revisiting.
+whenever scgraph's dataset updates.
 
 Usage: python scripts/spike_rail_graph.py
 """

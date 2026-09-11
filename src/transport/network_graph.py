@@ -3,11 +3,9 @@ of scgraph's real road/rail/sea networks, plus a synthetic complete graph
 for air (no real flight-route dataset exists anywhere). See journey.py for
 how these get merged into one combined graph.
 
-Road uses world_highways (real OSM road topology) rather than
-road_graph.py's simplified geodesic+circuity model - that model, and the
-standalone road_km candidate column it drives, are untouched by this
-module. Same for sea: this uses scgraph's marnet dataset rather than the
-searoute package used for the standalone sea_km column.
+Road comes from world_highways (real OSM road topology), rail from
+world_railways, sea from marnet - all three real scgraph-hosted network
+datasets.
 """
 
 import copy
@@ -28,12 +26,24 @@ def load_road_geograph():
     return GeoGraph.load_geograph(config.ROAD_JOURNEY_DATASET_NAME)
 
 
+_rail_geograph = None
+
+
+def load_rail_geograph():
+    """Lazily load & cache the world_railways GeoGraph as a process-local
+    singleton - expensive (~3-5s, ~275k nodes) to reload per call."""
+    global _rail_geograph
+    if _rail_geograph is None:
+        _rail_geograph = GeoGraph.load_geograph(config.RAIL_DATASET_NAME)
+    return _rail_geograph
+
+
 def scale_geograph_weights(geograph, factor):
     """Return a NEW GeoGraph with every edge weight multiplied by factor -
     encodes relative mode cost before merging into the combined graph.
     Leaves the original geograph (and its stored real-km weights) untouched,
-    so it stays independently usable elsewhere (e.g. rail_graph.py's
-    load_rail_geograph() singleton is never scaled in place)."""
+    so it stays independently usable elsewhere (e.g. load_rail_geograph()'s
+    singleton is never scaled in place)."""
     scaled_graph = [
         {neighbor: weight * factor for neighbor, weight in edges.items()}
         for edges in geograph.graph_object.graph

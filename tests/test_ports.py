@@ -3,11 +3,11 @@ import json
 from transport import ports
 
 FAKE_COUNTRIES = [
-    {"alpha_2": "FR", "alpha_3": "FRA", "name": "France", "lat": 46.0, "lon": 2.0, "borders": []},
-    {"alpha_2": "AW", "alpha_3": "ABW", "name": "Aruba", "lat": 12.5, "lon": -69.97, "borders": []},
-    {"alpha_2": "CW", "alpha_3": "CUW", "name": "Curacao", "lat": 12.17, "lon": -68.99, "borders": []},
-    {"alpha_2": "SX", "alpha_3": "SXM", "name": "Sint Maarten", "lat": 18.04, "lon": -63.05, "borders": []},
-    {"alpha_2": "BQ", "alpha_3": "BES", "name": "Bonaire", "lat": 12.18, "lon": -68.25, "borders": []},
+    {"alpha_2": "FR", "alpha_3": "FRA", "name": "France", "lat": 46.0, "lon": 2.0},
+    {"alpha_2": "AW", "alpha_3": "ABW", "name": "Aruba", "lat": 12.5, "lon": -69.97},
+    {"alpha_2": "CW", "alpha_3": "CUW", "name": "Curacao", "lat": 12.17, "lon": -68.99},
+    {"alpha_2": "SX", "alpha_3": "SXM", "name": "Sint Maarten", "lat": 18.04, "lon": -63.05},
+    {"alpha_2": "BQ", "alpha_3": "BES", "name": "Bonaire", "lat": 12.18, "lon": -68.25},
 ]
 
 

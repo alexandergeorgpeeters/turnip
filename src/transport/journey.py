@@ -29,7 +29,7 @@ import geopy.distance
 from geokdtree import GeoKDTree
 from tqdm import tqdm
 
-from transport import config, network_graph, rail_graph
+from transport import config, network_graph
 
 _NOT_CONNECTED_MARKER = "not connected"
 
@@ -89,7 +89,7 @@ def build_combined_graph(ports_list, airports_list):
     bridges directly to sea)."""
     sea = network_graph.scale_geograph_weights(network_graph.load_sea_geograph(), config.SEA_COST_FACTOR)
     road = network_graph.scale_geograph_weights(network_graph.load_road_geograph(), config.ROAD_COST_FACTOR)
-    rail = network_graph.scale_geograph_weights(rail_graph.load_rail_geograph(), config.RAIL_COST_FACTOR)
+    rail = network_graph.scale_geograph_weights(network_graph.load_rail_geograph(), config.RAIL_COST_FACTOR)
     air = network_graph.scale_geograph_weights(
         network_graph.build_air_geograph(airports_list), config.AIR_COST_FACTOR
     )
@@ -207,7 +207,7 @@ def journey_for_pair(combined, mode_ranges, component_of, lat_a, lon_a, lat_b, l
             output_path=True,
             silent=True,
         )
-    except Exception as e:  # noqa: BLE001 - deliberately broad, mirrors rail_graph.py
+    except Exception as e:  # noqa: BLE001 - deliberately broad, same posture as scgraph's own error handling
         return {**_UNDECIDABLE_FIELDS, "undecidable_reason": f"{type(e).__name__}: {e}"}
 
     path = result["path"]
@@ -304,8 +304,8 @@ def _load_existing_keys(path):
 def compute_all_journeys(countries, ports_list, airports_list, resume=True):
     """Compute journeys for all UNORDERED country pairs, checkpointing each
     result to journeys_pairs.jsonl as it's produced (resumable). Only one
-    direction is stored per unordered pair, like distances_raw.json - the
-    combined graph is undirected/symmetric (confirmed empirically: A->B and
+    direction is stored per unordered pair - the combined graph is
+    undirected/symmetric (confirmed empirically: A->B and
     B->A give identical road/rail/sea/air/total km, differing only in
     mode_sequence's traversal order, which postprocess.py's lookup reverses
     for the flipped direction), so computing both directions would be
@@ -398,8 +398,8 @@ def retry_undecidable_journeys(countries, ports_list, airports_list, jsonl_path=
 
 def fold_journeys_to_nested(jsonl_path=config.JOURNEYS_PAIRS_JSONL):
     """{from: {to: {mode_sequence, road_km, rail_km, sea_km, air_km,
-    transfer_km, total_km, undecidable_reason}}} - one direction per
-    unordered pair, matching distances_raw.json's convention."""
+    transfer_km, total_km, undecidable_reason}}} - one direction stored per
+    unordered pair (see compute_all_journeys)."""
     nested = {}
     with open(jsonl_path, encoding="utf-8") as f:
         for line in f:

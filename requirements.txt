@@ -1,8 +1,6 @@
 pycountry
 countryinfo
-searoute
 scgraph
 geopy
 pandas
-networkx
 tqdm
