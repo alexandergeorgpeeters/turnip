@@ -329,3 +329,63 @@ see `scripts/spike_rail_graph.py` / `scripts/spike_road_graph.py` /
 their own (connectivity-plausibility and hand-picked-pair based, not
 Ecobalyse-diff based) validation instead. Results: see
 `data/raw/ecobalyse_diff_report.csv` after running.
+
+## Roadmap / wish list
+
+Not implemented — ideas for future work, roughly in the order they'd
+probably get tackled:
+
+1. **Sub-national legs via Earth Observation crop data.** Right now every
+   distance is country-centroid to country-centroid. A real product's
+   transport chain has three distinct roles — farming, processing,
+   consumption — each with its own location, which EO-derived crop-location
+   data (e.g. cropland/crop-type maps like ESA WorldCereal or similar) could
+   pin down more precisely than a country centroid. The key shift: these
+   EO-derived points **replace** the country centroid for whichever role
+   applies, rather than getting added on top of it — a product's chain
+   becomes farming-point → processing-point → consumption-point, each an
+   actual location, not a country. When all three roles fall in the same
+   country this reduces to sub-national legs within it (farm→processing,
+   processing→retail, as one might first picture it); when they don't
+   (grown in country A, processed in country B, consumed in country C), the
+   chain spans multiple countries and each leg routes point-to-point across
+   whichever countries are actually involved. This is the biggest item
+   here — it changes the unit of computation from "country pair" to
+   "arbitrary point pair," but reuses `journey.py`'s combined graph and
+   `get_shortest_path` machinery directly (already coordinate-based, not
+   country-based, under the hood) rather than needing new routing logic.
+2. **Drop the Ecobalyse comparison entirely.** `scripts/validate_against_ecobalyse.py`
+   and `data/external/transports.json` exist to sanity-check road/sea/air
+   against Ecobalyse's published numbers, but nothing downstream actually
+   consumes Ecobalyse's data or method beyond that comparison. Worth cutting
+   loose: delete the validation script and reference data, and re-word the
+   README's "ported from Ecobalyse" framing to describe the method on its
+   own terms. Smallest, lowest-effort item on this list — mostly deletion.
+3. **Make the journey stage fast enough to iterate on.** The full run takes
+   ~3 hours, which makes tuning `config.py`'s cost factors (`SEA_COST_FACTOR`,
+   `AIR_COST_FACTOR`, etc.) or fixing routing gaps impractical to iterate on.
+   Concrete directions, roughly cheapest-to-try first:
+   - **Cache the built combined graph to disk** (e.g. pickle) so repeated
+     runs skip the ~2-4 minute network-loading/merging step - currently that
+     cost is paid on every invocation, including the retry pass.
+   - **`scgraph` supports a `contraction_hierarchies` algorithm** as an
+     alternative to the default `bidirectional_dijkstra` - built for exactly
+     this shape of problem (one-time preprocessing, then many fast repeated
+     queries against the same static graph). Worth benchmarking against the
+     ~30,135-query workload; requires `kdclosest` snapping throughout, which
+     is already what this project uses by default.
+   - **Multiprocessing** (`--workers N`, mirroring `compute_distances.py`'s
+     pattern) - deferred originally because each worker needs its own full
+     graph copy (a real memory/build-time cost), but combined with on-disk
+     graph caching (above) that cost drops substantially.
+4. **A small webapp to visualize a chosen route.** Given a country pair (or,
+   post-item-1, an arbitrary point pair), show the actual route on a map -
+   which port/airport/border crossing it used, and the leg-by-leg mode
+   breakdown. Probably compute on demand per request rather than
+   precomputing/storing the full matrix, which sidesteps needing the ~3 hour
+   batch run at all for this use case (though it still needs the ~2-4 minute
+   graph build once per server start, or a cached graph per item 3). Needs
+   one small addition to `journey.py`: `journey_for_pair` currently only
+   returns aggregated km per mode, not the actual `coordinate_path` polyline
+   `get_shortest_path` already produces internally - surfacing that would be
+   the main new plumbing, the rest is presentation.
