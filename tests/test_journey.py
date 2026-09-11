@@ -1,0 +1,191 @@
+from scgraph.geograph import GeoGraph
+
+from transport import config, journey, network_graph
+
+
+def _line_graph(coords, edge_km):
+    """A simple 2-node graph: node 0 <-> node 1, edge_km apart."""
+    nodes = [list(c) for c in coords]
+    return GeoGraph(graph=[{1: edge_km}, {0: edge_km}], nodes=nodes)
+
+
+def test_road_fallback_rescues_a_pair_whose_nearest_any_mode_node_is_isolated():
+    # road: two nodes, directly connected (the "real" route we want found).
+    road_raw = GeoGraph(graph=[{1: 100.0}, {0: 100.0}], nodes=[[0.5, 0.5], [0.5, 5.5]])
+    # rail: a bridgeable pair (far away, gets connected to road via the
+    # merge's connector) PLUS a separate isolated node placed very close to
+    # the true query origin - so plain nearest-any-mode snapping picks this
+    # isolated node instead of the much-farther-but-connected road node.
+    rail_raw = GeoGraph(
+        graph=[{1: 50.0}, {0: 50.0}, {}],
+        nodes=[[70.0, 70.0], [70.0, 71.0], [0.001, 0.001]],
+    )
+
+    ranges = [journey.ModeRange(0, len(road_raw.nodes), "road")]
+    combined = road_raw
+    journey._do_merge(combined, rail_raw, connection_nodes=[[70.0, 70.0]], other_mode="rail", ranges=ranges)
+    component_of = journey.compute_components(combined.graph_object.graph)
+    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road")
+
+    # sanity check: the primary (any-mode-nearest) attempt indeed fails,
+    # because it snaps origin onto the isolated rail node.
+    primary = journey.journey_for_pair(combined, ranges, component_of, 0.0, 0.0, 0.5, 5.5)
+    assert primary["undecidable_reason"] == "no_path"
+
+    # the fallback-enabled call should rescue it via the road network.
+    result = journey.journey_for_pair_with_road_fallback(
+        combined, ranges, component_of, road_kdtree, 0.0, 0.0, 0.5, 5.5
+    )
+    assert result["undecidable_reason"] is None
+    assert result["mode_sequence"] == "road"
+    # the 100km road leg plus a real (haversine*1.2) approach segment from
+    # the true origin (0,0) to the forced road node (0.5,0.5).
+    assert 150 < result["road_km"] < 200
+
+
+def test_road_fallback_still_undecidable_when_road_itself_is_disconnected():
+    # two separate road components that never touch each other - forcing
+    # both endpoints onto their nearest road node still can't bridge a
+    # genuine gap, so the fallback must not fabricate a false success.
+    combined = GeoGraph(
+        graph=[{1: 100.0}, {0: 100.0}, {3: 100.0}, {2: 100.0}],
+        nodes=[[0.5, 0.5], [0.5, 5.5], [50.0, 50.0], [50.0, 55.0]],
+    )
+    ranges = [journey.ModeRange(0, 4, "road")]
+    component_of = journey.compute_components(combined.graph_object.graph)
+    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road")
+
+    result = journey.journey_for_pair_with_road_fallback(
+        combined, ranges, component_of, road_kdtree, 0.0, 0.0, 50.0, 50.0
+    )
+    assert result["undecidable_reason"] == "no_path"
+
+
+def test_compute_components():
+    # nodes 0,1 connected; node 2 isolated
+    graph = [{1: 10.0}, {0: 10.0}, {}]
+    component_of = journey.compute_components(graph)
+    assert component_of[0] == component_of[1]
+    assert component_of[2] != component_of[0]
+
+
+def test_mode_range_arithmetic():
+    ranges = [journey.ModeRange(0, 5, "sea"), journey.ModeRange(5, 8, "connector"), journey.ModeRange(8, 12, "road")]
+    assert journey.node_to_mode(0, ranges) == "sea"
+    assert journey.node_to_mode(4, ranges) == "sea"
+    assert journey.node_to_mode(5, ranges) == "connector"
+    assert journey.node_to_mode(7, ranges) == "connector"
+    assert journey.node_to_mode(8, ranges) == "road"
+    assert journey.node_to_mode(11, ranges) == "road"
+
+
+def test_build_combined_graph_and_decompose_single_mode_journey():
+    # sea: two nodes 1000km apart (real km), road: two nodes 100km apart -
+    # a "port" connects them both at a shared coordinate. Query from sea1
+    # (not sea0) so the search must actually traverse the full sea0<->sea1
+    # edge, not just the connector's own short snap segment.
+    sea_raw = _line_graph([(0.0, 0.0), (0.0, 10.0)], edge_km=1000.0)
+    road_raw = _line_graph([(1.0, 1.0), (1.0, 2.0)], edge_km=100.0)
+
+    sea = network_graph.scale_geograph_weights(sea_raw, 0.25)  # SEA_COST_FACTOR-like
+    road = network_graph.scale_geograph_weights(road_raw, 1.0)  # ROAD_COST_FACTOR-like
+
+    ranges = [journey.ModeRange(0, len(sea.nodes), "sea")]
+    combined = sea
+    journey._do_merge(combined, road, connection_nodes=[[0.5, 0.5]], other_mode="road", ranges=ranges)
+    component_of = journey.compute_components(combined.graph_object.graph)
+
+    result = journey.journey_for_pair(combined, ranges, component_of, 0.0, 10.0, 1.0, 2.0)
+    assert result["undecidable_reason"] is None
+    assert result["mode_sequence"] == "sea,road"
+    # real km recovered (not the 0.25x-scaled cost): the full 1000km
+    # sea0<->sea1 edge plus a short (haversine * circuity) connector snap.
+    assert 1050 < result["sea_km"] < 1150
+    # the 100km road0<->road1 edge plus its own short connector snap.
+    assert 150 < result["road_km"] < 250
+
+
+def test_undecidable_when_no_path_exists():
+    # add_coord_node's "closest" snapping has no distance cap - it always
+    # finds SOME nearest node, however far, so merging any connector always
+    # bridges the two networks into one component (confirmed empirically).
+    # Genuine disconnection in the real data comes from a sub-network
+    # having a component NO connector ever touches - modeled here as a
+    # 4-node "other" graph with two separate internal components, where the
+    # connector coordinate is only close to one of them.
+    sea_raw = _line_graph([(0.0, 0.0), (0.0, 10.0)], edge_km=1000.0)
+    other_raw = GeoGraph(
+        graph=[{1: 50.0}, {0: 50.0}, {3: 50.0}, {2: 50.0}],  # 0<->1, 2<->3, no link between the pairs
+        nodes=[[0.5, 0.5], [0.5, 1.5], [80.0, 80.0], [80.0, 81.0]],
+    )
+    sea = network_graph.scale_geograph_weights(sea_raw, 0.25)
+    other = network_graph.scale_geograph_weights(other_raw, 1.0)
+
+    ranges = [journey.ModeRange(0, len(sea.nodes), "sea")]
+    combined = sea
+    # connector coordinate is right next to other's node 0 (0.5,0.5) - only
+    # that side gets bridged to sea; other's node 2/3 pair stays isolated.
+    journey._do_merge(combined, other, connection_nodes=[[0.5, 0.5]], other_mode="road", ranges=ranges)
+    component_of = journey.compute_components(combined.graph_object.graph)
+
+    same_component = journey.journey_for_pair(combined, ranges, component_of, 0.0, 0.0, 0.0, 10.0)
+    assert same_component["undecidable_reason"] is None
+
+    # genuinely different components - must be caught by the component
+    # pre-check (undecidable_reason == "no_path"), NEVER by calling
+    # get_shortest_path and catching its exception - see journey_for_pair's
+    # docstring for why letting that exception path trigger at all is
+    # unsafe (a confirmed scgraph bug corrupts the shared graph on failure).
+    different_component = journey.journey_for_pair(combined, ranges, component_of, 0.0, 0.0, 80.0, 80.0)
+    assert different_component["undecidable_reason"] == "no_path"
+    assert different_component["total_km"] is None
+
+    # the graph must be untouched by the undecidable query above - a
+    # subsequent same-component query still works fine afterward.
+    still_works = journey.journey_for_pair(combined, ranges, component_of, 0.0, 0.0, 0.0, 10.0)
+    assert still_works["undecidable_reason"] is None
+
+
+def test_rail_cost_factor_reproduces_the_1_5x_preference_rule():
+    """RAIL_COST_FACTOR = 1/1.5 must reproduce exactly the rule this project
+    already committed to for direct road-vs-rail comparisons: prefer rail
+    iff rail_km <= 1.5 * road_km. Tested as direct arithmetic (not via a
+    full merge+Dijkstra search) since that's what actually needs to hold -
+    scgraph's own Dijkstra correctness on a weighted graph isn't this
+    project's responsibility to re-prove."""
+    road_cost_factor = config.ROAD_COST_FACTOR
+    rail_cost_factor = config.RAIL_COST_FACTOR
+    real_road_km = 100.0
+
+    at_boundary = 1.5 * real_road_km
+    assert rail_cost_factor * at_boundary <= road_cost_factor * real_road_km
+
+    just_over_boundary = at_boundary + 1
+    assert rail_cost_factor * just_over_boundary > road_cost_factor * real_road_km
+
+    comfortably_within = 120.0
+    assert rail_cost_factor * comfortably_within < road_cost_factor * real_road_km
+
+
+def test_cheaper_cost_network_is_chosen_over_shorter_real_distance():
+    # A single shared hub connects a "road" leg and a "rail" leg, each
+    # reaching the same destination area from slightly different points -
+    # rail's real distance is longer but, once cost-scaled, cheaper, and
+    # should be the one the search actually uses.
+    road_raw = _line_graph([(0.0, 0.0), (0.0, 1.0)], edge_km=100.0)  # hub -> road destination
+    rail_raw = _line_graph([(0.0, 0.0), (0.0, 1.001)], edge_km=140.0)  # hub -> rail destination (within 1.5x)
+
+    road = network_graph.scale_geograph_weights(road_raw, config.ROAD_COST_FACTOR)
+    rail = network_graph.scale_geograph_weights(rail_raw, config.RAIL_COST_FACTOR)
+
+    ranges = [journey.ModeRange(0, len(road.nodes), "road")]
+    combined = road
+    # single hub, at the shared origin only (not both endpoints) - avoids a
+    # degenerate second shortcut at the destination side.
+    journey._do_merge(combined, rail, connection_nodes=[[0.0, 0.0]], other_mode="rail", ranges=ranges)
+    component_of = journey.compute_components(combined.graph_object.graph)
+
+    result = journey.journey_for_pair(combined, ranges, component_of, 0.0, 0.0, 0.0, 1.001)
+    assert result["undecidable_reason"] is None
+    assert result["rail_km"] > 100  # the substantive 140km rail leg was used
+    assert result["road_km"] < 10  # at most a tiny connector-snap artifact, not the 100km road leg

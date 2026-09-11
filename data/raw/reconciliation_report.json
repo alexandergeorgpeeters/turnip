@@ -1,0 +1,16 @@
+{
+  "pycountry_total": 249,
+  "countryinfo_total": 251,
+  "resolved_total": 246,
+  "missing_from_countryinfo": [],
+  "missing_latlng": [
+    "AQ",
+    "BV",
+    "UM"
+  ],
+  "missing_area": [],
+  "extras_in_countryinfo": [
+    "AN",
+    "CS"
+  ]
+}

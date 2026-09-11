@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Large checkpoint files (resumable, regeneratable by re-running the pipeline)
+data/raw/distances_pairs.jsonl
+data/raw/journeys_pairs.jsonl
+data/raw/*.bak
+
+# Large third-party raw data mirrors (regeneratable by re-fetching - see README)
+data/external/ourairports_airports.csv
+data/external/world_port_index.json
