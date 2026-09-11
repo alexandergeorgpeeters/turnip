@@ -8,6 +8,7 @@ __pycache__/
 data/raw/distances_pairs.jsonl
 data/raw/journeys_pairs.jsonl
 data/raw/*.bak
+data/raw/combined_graph_cache.pkl
 
 # Large third-party raw data mirrors (regeneratable by re-fetching - see README)
 data/external/ourairports_airports.csv

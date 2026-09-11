@@ -253,20 +253,48 @@ probably get tackled:
 2. **Make the journey stage fast enough to iterate on.** The full run takes
    ~3 hours, which makes tuning `config.py`'s cost factors (`SEA_COST_FACTOR`,
    `AIR_COST_FACTOR`, etc.) or fixing routing gaps impractical to iterate on.
-   Concrete directions, roughly cheapest-to-try first:
-   - **Cache the built combined graph to disk** (e.g. pickle) so repeated
-     runs skip the ~2-4 minute network-loading/merging step - currently that
-     cost is paid on every invocation, including the retry pass.
-   - **`scgraph` supports a `contraction_hierarchies` algorithm** as an
-     alternative to the default `bidirectional_dijkstra` - built for exactly
-     this shape of problem (one-time preprocessing, then many fast repeated
-     queries against the same static graph). Worth benchmarking against the
-     ~30,135-query workload; requires `kdclosest` snapping throughout, which
-     is already what this project uses by default.
-   - **Multiprocessing** (`--workers N`) - deferred originally because each
-     worker needs its own full graph copy (a real memory/build-time cost),
-     but combined with on-disk graph caching (above) that cost drops
-     substantially.
+   Investigated via `scripts/spike_journey_efficiency.py` against the real
+   ~850k-node combined graph; results below.
+   - **Cache the built combined graph to disk (DONE).**
+     `journey.load_or_build_combined_graph` pickles
+     `{graph, nodes, mode_ranges, component_of}` to
+     `data/raw/combined_graph_cache.pkl` (`config.COMBINED_GRAPH_CACHE_PKL`) -
+     measured ~150x faster than a cold build (~400s -> ~3s), reproduced
+     reliably and consistently across many runs. This only removes the
+     one-time build cost, not the ~3h query-loop cost below. Unversioned
+     like `journeys_pairs.jsonl`: delete the cache file (or pass
+     `--no-graph-cache` to `scripts/run_pipeline.py`) after changing a
+     `*_COST_FACTOR` or a `scgraph` dataset version, since neither is
+     auto-detected.
+   - **`cached_shortest_path` vs `bidirectional_dijkstra` (INCONCLUSIVE -
+     kept the existing default, re-benchmark before revisiting).** The
+     spike's own isolated microbenchmark (querying `combined.nodes[idx]`
+     coordinates directly - points already ON the graph) measured
+     `cached_shortest_path` at ~18-20x `bidirectional_dijkstra` for the
+     one-origin-many-destinations pattern `compute_all_journeys` uses.
+     Attempting to validate that against real off-graph country-centroid
+     queries (the `kdclosest` temp-node add/remove path every real query
+     actually goes through) hit wildly inconsistent single-query timing on
+     the dev machine used for this investigation: the *same* query measured
+     anywhere from 44ms to 1100+s across repeated attempts, reproduced with
+     both algorithms and with both a fresh and a cached-and-reloaded graph -
+     ruling out the on-graph benchmark methodology, the new disk cache, and
+     either specific algorithm as the cause, and pointing to noise in that
+     measurement environment instead. `journey_for_pair` was kept on the
+     pre-existing, already-proven `bidirectional_dijkstra` default (now
+     explicit via a comment) rather than shipping an algorithm change that
+     couldn't be reliably validated here. Re-benchmark both algorithms
+     against real off-graph coordinates on a stable/target machine before
+     revisiting this choice.
+   - **Contraction hierarchies (REJECTED).** ~20 minutes one-time
+     preprocessing for this graph size, and even its best-case measured
+     post-preprocessing query time didn't beat `cached_shortest_path`'s -
+     not worth pursuing regardless of the inconclusive result above.
+   - **Multiprocessing (`--workers N`) - still deferred.** Graph-copy cost
+     per worker is solved by the on-disk cache above, but with the query
+     algorithm unchanged there's less obvious per-pair time left to
+     parallelize away; revisit only after profiling a real run with the
+     graph cache in place.
 3. **A small webapp to visualize a chosen route.** Given a country pair (or,
    post-item-1, an arbitrary point pair), show the actual route on a map -
    which port/airport/border crossing it used, and the leg-by-leg mode

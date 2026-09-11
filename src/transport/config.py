@@ -11,6 +11,13 @@ OUTPUT_DIR = DATA_DIR / "output"
 COUNTRY_LIST_CSV = RAW_DIR / "country_list.csv"
 RECONCILIATION_REPORT_JSON = RAW_DIR / "reconciliation_report.json"
 
+# Pickled {graph, nodes, mode_ranges, component_of} for build_combined_graph's
+# output - see journey.load_or_build_combined_graph. Unversioned, same as
+# JOURNEYS_PAIRS_JSONL below: delete manually after changing one of this
+# file's *_COST_FACTOR values or a scgraph dataset version, since neither is
+# auto-detected.
+COMBINED_GRAPH_CACHE_PKL = RAW_DIR / "combined_graph_cache.pkl"
+
 OUTPUT_WIDE_CSV = OUTPUT_DIR / "transport_distances.csv"
 
 WORLD_PORT_INDEX_JSON = EXTERNAL_DIR / "world_port_index.json"

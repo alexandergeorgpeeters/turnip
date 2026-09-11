@@ -26,12 +26,12 @@ def run_country_list():
         print(f"WARNING: {n_missing} countries skipped - review the reconciliation report")
 
 
-def run_journey(resume):
+def run_journey(resume, use_graph_cache):
     countries = country_list.load_countries()
     ports_list = ports.load_ports(countries=countries)
     airports_list = airports.load_airports()
     print(f"{len(countries)} countries, {len(ports_list)} ports, {len(airports_list)} airports")
-    journey.compute_all_journeys(countries, ports_list, airports_list, resume=resume)
+    journey.compute_all_journeys(countries, ports_list, airports_list, resume=resume, use_graph_cache=use_graph_cache)
     nested = journey.fold_journeys_to_nested()
     journey.write_journeys_raw(nested)
 
@@ -52,11 +52,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--stage", choices=["country_list", "journey", "postprocess", "all"], default="all")
     parser.add_argument("--no-resume", action="store_true")
+    parser.add_argument("--no-graph-cache", action="store_true")
     args = parser.parse_args()
 
     if args.stage in ("country_list", "all"):
         run_country_list()
     if args.stage in ("journey", "all"):
-        run_journey(resume=not args.no_resume)
+        run_journey(resume=not args.no_resume, use_graph_cache=not args.no_graph_cache)
     if args.stage in ("postprocess", "all"):
         run_postprocess()

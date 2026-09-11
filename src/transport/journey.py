@@ -22,11 +22,13 @@ Always go through decompose_path_km/journey_for_pair for real km.
 """
 
 import json
+import pickle
 from collections import deque
 from dataclasses import dataclass
 
 import geopy.distance
 from geokdtree import GeoKDTree
+from scgraph.geograph import GeoGraph
 from tqdm import tqdm
 
 from transport import config, network_graph
@@ -104,6 +106,43 @@ def build_combined_graph(ports_list, airports_list):
     _do_merge(combined, air, airport_coords, "air", mode_ranges)
 
     component_of = compute_components(combined.graph_object.graph)
+    return combined, mode_ranges, component_of
+
+
+def load_or_build_combined_graph(ports_list, airports_list, cache_path=config.COMBINED_GRAPH_CACHE_PKL, use_cache=True):
+    """Like build_combined_graph, but reads/writes a pickle cache of its
+    result at cache_path - turns the ~400s cold build into ~3s on every
+    later invocation (measured in scripts/spike_journey_efficiency.py).
+
+    Caches all four pieces (graph, nodes, mode_ranges, component_of)
+    together, not just the graph - mode_ranges/component_of are cheap to
+    pickle but expensive to recompute (component_of needs a full BFS over
+    ~850k nodes). GeoGraph(graph=..., nodes=...) already rebuilds
+    .geokdtree from nodes on construction, so it doesn't need caching too.
+
+    The cache is unversioned, same as JOURNEYS_PAIRS_JSONL - delete
+    cache_path manually (or pass use_cache=False) after changing a
+    *_COST_FACTOR in config.py or a scgraph dataset version, since neither
+    is auto-detected."""
+    if use_cache and cache_path.exists():
+        with open(cache_path, "rb") as f:
+            cached = pickle.load(f)
+        combined = GeoGraph(graph=cached["graph"], nodes=cached["nodes"])
+        return combined, cached["mode_ranges"], cached["component_of"]
+
+    combined, mode_ranges, component_of = build_combined_graph(ports_list, airports_list)
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(cache_path, "wb") as f:
+        pickle.dump(
+            {
+                "graph": combined.graph_object.graph,
+                "nodes": combined.nodes,
+                "mode_ranges": mode_ranges,
+                "component_of": component_of,
+            },
+            f,
+            protocol=pickle.HIGHEST_PROTOCOL,
+        )
     return combined, mode_ranges, component_of
 
 
@@ -200,6 +239,21 @@ def journey_for_pair(combined, mode_ranges, component_of, lat_a, lon_a, lat_b, l
         return {**_UNDECIDABLE_FIELDS, "undecidable_reason": "no_path"}
 
     try:
+        # Deliberately left on the implicit bidirectional_dijkstra default
+        # rather than switching to algorithm_fn="cached_shortest_path":
+        # scripts/spike_journey_efficiency.py's isolated microbenchmark
+        # measured cached_shortest_path at ~18-20x bidirectional_dijkstra for
+        # this one-origin-many-destinations access pattern, but attempting
+        # to validate that against real off-graph country-centroid queries
+        # (rather than the benchmark's on-graph combined.nodes[idx] points)
+        # hit wildly inconsistent per-query timing on the dev machine used
+        # (44ms to 1100+s for the SAME query, reproduced with both
+        # algorithms and with both a fresh and a cached-and-reloaded graph)
+        # - i.e. environment noise, not a defect traced to either algorithm
+        # or to load_or_build_combined_graph. Kept on the pre-existing,
+        # already-proven default rather than shipping an algorithm change
+        # that couldn't be reliably validated. See README roadmap item 2 -
+        # re-benchmark on a stable/target machine before revisiting this.
         result = combined.get_shortest_path(
             origin_node={"latitude": lat_a, "longitude": lon_a},
             destination_node={"latitude": lat_b, "longitude": lon_b},
@@ -301,7 +355,7 @@ def _load_existing_keys(path):
     return keys
 
 
-def compute_all_journeys(countries, ports_list, airports_list, resume=True):
+def compute_all_journeys(countries, ports_list, airports_list, resume=True, use_graph_cache=True):
     """Compute journeys for all UNORDERED country pairs, checkpointing each
     result to journeys_pairs.jsonl as it's produced (resumable). Only one
     direction is stored per unordered pair - the combined graph is
@@ -325,7 +379,9 @@ def compute_all_journeys(countries, ports_list, airports_list, resume=True):
     print(f"{len(existing_keys)} pairs already computed, {len(pairs)} remaining")
 
     print("building combined multi-modal graph (loads world_highways, world_railways, marnet - may take a few minutes)...")
-    combined, mode_ranges, component_of = build_combined_graph(ports_list, airports_list)
+    combined, mode_ranges, component_of = load_or_build_combined_graph(
+        ports_list, airports_list, use_cache=use_graph_cache
+    )
     print(f"combined graph built: {len(combined.nodes)} nodes")
     road_kdtree = build_mode_kdtree(combined, mode_ranges, "road")
 
@@ -351,7 +407,9 @@ def compute_all_journeys(countries, ports_list, airports_list, resume=True):
     print(f"{len(failed)} journey failures this run (see {config.FAILED_JOURNEY_PAIRS_LOG})")
 
 
-def retry_undecidable_journeys(countries, ports_list, airports_list, jsonl_path=config.JOURNEYS_PAIRS_JSONL):
+def retry_undecidable_journeys(
+    countries, ports_list, airports_list, jsonl_path=config.JOURNEYS_PAIRS_JSONL, use_graph_cache=True
+):
     """Re-process only the pairs already checkpointed as undecidable with
     "no_path", using the road-fallback retry - for retrofitting an existing
     completed run (like the first full journey run, done before this
@@ -375,7 +433,9 @@ def retry_undecidable_journeys(countries, ports_list, airports_list, jsonl_path=
     print(f"{len(no_path_pairs)} undecidable pairs to retry")
 
     print("building combined multi-modal graph...")
-    combined, mode_ranges, component_of = build_combined_graph(ports_list, airports_list)
+    combined, mode_ranges, component_of = load_or_build_combined_graph(
+        ports_list, airports_list, use_cache=use_graph_cache
+    )
     print(f"combined graph built: {len(combined.nodes)} nodes")
     road_kdtree = build_mode_kdtree(combined, mode_ranges, "road")
 

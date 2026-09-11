@@ -16,6 +16,29 @@ Prints a running elapsed-time-since-start next to every section, plus a
 final total, so progress/ETA is visible when watching a long run remotely.
 
 Usage: python scripts/spike_journey_efficiency.py
+
+RESULT (see README roadmap): pickle-caching the combined graph was adopted
+(journey.load_or_build_combined_graph) - ~150x faster than a cold build,
+reproduced reliably and consistently across many runs.
+
+`cached_shortest_path` was NOT adopted, but NOT because it was shown to be
+broken - attempting to validate its ~18-20x number (below) against real
+off-graph country-centroid queries (rather than this benchmark's on-graph
+combined.nodes[idx] points) hit wildly inconsistent single-query timing on
+the dev machine used for this investigation: the SAME query measured
+anywhere from 44ms to 1100+s across repeated attempts, reproduced with
+BOTH bidirectional_dijkstra and cached_shortest_path and with BOTH a fresh
+and a cached-and-reloaded graph. That rules out this benchmark's on-graph
+methodology, load_or_build_combined_graph, and either specific algorithm as
+the cause - it points to noise in that measurement environment instead.
+journey.py was kept on the pre-existing, already-proven bidirectional_dijkstra
+default rather than shipping an algorithm change that couldn't be reliably
+validated. Re-benchmark both algorithms against real off-graph coordinates
+on a stable/target machine before revisiting this choice.
+
+Contraction hierarchy preprocessing (~20 min for this graph) was rejected
+regardless of the above - its one-time cost is real and deterministic, and
+even its best-case measured query time here didn't beat cached_shortest_path's.
 """
 
 import pickle
