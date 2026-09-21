@@ -58,6 +58,12 @@ JOURNEYS_PAIRS_JSONL = RAW_DIR / "journeys_pairs.jsonl"
 JOURNEYS_RAW_JSON = RAW_DIR / "journeys_raw.json"
 FAILED_JOURNEY_PAIRS_LOG = RAW_DIR / "failed_journey_pairs.log"
 
+# Overwritten at the end of every journey.compute_all_journeys call with that
+# run's timing (elapsed seconds, pairs computed, worker count, checkpoint
+# coverage) - lets you check how long the last run took after the fact, or
+# via scripts/check_journey_progress.py, without having watched it live.
+JOURNEY_RUN_STATS_JSON = RAW_DIR / "journey_run_stats.json"
+
 # Number of journeys_pairs.jsonl records buffered before a single write+flush,
 # instead of flushing after every record - this repo lives in a OneDrive-
 # synced folder, which can add real per-write latency beyond a plain local

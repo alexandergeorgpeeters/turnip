@@ -208,6 +208,14 @@ schema isn't versioned — if `journey.py`'s output shape changes, back
 up/remove `journeys_pairs.jsonl` first rather than resuming into a
 mismatched format.
 
+Progress shows live as a `tqdm` bar (pair-level, with ETA, whether running
+sequentially or with `--workers`) in whichever terminal you run it in. To
+check progress from elsewhere — a second terminal, or after the run has
+finished — `python scripts/check_journey_progress.py` reports how many
+unique pairs are checkpointed so far and, once a run completes,
+`data/raw/journey_run_stats.json` (elapsed time, pairs computed, worker
+count) written by `journey.compute_all_journeys` at the end.
+
 ### Runtime
 
 The full 30,135-pair matrix originally took **~3 hours serial**. Several

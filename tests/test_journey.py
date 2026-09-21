@@ -113,6 +113,22 @@ def test_batched_jsonl_writer_flushes_full_batches_and_remainder(tmp_path):
     assert json.loads(lines[-1]) == {"from": "A", "to": "E"}
 
 
+def test_write_run_stats_writes_expected_fields(tmp_path, monkeypatch):
+    jsonl_path = tmp_path / "journeys_pairs.jsonl"
+    jsonl_path.write_text('{"from": "A", "to": "B"}\n{"from": "A", "to": "C"}\n', encoding="utf-8")
+    stats_path = tmp_path / "journey_run_stats.json"
+    monkeypatch.setattr(config, "JOURNEY_RUN_STATS_JSON", stats_path)
+
+    journey._write_run_stats(jsonl_path, elapsed_seconds=12.3, pairs_computed_this_run=2, workers=4)
+
+    stats = json.loads(stats_path.read_text(encoding="utf-8"))
+    assert stats["elapsed_seconds"] == 12.3
+    assert stats["pairs_computed_this_run"] == 2
+    assert stats["workers"] == 4
+    assert stats["total_pairs_in_checkpoint"] == 2  # de-duplicated (from, to) key count
+    assert "completed_at" in stats
+
+
 def test_repeated_queries_from_same_origin_return_correct_distinct_results():
     # journey_for_pair uses algorithm_fn="cached_shortest_path" internally,
     # which builds a full shortest-path tree from the origin on its FIRST

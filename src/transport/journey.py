@@ -24,6 +24,7 @@ Always go through decompose_path_km/journey_for_pair for real km.
 import json
 import multiprocessing
 import pickle
+import time
 from collections import deque
 from dataclasses import dataclass
 
@@ -536,7 +537,13 @@ def _group_pairs_by_origin(pairs):
 def _run_journeys_parallel(pairs, ports_list, airports_list, countries_sorted, workers, jsonl_path):
     """The workers>1 path for compute_all_journeys - see that function's
     docstring for the overall contract. Returns the list of failed
-    (non-"no_path") records, same as the sequential path."""
+    (non-"no_path") records, same as the sequential path.
+
+    The progress bar tracks PAIRS completed (not origin-tasks completed) -
+    origin task sizes are wildly uneven (the first, alphabetically-earliest
+    origin has ~244 destinations, the last has ~1), so a task-count bar
+    would jump in a confusing, non-proportional way. Updating by
+    len(records) per completed task keeps the percentage/ETA meaningful."""
     tasks = _group_pairs_by_origin(pairs)
     failed = []
     with (
@@ -544,12 +551,14 @@ def _run_journeys_parallel(pairs, ports_list, airports_list, countries_sorted, w
             processes=workers, initializer=_init_worker, initargs=(ports_list, airports_list, countries_sorted)
         ) as pool,
         _BatchedJsonlWriter(jsonl_path) as out,
+        tqdm(total=len(pairs)) as pbar,
     ):
-        for records in tqdm(pool.imap_unordered(_compute_journeys_for_origin, tasks), total=len(tasks)):
+        for records in pool.imap_unordered(_compute_journeys_for_origin, tasks):
             for record in records:
                 if record["undecidable_reason"] and record["undecidable_reason"] != "no_path":
                     failed.append(record)
                 out.write(record)
+            pbar.update(len(records))
     return failed
 
 
@@ -575,6 +584,7 @@ def compute_all_journeys(countries, ports_list, airports_list, resume=True, use_
     N workers could each attempt a ~400s cold build at once, wastefully
     and with a real risk of several processes writing the same cache file
     concurrently."""
+    run_start = time.time()
     jsonl_path = config.JOURNEYS_PAIRS_JSONL
     jsonl_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -630,6 +640,33 @@ def compute_all_journeys(countries, ports_list, airports_list, resume=True, use_
             for r in failed:
                 log.write(f"{r['from']}-{r['to']}: {r['undecidable_reason']}\n")
     print(f"{len(failed)} journey failures this run (see {config.FAILED_JOURNEY_PAIRS_LOG})")
+
+    elapsed = time.time() - run_start
+    if pairs:
+        print(f"journey stage: {len(pairs)} pairs computed in {elapsed/60:.1f} min ({elapsed/len(pairs):.2f}s/pair avg)")
+    else:
+        print(f"journey stage: nothing to compute ({elapsed:.1f}s)")
+    _write_run_stats(jsonl_path, elapsed, len(pairs), workers)
+
+
+def _write_run_stats(jsonl_path, elapsed_seconds, pairs_computed_this_run, workers):
+    """Overwrites config.JOURNEY_RUN_STATS_JSON with this run's timing - lets
+    you check "how long did the last run take" after the fact (from a
+    closed terminal, or scripts/check_journey_progress.py) without having
+    watched it live. total_pairs_in_checkpoint is a de-duplicated count
+    (same convention as fold_journeys_to_nested - retry_undecidable_journeys
+    can leave more than one record for the same (from, to) key, last one
+    wins), so it reflects real coverage, not raw line count."""
+    total_pairs_in_checkpoint = len(_load_existing_keys(jsonl_path))
+    stats = {
+        "completed_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "elapsed_seconds": round(elapsed_seconds, 1),
+        "pairs_computed_this_run": pairs_computed_this_run,
+        "workers": workers,
+        "total_pairs_in_checkpoint": total_pairs_in_checkpoint,
+    }
+    with open(config.JOURNEY_RUN_STATS_JSON, "w", encoding="utf-8") as f:
+        json.dump(stats, f, indent=2)
 
 
 def retry_undecidable_journeys(
