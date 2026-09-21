@@ -7,9 +7,11 @@ data/raw/journey_run_stats.json if present.
 Read-only - safe to run repeatedly from a second terminal while
 `python scripts/run_pipeline.py --stage journey` is still running elsewhere.
 
-Usage: python scripts/check_journey_progress.py
+Usage: python scripts/check_journey_progress.py            # centroid run
+       python scripts/check_journey_progress.py --legs roles  # cultivation/processing/consumption run
 """
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -19,16 +21,20 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 from transport import config, country_list  # noqa: E402
 
 
-def main():
-    countries = country_list.load_countries()
-    total_pairs = len(countries) * (len(countries) - 1) // 2
+def main(legs="centroid"):
+    n = len(country_list.load_countries())
+    if legs == "roles":
+        # one journey per ordered country pair a != b for each role leg
+        total_pairs, jsonl = len(config.ROLE_LEGS) * n * (n - 1), config.ROLE_JOURNEYS_PAIRS_JSONL
+    else:
+        total_pairs, jsonl = n * (n - 1) // 2, config.JOURNEYS_PAIRS_JSONL
 
-    if not config.JOURNEYS_PAIRS_JSONL.exists():
-        print(f"{config.JOURNEYS_PAIRS_JSONL} does not exist yet - no run has started (or the file was moved/deleted).")
+    if not jsonl.exists():
+        print(f"{jsonl} does not exist yet - no run has started (or the file was moved/deleted).")
         return
 
     keys = set()
-    with open(config.JOURNEYS_PAIRS_JSONL, encoding="utf-8") as f:
+    with open(jsonl, encoding="utf-8") as f:
         for line in f:
             if line.strip():
                 rec = json.loads(line)
@@ -49,4 +55,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--legs", choices=["centroid", "roles"], default="centroid")
+    main(parser.parse_args().legs)

@@ -74,6 +74,63 @@ AIR_SPOKE_LINKS = 3
 # 3.8-60 km.
 MAX_SNAP_APPROACH_KM = 150
 
+# --- raster inputs for role-specific representative points (see rasters.py) ---
+# Raw downloads (gitignored, re-fetch per README). Each role's weight grid is
+# resampled onto ONE common 0.05 deg WGS84 grid (CROPGRIDS' native grid).
+RASTER_GRID_DEG = 0.05
+CROPGRIDS_ZIP = EXTERNAL_DIR / "CROPGRIDSv1.08_NC_maps.zip"
+POPULATION_ZIP = EXTERNAL_DIR / "GHS_POP_E2020_GLOBE_R2023A_4326_30ss_V1_0.zip"
+NONRES_BUILT_ZIP = EXTERNAL_DIR / "EMC_BUILT_S_NRES_E2022_GLOBE_R2025A_4326_30ss_V1_0.zip"
+# Natural Earth map units, NOT geoBoundaries CGAZ: CGAZ merges overseas
+# territories into their parent (its FRA polygon spans -178..172 deg lon, so
+# France's "within-country" distances would include Reunion/French Polynesia)
+# and has no polygon for 49 of our 246 countries; map units cover all 246 via
+# ISO_A2_EH and keep the territories separate. Public domain.
+COUNTRY_BOUNDARIES_ZIP = EXTERNAL_DIR / "boundaries" / "ne_10m_admin_0_map_units.zip"
+EXTRACTED_DIR = EXTERNAL_DIR / "extracted"
+# CROPGRIDS variable summed over the 173 crops: harvested area (ha), so a
+# double-cropped hectare counts twice (it yields two harvests to transport);
+# `croparea` would be the physical footprint. Totals (Spike A): harvarea 1.447
+# Bha, croparea 1.389 Bha, both consistent with FAOSTAT.
+CROPGRIDS_VARIABLE = "harvarea"
+ROLE_GRIDS_NPZ = EXTRACTED_DIR / "role_grids_0p05.npz"
+
+# Derived, committed outputs of the "points" stage (country_points.py).
+COUNTRY_ROLE_POINTS_CSV = RAW_DIR / "country_role_points.csv"
+WITHIN_COUNTRY_DISTANCES_CSV = RAW_DIR / "within_country_distances.csv"
+
+# Weighted draws per (country, role): the medoid is chosen among the first
+# POINT_MEDOID_CANDIDATES of them (candidates x draws distance matrix), and the
+# within-country mean uses all POINT_SAMPLE_SIZE x POINT_SAMPLE_SIZE pairs.
+# Seeded per (country, role) so the committed CSVs are reproducible.
+POINT_SAMPLE_SIZE = 3000
+POINT_MEDOID_CANDIDATES = 1000
+POINT_SAMPLE_SEED = 20260921
+# A role with fewer weighted 0.05 deg cells than this in a country falls back
+# to the centroid (points) / disk formula (within) - too few cells to say
+# anything the centroid doesn't (Monaco, small islands).
+POINT_MIN_WEIGHTED_CELLS = 5
+# Great-circle -> road km for within-country legs. Calibrated in
+# scripts/spike_role_points_check.py: median graph-journey km / great-circle km
+# = 1.256 over 178 random within-country pairs (road/rail-only routes) in 15
+# large land-connected countries (per-country medians 1.13-1.45; DR Congo 2.34
+# is an outlier from its sparse network).
+ROAD_CIRCUITY = 1.25
+
+# Role legs that get their own between-country journeys, as (from_role,
+# to_role) with ONE journey per ordered country pair a != b. The graph is
+# undirected, so P->C is not computed: it is C->P transposed (postprocess).
+ROLE_LEGS = (
+    ("cultivation", "processing"),
+    ("processing", "consumption"),
+    ("cultivation", "consumption"),
+)
+# Separate checkpoint/raw files from the centroid run's, so the two runs never
+# mix keys and the committed centroid output stays reproducible.
+ROLE_JOURNEYS_PAIRS_JSONL = RAW_DIR / "journeys_role_pairs.jsonl"
+ROLE_JOURNEYS_RAW_JSON = RAW_DIR / "journeys_role_raw.json"
+OUTPUT_ROLE_CSV = OUTPUT_DIR / "transport_distances_by_role.csv"
+
 JOURNEYS_PAIRS_JSONL = RAW_DIR / "journeys_pairs.jsonl"
 JOURNEYS_RAW_JSON = RAW_DIR / "journeys_raw.json"
 FAILED_JOURNEY_PAIRS_LOG = RAW_DIR / "failed_journey_pairs.log"

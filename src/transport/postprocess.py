@@ -7,7 +7,7 @@ import json
 
 import pandas as pd
 
-from transport import config
+from transport import config, country_points
 
 ID_COLUMNS = [
     "origin_iso2",
@@ -133,6 +133,84 @@ def build_expanded_rows(countries_lookup, journeys_nested=None):
                 }
             )
     return rows, missing_journey_pairs
+
+
+# --- role-specific (cultivation / processing / consumption) legs ---
+
+ROLE_ID_COLUMNS = ["origin_iso2", "origin_iso3", "origin_role", "destination_iso2", "destination_iso3", "destination_role"]
+ROLE_WIDE_COLUMNS = ROLE_ID_COLUMNS + WIDE_COLUMNS[len(ID_COLUMNS):] + ["distance_source"]
+
+# Ordered role pairs in the output: the computed legs plus P->C (fertilizer:
+# processed, then used as an input to cultivation), which is C->P read backwards.
+ROLE_OUTPUT_LEGS = tuple(config.ROLE_LEGS) + (("processing", "cultivation"),)
+
+
+def within_country_journey(alpha_2, role_a, role_b, within, area_km2):
+    """(journey dict, distance_source) for a leg whose ends are in the SAME
+    country: the raster-weighted mean great-circle distance x
+    config.ROAD_CIRCUITY, or the old disk formula when the country had too few
+    weighted cells for one of the two roles (see country_points). Shaped like
+    the self-distance rows of the centroid output (all road)."""
+    entry = within.get(country_points.within_key(alpha_2, role_a, role_b))
+    if entry and entry["mean_gc_km"] is not None:
+        km, source = round(entry["mean_gc_km"] * config.ROAD_CIRCUITY), "within_raster"
+    else:
+        km, source = compute_self_distance(area_km2)["road"], "within_disk_fallback"
+    return (
+        {"mode_sequence": "road", "road_km": km, "rail_km": 0.0, "sea_km": 0.0, "air_km": 0.0,
+         "transfer_km": 0.0, "total_km": km},
+        source,
+    )
+
+
+def build_role_rows(countries_lookup, journeys_nested, within):
+    """Long-format rows, one per (origin country, destination country, ordered
+    role pair in ROLE_OUTPUT_LEGS): between-country legs come from the role
+    journeys ("XX|role" keys - get_journey already looks a pair up in either
+    direction and reverses mode_sequence, which is exactly the P->C
+    transposition), same-country legs from the within-country table."""
+    codes = sorted(countries_lookup)
+    rows, missing = [], []
+    for role_from, role_to in ROLE_OUTPUT_LEGS:
+        for origin in codes:
+            for destination in codes:
+                if origin == destination:
+                    j, source = within_country_journey(
+                        origin, role_from, role_to, within, countries_lookup[origin]["area_km2"]
+                    )
+                else:
+                    j = get_journey(journeys_nested, f"{origin}|{role_from}", f"{destination}|{role_to}")
+                    source = "network"
+                    if j is None:
+                        missing.append((origin, role_from, destination, role_to))
+                        j = JOURNEY_UNDECIDABLE_FIELDS
+                rows.append(
+                    {
+                        "origin_iso2": origin,
+                        "origin_iso3": countries_lookup[origin]["alpha_3"],
+                        "origin_role": role_from,
+                        "destination_iso2": destination,
+                        "destination_iso3": countries_lookup[destination]["alpha_3"],
+                        "destination_role": role_to,
+                        "journey_mode_sequence": j["mode_sequence"],
+                        "journey_road_km": j["road_km"],
+                        "journey_rail_km": j["rail_km"],
+                        "journey_sea_km": j["sea_km"],
+                        "journey_air_km": j["air_km"],
+                        "journey_transfer_km": j["transfer_km"],
+                        "journey_total_km": j["total_km"],
+                        "journey_undecidable_reason": j.get("undecidable_reason"),
+                        "distance_source": source,
+                    }
+                )
+    return rows, missing
+
+
+def write_role_outputs(rows):
+    config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    df = pd.DataFrame(rows, columns=ROLE_WIDE_COLUMNS)
+    df.to_csv(config.OUTPUT_ROLE_CSV, index=False)
+    return df
 
 
 def write_outputs(rows):

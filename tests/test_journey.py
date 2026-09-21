@@ -395,3 +395,60 @@ def test_cheaper_cost_network_is_chosen_over_shorter_real_distance():
     assert result["undecidable_reason"] is None
     assert result["rail_km"] > 100  # the substantive 140km rail leg was used
     assert result["road_km"] < 10  # at most a tiny connector-snap artifact, not the 100km road leg
+
+
+def _role_points():
+    return [
+        {"alpha_2": f"{c}|{r}", "country": c, "role": r, "lat": 0.0, "lon": 0.0, "source": "raster_medoid"}
+        for c in ("AA", "BB", "CC")
+        for r in ("cultivation", "processing", "consumption")
+    ]
+
+
+def test_role_point_keys_round_trip():
+    assert journey.role_point_key("FR", "cultivation") == "FR|cultivation"
+    assert journey.split_role_key("FR|cultivation") == ("FR", "cultivation")
+
+
+def test_build_role_points_makes_one_keyed_point_per_country_and_role():
+    countries = [{"alpha_2": "AA"}, {"alpha_2": "BB"}]
+    table = {(c, r): {"lat": 1.0, "lon": 2.0, "source": "raster_medoid"} for c in ("AA", "BB") for r in ("cultivation", "processing")}
+    points = journey.build_role_points(countries, table)
+    assert sorted(p["alpha_2"] for p in points) == ["AA|cultivation", "AA|processing", "BB|cultivation", "BB|processing"]
+    assert all(p["country"] in ("AA", "BB") and p["source"] == "raster_medoid" for p in points)
+
+
+def test_role_leg_pairs_are_ordered_between_country_only_and_grouped_by_origin():
+    pairs = journey.role_leg_pairs(_role_points())
+    # 3 legs x 3 origin countries x 2 other destination countries
+    assert len(pairs) == 3 * 3 * 2
+    assert all(a["country"] != b["country"] for a, b in pairs)
+    assert {(a["role"], b["role"]) for a, b in pairs} == set(config.ROLE_LEGS)
+    # cultivation appears as an origin in two legs (C->P, C->U): one task per origin point
+    tasks = journey._group_pairs_by_origin(pairs)
+    by_origin = {origin["alpha_2"]: len(dests) for origin, dests in tasks}
+    assert by_origin["AA|cultivation"] == 4  # processing + consumption of BB and CC
+    assert by_origin["AA|processing"] == 2  # only consumption of BB and CC
+    assert "AA|consumption" not in by_origin  # consumption is never an origin
+
+
+def test_replace_unroutable_points_swaps_only_remote_raster_points_for_the_centroid():
+    # main network: nodes 0-1 near (0.5, 10); a fragment far away at (0, 0)
+    combined = GeoGraph(
+        graph=[{1: 100.0}, {0: 100.0}, {3: 5.0}, {2: 5.0}],
+        nodes=[[0.5, 10.0], [0.5, 10.5], [0.0, 0.0], [0.0, 0.1]],
+    )
+    ranges = [journey.ModeRange(0, 4, "road")]
+    component_of = journey.compute_components(combined.graph_object.graph)
+    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road", component_of)
+    countries = [{"alpha_2": "AA", "lat": 0.5, "lon": 10.2}]
+    points = [
+        {"alpha_2": "AA|cultivation", "country": "AA", "role": "cultivation", "lat": 0.0, "lon": 0.0, "source": "raster_medoid"},  # remote fragment
+        {"alpha_2": "AA|processing", "country": "AA", "role": "processing", "lat": 0.5, "lon": 10.4, "source": "raster_medoid"},  # on the main network
+        {"alpha_2": "AA|consumption", "country": "AA", "role": "consumption", "lat": 0.0, "lon": 0.0, "source": "centroid_fallback"},  # already a centroid
+    ]
+    out, replaced = journey.replace_unroutable_points(points, countries, combined, road_kdtree, component_of)
+    assert replaced == ["AA|cultivation"]
+    assert (out[0]["lat"], out[0]["lon"], out[0]["source"]) == (0.5, 10.2, "centroid_fallback_network")
+    assert (out[1]["lat"], out[1]["lon"]) == (0.5, 10.4)
+    assert (out[2]["lat"], out[2]["lon"]) == (0.0, 0.0)

@@ -64,3 +64,43 @@ def test_missing_journey_pair_is_reported_not_silently_dropped():
     assert ("BE", "FR") in missing_journeys
     by_pair = {(r["origin_iso2"], r["destination_iso2"]): r for r in rows}
     assert by_pair[("BE", "FR")]["journey_total_km"] is None
+
+
+def test_role_rows_cover_all_legs_transpose_p_to_c_and_use_within_country_table():
+    lookup = {
+        "AA": {"alpha_3": "AAA", "name": "A", "area_km2": 10000.0},
+        "BB": {"alpha_3": "BBB", "name": "B", "area_km2": 10000.0},
+    }
+    ok = {"mode_sequence": "road,sea", "road_km": 10.0, "rail_km": 0.0, "sea_km": 90.0, "air_km": 0.0, "transfer_km": 0.0, "total_km": 100.0, "undecidable_reason": None}
+    nested = {"AA|cultivation": {"BB|processing": ok, "BB|consumption": ok}, "AA|processing": {"BB|consumption": ok},
+              "BB|cultivation": {"AA|processing": ok, "AA|consumption": ok}, "BB|processing": {"AA|consumption": ok}}
+    within = {("AA", "cultivation", "processing"): {"mean_gc_km": 100.0, "source": "raster"},
+              ("AA", "processing", "consumption"): {"mean_gc_km": None, "source": "disk_fallback"}}
+
+    rows, missing = postprocess.build_role_rows(lookup, nested, within)
+
+    assert missing == [("AA", "cultivation", "BB", "processing")] or missing == []
+    assert len(rows) == 4 * 2 * 2  # 4 ordered role pairs x 2 x 2 countries
+    by = {(r["origin_iso2"], r["origin_role"], r["destination_iso2"], r["destination_role"]): r for r in rows}
+
+    # P->C is C->P read backwards: AA processing -> BB cultivation == BB cultivation -> AA processing, reversed
+    p_to_c = by[("AA", "processing", "BB", "cultivation")]
+    assert p_to_c["journey_total_km"] == 100.0 and p_to_c["journey_mode_sequence"] == "sea,road"
+    assert p_to_c["distance_source"] == "network"
+
+    # within-country: raster mean x ROAD_CIRCUITY; fallback uses the disk formula
+    w = by[("AA", "cultivation", "AA", "processing")]
+    assert w["journey_total_km"] == round(100.0 * config.ROAD_CIRCUITY) and w["distance_source"] == "within_raster"
+    fb = by[("AA", "processing", "AA", "consumption")]
+    assert fb["distance_source"] == "within_disk_fallback"
+    assert fb["journey_total_km"] == postprocess.compute_self_distance(10000.0)["road"]
+
+
+def test_role_rows_report_missing_network_journeys():
+    lookup = {
+        "AA": {"alpha_3": "AAA", "name": "A", "area_km2": 100.0},
+        "BB": {"alpha_3": "BBB", "name": "B", "area_km2": 100.0},
+    }
+    rows, missing = postprocess.build_role_rows(lookup, {}, {})
+    assert ("AA", "cultivation", "BB", "processing") in missing
+    assert all(r["journey_total_km"] is None for r in rows if r["distance_source"] == "network")

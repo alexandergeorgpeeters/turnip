@@ -1,0 +1,8 @@
+# Only needed to regenerate data/raw/country_role_points.csv and
+# within_country_distances.csv (stage 'points'). The journey stage and tests
+# read those committed CSVs and need none of this.
+-r requirements.txt
+rasterio
+geopandas
+netCDF4
+matplotlib

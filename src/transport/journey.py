@@ -437,6 +437,97 @@ def journey_for_pair_with_road_fallback(
     return result
 
 
+ROLE_KEY_SEP = "|"
+
+
+def role_point_key(alpha_2, role):
+    return f"{alpha_2}{ROLE_KEY_SEP}{role}"
+
+
+def split_role_key(key):
+    """("FR", "cultivation") from "FR|cultivation"."""
+    alpha_2, role = key.split(ROLE_KEY_SEP, 1)
+    return alpha_2, role
+
+
+def build_role_points(countries, role_points):
+    """One point dict per (country, role) in `role_points`
+    ({(alpha_2, role): {"lat", "lon", "source"}}, from
+    country_points.load_role_points): alpha_2 = the unique "XX|role" key the
+    engine keys everything by, plus country/role/source for later stages."""
+    return [
+        {
+            "alpha_2": role_point_key(c["alpha_2"], role),
+            "country": c["alpha_2"],
+            "role": role,
+            "lat": role_points[(c["alpha_2"], role)]["lat"],
+            "lon": role_points[(c["alpha_2"], role)]["lon"],
+            "source": role_points[(c["alpha_2"], role)]["source"],
+        }
+        for c in countries
+        for role in sorted({r for (_, r) in role_points})
+        if (c["alpha_2"], role) in role_points
+    ]
+
+
+def role_leg_pairs(points, legs=None):
+    """Ordered (origin_point, destination_point) pairs for each (role_from,
+    role_to) leg in `legs` (default config.ROLE_LEGS), across DIFFERENT
+    countries only - a leg inside one country is not routed on the network but
+    taken from the within-country table. Origins of a leg (and, across legs,
+    the same origin point) are contiguous, so _group_pairs_by_origin builds one
+    task, hence one shortest-path tree, per origin point."""
+    legs = config.ROLE_LEGS if legs is None else legs
+    by_role = {}
+    for p in points:
+        by_role.setdefault(p["role"], []).append(p)
+    return [
+        (a, b)
+        for role_from, role_to in legs
+        for a in by_role.get(role_from, [])
+        for b in by_role.get(role_to, [])
+        if a["country"] != b["country"]
+    ]
+
+
+def replace_unroutable_points(points, countries, combined, road_kdtree, component_of):
+    """Returns (points, replaced_keys). A raster-derived point whose nearest
+    node is off the main network AND whose nearest main-network road node is
+    further than config.MAX_SNAP_APPROACH_KM would make every one of its
+    ~490 journeys undecidable (the road fallback refuses it), so it is replaced
+    by its country centroid - which the centroid run already routes - and
+    flagged source="centroid_fallback_network". Real case: DR Congo's
+    cultivation point. Deterministic for a fixed graph, and run once in the
+    main process before workers start, so every worker sees the same points."""
+    centroids = {c["alpha_2"]: (c["lat"], c["lon"]) for c in countries}
+    node_index = _build_country_node_index(combined, road_kdtree, points)
+    main = Counter(component_of).most_common(1)[0][0]
+    out, replaced = [], []
+    for p in points:
+        any_idx, road_idx = node_index[p["alpha_2"]]
+        if p["source"] == "raster_medoid" and component_of[any_idx] != main:
+            approach_km = geopy.distance.distance((p["lat"], p["lon"]), tuple(combined.nodes[road_idx])).km
+            if approach_km > config.MAX_SNAP_APPROACH_KM:
+                p = {**p, "lat": centroids[p["country"]][0], "lon": centroids[p["country"]][1],
+                     "source": "centroid_fallback_network"}
+                replaced.append(p["alpha_2"])
+        out.append(p)
+    return out, replaced
+
+
+def prepare_role_run(countries, role_points, ports_list, airports_list, use_graph_cache=True):
+    """(points, pairs, replaced_keys) for a role-legs run: builds the role
+    points, replaces any that cannot reach the network (replace_unroutable_points,
+    needs the graph, ~10 s from the cache), and generates the ordered leg pairs."""
+    combined, mode_ranges, component_of = load_or_build_combined_graph(
+        ports_list, airports_list, use_cache=use_graph_cache
+    )
+    road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
+    points = build_role_points(countries, role_points)
+    points, replaced = replace_unroutable_points(points, countries, combined, road_kdtree, component_of)
+    return points, role_leg_pairs(points), replaced
+
+
 class _BatchedJsonlWriter:
     """Buffers records and writes+flushes them config.CHECKPOINT_BATCH_SIZE
     at a time instead of once per record - this repo lives in a OneDrive-
@@ -631,7 +722,9 @@ def _run_journeys_parallel(pairs, ports_list, airports_list, countries_sorted, w
     return failed
 
 
-def compute_all_journeys(countries, ports_list, airports_list, resume=True, use_graph_cache=True, workers=1):
+def compute_all_journeys(
+    countries, ports_list, airports_list, resume=True, use_graph_cache=True, workers=1, pairs=None, jsonl_path=None
+):
     """Compute journeys for all UNORDERED country pairs, checkpointing each
     result to journeys_pairs.jsonl as it's produced (resumable). Only one
     direction is stored per unordered pair - the combined graph is
@@ -652,20 +745,24 @@ def compute_all_journeys(countries, ports_list, airports_list, resume=True, use_
     every worker's own load is a fast (~3-5s) cache read - without this,
     N workers could each attempt a ~400s cold build at once, wastefully
     and with a real risk of several processes writing the same cache file
-    concurrently."""
+    concurrently.
+
+    `countries` is really "points": any dicts with alpha_2 (used as the point's
+    unique id - role points use "XX|role", see build_role_points), lat, lon.
+    pairs=None (default) computes every unordered pair of them, the centroid
+    run; pass an explicit list of ordered (origin, destination) point pairs
+    for the role legs (see role_leg_pairs). jsonl_path=None uses the centroid
+    run's checkpoint file."""
     run_start = time.time()
-    jsonl_path = config.JOURNEYS_PAIRS_JSONL
+    jsonl_path = jsonl_path or config.JOURNEYS_PAIRS_JSONL
     jsonl_path.parent.mkdir(parents=True, exist_ok=True)
 
     existing_keys = _load_existing_keys(jsonl_path) if resume else set()
 
     countries_sorted = sorted(countries, key=lambda c: c["alpha_2"])
-    pairs = [
-        (a, b)
-        for i, a in enumerate(countries_sorted)
-        for b in countries_sorted[i + 1 :]
-        if (a["alpha_2"], b["alpha_2"]) not in existing_keys
-    ]
+    if pairs is None:
+        pairs = [(a, b) for i, a in enumerate(countries_sorted) for b in countries_sorted[i + 1 :]]
+    pairs = [(a, b) for a, b in pairs if (a["alpha_2"], b["alpha_2"]) not in existing_keys]
     print(f"{len(existing_keys)} pairs already computed, {len(pairs)} remaining")
 
     if workers <= 1:

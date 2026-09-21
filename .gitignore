@@ -7,6 +7,8 @@ __pycache__/
 # Large checkpoint files (resumable, regeneratable by re-running the pipeline)
 data/raw/distances_pairs.jsonl
 data/raw/journeys_pairs.jsonl
+data/raw/journeys_role_pairs.jsonl
+data/raw/journeys_role_raw.json
 data/raw/*.bak
 data/raw/combined_graph_cache.pkl
 
@@ -17,3 +19,12 @@ data/raw/failed_journey_pairs.log
 # Large third-party raw data mirrors (regeneratable by re-fetching - see README)
 data/external/ourairports_airports.csv
 data/external/world_port_index.json
+
+# Raster inputs for the role-specific representative points (CROPGRIDS,
+# GHS-POP, EMC/GHS-BUILT-S NRES, country boundaries) - ~1.3 GB, re-fetch per README
+data/external/*.zip
+data/external/*.tif
+data/external/*.ovr
+data/external/*.nc
+data/external/boundaries/
+data/external/extracted/

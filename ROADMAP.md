@@ -77,6 +77,50 @@ still minutes. What actually happened, including a wrong turn:
 Full validation numbers and writeups for each item above are in git history
 (`git log --oneline`; efficiency work `2d6d970`..`39eac5a`).
 
+## Implemented, first full run pending
+
+**Role-specific legs via rasters (cultivation, processing, consumption).**
+Every distance used to be country-centroid to country-centroid. Each
+`(country, role)` now has a raster-derived representative point that
+**replaces** the centroid, and same-country legs use a weighted distance
+instead of the disk formula. Method, data and commands are in `README.md`
+("Role-specific legs"); the decisions and what turned out differently from the
+plan:
+
+- **Cultivation = CROPGRIDS (all crops, harvested area), not WorldCover.**
+  WorldCover 2020+2021 is ~124 GB of 10 m tiles for a country-level point;
+  CROPGRIDS is 807 MB already on the 0.05° grid used for everything, and the
+  per-crop upgrade is just a different layer.
+- **Common 0.05° grid, summed with numpy, not GDAL.** `rasterio.warp.reproject`
+  with `Resampling.sum` did not finish the 26 MB built-up raster in 4+ minutes;
+  the 30 arcsec grids sit on the 1/120° lattice (offset by 1-2 whole cells), so
+  an exact 6×6 block sum takes ~20 s per file.
+- **Natural Earth map units, not geoBoundaries CGAZ.** CGAZ merges overseas
+  territories into their parent (FRA spans -178..172°) and lacks 49 of our 246
+  countries; map units cover all 246 via `ISO_A2_EH`.
+- **Between countries:** weighted medoid (K=1) per role. **Within a country:**
+  weighted mean pairwise distance × calibrated `ROAD_CIRCUITY` (1.25), not
+  centroid-to-centroid (E|X-Y| ≥ |E[X]-E[Y]|: centroid distance is ~0 when both
+  roles spread over the country). Legs C→P, P→U, C→U are routed; **P→C is C→P
+  transposed** (fertilizer-style flows) at no extra routing cost.
+- **Checks (`scripts/spike_raster_inspect.py`, `spike_role_points_check.py`, 60
+  tests):** world totals match (pop 7.84 B, built-up 4.30e10 m², cropland
+  1.447 B ha); ≤ 0.15% of mass outside every country; all 667 raster points lie
+  in their own country; snap distance median 4 km; Monte Carlo error median
+  0.5%; the centroid code path still reproduces the committed output
+  (15/15 pairs), and sequential and 2-worker role runs agree.
+- **Cost:** 492 shortest-path trees (C and P origins) instead of 245, ~181k
+  cached lookups: estimated ~15 min at `--workers 2` (not yet measured on a
+  full run).
+
+Known weak spots: 71 of 738 points fall back to the centroid (too few weighted
+cells); DR Congo's cultivation point is replaced by its centroid (too far from
+the network); one point per country and role is coarse for the US, Russia,
+Brazil and Australia (medoids sit 400-3,200 km from the centroid); close
+neighbours can pick up a sea leg from the untuned `SEA_COST_FACTOR` (Germany
+→ France cultivation→processing came out 1,416 km via `rail,sea,road` against
+920 km centroid-to-centroid) - the cost-factor item below matters more now.
+
 ## Next up
 
 **Finetune the cost factors.** `config.py`'s `SEA_COST_FACTOR`,
@@ -89,42 +133,25 @@ statistics or tune exploratorily by eye — either is now practical given the
 
 ## Bigger future work
 
-**Sub-national legs via raster data (cultivation, processing, consumption).**
-Right now every distance is country-centroid to country-centroid. A real
-product's transport chain has three distinct roles — cultivation,
-processing, consumption — each with its own location. Concrete datasets in
-mind for each:
+**Follow-ups to the role-specific legs.**
 
-- **Cultivation**: ESA WorldCover initially (simple land-cover raster, has a
-  cropland class); upgrade later to **CROPGRIDS** for per-crop granularity.
-- **Processing**: **GHS-BUILT-S**, non-residential fraction — a proxy for
-  industrial/commercial built-up activity.
-- **Consumption**: **GHS-POP** — population grid.
-
-The shift: for whichever role applies, a raster-derived representative
-point **replaces** the country centroid, rather than being added on top of
-it. A product's chain becomes cultivation-point → processing-point →
-consumption-point, each a real location, not a country.
-
-- **Between-country** legs (roles in different countries) reuse
-  `journey.py`'s existing point-to-point `journey_for_pair` machinery
-  directly — it's already coordinate-based, not country-based, under the
-  hood, so no graph or routing changes are needed there.
-- **Within-country** legs (two or more roles in the same country) need a
-  **new** distance methodology to replace `postprocess.compute_self_distance`'s
-  circular-disk formula. Open design question, not yet decided: a
-  weighted-centroid-to-weighted-centroid distance (simple — one
-  representative point per role) vs. a fuller area-weighted pairwise
-  distance between the two raster distributions (more rigorous, heavier to
-  compute) vs. a sampling/Monte Carlo approximation.
-
-This is the biggest item here — it changes the unit of computation from
-"country pair" to "arbitrary point pair." Needs its own dedicated planning
-session (raster ingestion pipeline, per-country-per-role point computation,
-the within-country methodology decision) before implementation starts.
+- **Per-crop cultivation points** (other CROPGRIDS layers). A one-off preview exists:
+  `scripts/plot_coffee_journey_figure.py` computes Brazil's coffee point (Minas Gerais,
+  547 km from the all-crops point) and routes a Brazil -> Italy -> Canada coffee journey. 173 crops × 246
+  countries = ~42k points, ~35 h of shortest-path trees: cannot be precomputed
+  as a matrix. Needs an on-demand path (the webapp below) or a handful of crop
+  groups.
+- **More than one representative point per country and role (K>1).** Spike
+  first: K=1 vs K=5 on the ~20 largest countries, adopt only where the
+  distances move.
+- **Nearest-match (earth mover's) within-country distance** as the lower bound
+  next to the independent-pairing mean.
+- The processing proxy (non-residential built-up) correlates strongly with
+  population and includes retail/offices; a better industrial-food-processing
+  proxy would be an upgrade.
 
 **A small webapp to visualize a chosen route.** Given a country pair (or,
-post-raster-work, an arbitrary point pair), show the actual route on a map —
+now that role points exist, an arbitrary point pair), show the actual route on a map —
 which port/airport/border crossing it used, and the leg-by-leg mode
 breakdown. Probably compute on demand per request rather than
 precomputing/storing the full matrix (the ~3 minute full run makes either
