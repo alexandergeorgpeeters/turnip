@@ -218,33 +218,15 @@ count) written by `journey.compute_all_journeys` at the end.
 
 ### Runtime
 
-The full 30,135-pair matrix originally took **~3 hours serial**. Several
-efficiency changes since then (see the roadmap below for the full
-writeup and validation numbers on each) haven't yet been confirmed
-against another real full run — deliberately: this project validates
-changes with small representative samples rather than repeating the ~3h
-run itself — but their combined effect should be substantial:
-
-- The combined graph is now cached to disk after the first build
-  (`data/raw/combined_graph_cache.pkl`) - a one-time ~2-4 minute cost
-  becomes ~3-5s on every later run.
-- The per-pair search uses `algorithm_fn="cached_shortest_path"` instead
-  of `bidirectional_dijkstra` - measured ~17.76x faster per query,
-  extrapolating to **~18 min** for the full search loop alone.
-- Each country's nearest-graph-node lookup is resolved once instead of
-  once per pair, and `journeys_pairs.jsonl` checkpoint writes are batched
-  instead of flushed one at a time.
-- `--workers N` parallelizes across origin countries (each worker keeps
-  its own `cached_shortest_path` tree fully reused, never split across
-  processes) - measured **2.49x** on a small real subset, likely an
-  underestimate at the full 30,135-pair scale (see the roadmap).
+The full 30,135-pair matrix originally took **~3 hours serial**. A round of
+efficiency work (see `ROADMAP.md` for what shipped) brought a real, measured
+full run with `--workers 8` down to **~3 minutes** — confirmed end-to-end,
+not extrapolated.
 
 **Memory:** each process (sequential run, or each `--workers` worker) holds
 its own full graph copy - measured **~1.1-1.3GB** per process, flat
-regardless of run length (see the roadmap's post-mortem for why this
-needed fixing - it used to grow ~33MB per origin queried, unbounded).
-Budget roughly `workers x 1.3GB` before starting a run with `--workers N`
-on a memory-constrained machine.
+regardless of run length. Budget roughly `workers x 1.3GB` before starting a
+run with `--workers N` on a memory-constrained machine.
 
 ## Output
 
@@ -259,186 +241,9 @@ key lookup.
 
 ## Roadmap / wish list
 
-Not implemented — ideas for future work, roughly in the order they'd
-probably get tackled:
-
-1. **Sub-national legs via Earth Observation crop data.** Right now every
-   distance is country-centroid to country-centroid. A real product's
-   transport chain has three distinct roles — farming, processing,
-   consumption — each with its own location, which EO-derived crop-location
-   data (e.g. cropland/crop-type maps like ESA WorldCereal or similar) could
-   pin down more precisely than a country centroid. The key shift: these
-   EO-derived points **replace** the country centroid for whichever role
-   applies, rather than getting added on top of it — a product's chain
-   becomes farming-point → processing-point → consumption-point, each an
-   actual location, not a country. When all three roles fall in the same
-   country this reduces to sub-national legs within it (farm→processing,
-   processing→retail, as one might first picture it); when they don't
-   (grown in country A, processed in country B, consumed in country C), the
-   chain spans multiple countries and each leg routes point-to-point across
-   whichever countries are actually involved. This is the biggest item
-   here — it changes the unit of computation from "country pair" to
-   "arbitrary point pair," but reuses `journey.py`'s combined graph and
-   `get_shortest_path` machinery directly (already coordinate-based, not
-   country-based, under the hood) rather than needing new routing logic.
-2. **Make the journey stage fast enough to iterate on.** The full run takes
-   ~3 hours, which makes tuning `config.py`'s cost factors (`SEA_COST_FACTOR`,
-   `AIR_COST_FACTOR`, etc.) or fixing routing gaps impractical to iterate on.
-   Investigated via `scripts/spike_journey_efficiency.py` against the real
-   ~850k-node combined graph; results below.
-   - **Cache the built combined graph to disk (DONE).**
-     `journey.load_or_build_combined_graph` pickles
-     `{graph, nodes, mode_ranges, component_of}` to
-     `data/raw/combined_graph_cache.pkl` (`config.COMBINED_GRAPH_CACHE_PKL`) -
-     measured ~150x faster than a cold build (~400s -> ~3s), reproduced
-     reliably and consistently across many runs. This only removes the
-     one-time build cost, not the ~3h query-loop cost below. Unversioned
-     like `journeys_pairs.jsonl`: delete the cache file (or pass
-     `--no-graph-cache` to `scripts/run_pipeline.py`) after changing a
-     `*_COST_FACTOR` or a `scgraph` dataset version, since neither is
-     auto-detected.
-   - **`cached_shortest_path` vs `bidirectional_dijkstra` (DONE - adopted).**
-     The first attempt (isolated on-graph microbenchmark showing ~18-20x,
-     then inconclusive real-query validation that hit 44ms-1100+s timing
-     for the same query on a different dev machine) was shelved rather than
-     shipped - see git history for that writeup. Re-validated from scratch
-     on a second machine via
-     `scripts/spike_cached_shortest_path_validation.py`, deliberately using
-     a small representative sample instead of another full run: 8 varied real
-     countries (well-connected, island, geographically lopsided) x 40
-     representative destinations x 3 repeated trials, using real off-graph
-     centroid queries. Clean result, no repeat of the earlier noise: first
-     call per origin ~3-4s (builds the tree), every subsequent call from
-     that origin ~0.01-0.09s, mean **17.76x** speedup, **0 mismatches**
-     across 293 compared distances against `bidirectional_dijkstra`.
-     Extrapolated to the real ~122-destinations-per-origin workload: ~18
-     min for the full 30,135-pair search loop, down from ~3 hours (~10x).
-     Adopted in `journey_for_pair` (`algorithm_fn="cached_shortest_path"`),
-     confirmed via `scripts/spike_cached_shortest_path_integration_check.py`
-     that the actual production entry point
-     (`journey_for_pair_with_road_fallback`) returns byte-identical results
-     to the pre-switch values on a small set of known pairs.
-   - **Contraction hierarchies (REJECTED).** ~20 minutes one-time
-     preprocessing for this graph size, and even its best-case measured
-     post-preprocessing query time didn't beat `cached_shortest_path`'s -
-     not worth pursuing.
-   - **Reuse each country's node-index lookup instead of re-snapping per
-     pair (DONE).** `geokdtree.closest_idx()` is deterministic for a fixed
-     graph, so re-deriving it once per PAIR each country appears in
-     (~30,135 x 2 calls) was pure waste - `journey._build_country_node_index`
-     now resolves it once per country (~245 x 2 calls) up front;
-     `compute_all_journeys`/`retry_undecidable_journeys` pass the
-     precomputed indices into `journey_for_pair_with_road_fallback`
-     (`origin_idx`/`destination_idx`/`road_origin_idx`/`road_dest_idx`),
-     which only falls back to deriving them itself when a caller (tests,
-     a future point-to-point webapp) doesn't supply them. Only removes the
-     *precheck* snap - `get_shortest_path()`'s own internal kdclosest snap
-     still runs every call, since bypassing its coordinate-based API
-     entirely wasn't judged worth the complexity for what's likely a
-     microseconds-scale KD-tree lookup over ~850k points, not a meaningful
-     share of `cached_shortest_path`'s per-pair cost.
-   - **Batch `journeys_pairs.jsonl` checkpoint writes (DONE).** Was
-     `out.write(...); out.flush()` after every single pair - this repo
-     lives in a OneDrive-synced folder, which can add real per-write
-     latency beyond a plain local disk. `journey._BatchedJsonlWriter` now
-     buffers `config.CHECKPOINT_BATCH_SIZE` (200) records per write+flush,
-     with any trailing partial batch flushed on exit (including on a
-     crash, via its context-manager `__exit__`). Safe by construction:
-     `--resume` only skips already-*written* keys, so losing an unflushed
-     buffer on a crash just means those pairs get recomputed, not lost.
-   - **Graph reduction via `GeoGraph.reduce()` (REJECTED).** scgraph ships
-     a real reduction feature (bypasses degree-2 "pass-through" chain
-     nodes with shortcut edges, transparently expanding paths back
-     afterward) - traced directly from its source
-     (`graph_utils.py`/`graph_reducer.py`), not guessed at. Validated via
-     `scripts/spike_graph_reduction_validation.py` against the real graph,
-     comparing full `journey_for_pair` results (not just total km) for the
-     same 8-country x 40-destination sample used for `cached_shortest_path`,
-     before vs. after calling `combined.reduce(iterations=-1)` on the same
-     process. Result: only a modest **1.37x** query-loop speedup (30.2s ->
-     22.0s for 317 pairs) against a real, substantial one-time cost
-     (**104s** for `reduce()` itself on the ~850k-node graph) - and **8
-     genuine mismatches**, all on the same destination (Montserrat, a tiny
-     island where the port and airport sit almost exactly on top of each
-     other): `mode_sequence` came back with a spurious extra `air` leg
-     (e.g. `road,sea` -> `road,sea,air`) despite total/per-mode km being
-     unaffected (a 0km round-trip detour through an air connector node and
-     straight back). Root-caused to `expand_path()`'s handling of
-     boundary-node shortcuts at hubs with multiple near-zero-distance
-     connector edges (several merges landing connector nodes at
-     effectively the same coordinate, which this project's own topology
-     does intentionally at ports/airports) - a real quirk in how the
-     reduced graph's shortcuts get built, not a mistake in this project's
-     own integration (the required `_edge_modes_and_km` fix,
-     `combined.graph_object.graph` -> `.unreduced_graph`, was applied and
-     is harmless/a no-op when `reduce()` is never called - kept regardless
-     of this rejection, since any future `reduce()` use anywhere on a
-     shared `GeoGraph` would otherwise silently corrupt mode decomposition).
-     Not adopted: modest gain, real cost, and a correctness defect in the
-     one field (`mode_sequence`) this project actually reports.
-   - **Multiprocessing (`--workers N`) (DONE - implemented, opt-in).**
-     `scripts/run_pipeline.py --stage journey --workers N` dispatches
-     `journey.compute_all_journeys` to a `multiprocessing.Pool`, one task
-     per ORIGIN country (`_group_pairs_by_origin`/
-     `_compute_journeys_for_origin`) rather than splitting an origin's
-     destinations across workers - keeps each worker's own
-     `cached_shortest_path` tree fully reused instead of rebuilt
-     redundantly in more than one process. The main process always
-     loads/builds the combined graph once first (warming/refreshing the
-     on-disk cache) before spawning any workers, so every worker's own
-     `_init_worker` load is a fast cache read, not N redundant ~400s cold
-     builds racing to write the same cache file. Defaults to `workers=1`
-     (old sequential behavior, unchanged). Validated via
-     `scripts/spike_multiprocessing_validation.py`, which runs the actual
-     production entry point (not a stand-in) against a small real
-     20-country subset (190 pairs): **0 mismatches** across every field
-     comparing `workers=1` vs `workers=4` output, **2.49x** speedup
-     (111.2s -> 44.6s). That speedup is likely an underestimate for the
-     real ~30,135-pair run - this small subset has only ~10 destinations
-     per origin, so each origin's fixed ~3-4s `cached_shortest_path`
-     tree-build cost dominates far more here (for both the sequential and
-     parallel timings) than it would at the real ~122-destinations-per-origin
-     scale, where that fixed cost is amortized much better.
-   - **Post-mortem: unbounded `cached_shortest_path` memory growth, found
-     on a real `--workers 8` full run (FIXED).** The run "completed" in
-     ~94s instead of the expected ~15-20 min, with 13,605 of 30,135 pairs
-     (45%) failing with `MemoryError`. Root cause: scgraph's
-     `cached_shortest_path` caches a full distance/predecessor tree
-     **per origin, forever** (`Graph.__cache__`, no built-in eviction) -
-     measured at **~33MB per origin** on this ~850k-node graph, on top of
-     a ~1.1GB per-process baseline (graph + KD-trees). That's fine in a
-     single process for a *small* sample (every validation spike in this
-     project used well under 30 origins), but scales to **~8GB in one
-     process by the end of a real ~245-origin full run**, and gets
-     **multiplied by worker count** when parallel - 8 workers x their
-     growing footprint exceeded this machine's 15.7GB RAM well before
-     finishing. This risk existed the moment `cached_shortest_path` was
-     adopted (see above) but went undetected because nothing had run a
-     real full-scale journey stage since - only small representative
-     samples, per this project's own validation methodology, which
-     (correctly, for correctness checks) never exercises this kind of
-     long-run resource growth. Fixed with `journey._evict_origin_cache`:
-     since `compute_all_journeys` always finishes ALL of an origin's
-     destinations before moving on and never revisits that origin, its
-     tree is safe to evict the instant that origin's group is done -
-     both the sequential and parallel paths now do this. Verified on the
-     real graph: memory stayed flat at **~1.13GB** across 80 simulated
-     origins (vs. growing to ~2.1GB after just 30 origins before the
-     fix), with 0 impact on results (same tree, just rebuilt on the rare
-     case it's needed again - a correctness non-issue, confirmed by
-     `test_evict_origin_cache_clears_cached_tree_without_breaking_later_queries`).
-     The corrupted run's checkpoint data was recovered by restoring the
-     previous complete, correct run (predating `--workers`) rather than
-     recomputing - the underlying journey values were never wrong, only
-     this one failed run's crash-artifacts were.
-3. **A small webapp to visualize a chosen route.** Given a country pair (or,
-   post-item-1, an arbitrary point pair), show the actual route on a map -
-   which port/airport/border crossing it used, and the leg-by-leg mode
-   breakdown. Probably compute on demand per request rather than
-   precomputing/storing the full matrix, which sidesteps needing the ~3 hour
-   batch run at all for this use case (though it still needs the ~2-4 minute
-   graph build once per server start, or a cached graph per item 2). Needs
-   one small addition to `journey.py`: `journey_for_pair` currently only
-   returns aggregated km per mode, not the actual `coordinate_path` polyline
-   `get_shortest_path` already produces internally - surfacing that would be
-   the main new plumbing, the rest is presentation.
+See `ROADMAP.md` for completed work and what's next — what shipped from the
+journey-stage efficiency push (graph caching, `cached_shortest_path`,
+multiprocessing, and a real memory-growth bug found and fixed on a full
+run), and the current wishlist (broader port/airport connectivity,
+cost-factor tuning, raster-based sub-national routing, an optional
+route-visualization webapp).
