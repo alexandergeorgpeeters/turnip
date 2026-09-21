@@ -239,25 +239,26 @@ def journey_for_pair(combined, mode_ranges, component_of, lat_a, lon_a, lat_b, l
         return {**_UNDECIDABLE_FIELDS, "undecidable_reason": "no_path"}
 
     try:
-        # Deliberately left on the implicit bidirectional_dijkstra default
-        # rather than switching to algorithm_fn="cached_shortest_path":
-        # scripts/spike_journey_efficiency.py's isolated microbenchmark
-        # measured cached_shortest_path at ~18-20x bidirectional_dijkstra for
-        # this one-origin-many-destinations access pattern, but attempting
-        # to validate that against real off-graph country-centroid queries
-        # (rather than the benchmark's on-graph combined.nodes[idx] points)
-        # hit wildly inconsistent per-query timing on the dev machine used
-        # (44ms to 1100+s for the SAME query, reproduced with both
-        # algorithms and with both a fresh and a cached-and-reloaded graph)
-        # - i.e. environment noise, not a defect traced to either algorithm
-        # or to load_or_build_combined_graph. Kept on the pre-existing,
-        # already-proven default rather than shipping an algorithm change
-        # that couldn't be reliably validated. See README roadmap item 2 -
-        # re-benchmark on a stable/target machine before revisiting this.
+        # algorithm_fn="cached_shortest_path": computes the full shortest-
+        # path tree from the origin on first use, then reuses it for every
+        # later call with the same origin - matches compute_all_journeys'
+        # actual iteration order exactly (fixed origin, ~122 destinations on
+        # average). An earlier attempt to validate this (see README roadmap
+        # item 2) hit wildly inconsistent timing on a different dev machine
+        # and was shelved as inconclusive; re-validated on this machine via
+        # scripts/spike_cached_shortest_path_validation.py using real
+        # off-graph country-centroid queries (not synthetic on-graph
+        # points), multiple repeated trials, and an explicit correctness
+        # check: clean, reproducible ~17.8x mean speedup (first call per
+        # origin ~3-4s builds the tree, every later call from that origin
+        # ~0.01-0.09s), 0 mismatches across 293 compared distances. The
+        # earlier noise did not reproduce here - see the roadmap for the
+        # full writeup.
         result = combined.get_shortest_path(
             origin_node={"latitude": lat_a, "longitude": lon_a},
             destination_node={"latitude": lat_b, "longitude": lon_b},
             output_units="km",
+            algorithm_fn="cached_shortest_path",
             output_path=True,
             silent=True,
         )

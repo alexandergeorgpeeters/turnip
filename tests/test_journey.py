@@ -43,6 +43,39 @@ def test_road_fallback_rescues_a_pair_whose_nearest_any_mode_node_is_isolated():
     assert 150 < result["road_km"] < 200
 
 
+def test_repeated_queries_from_same_origin_return_correct_distinct_results():
+    # journey_for_pair uses algorithm_fn="cached_shortest_path" internally,
+    # which builds a full shortest-path tree from the origin on its FIRST
+    # call and reuses it on subsequent calls with the same origin (see the
+    # docstring/README roadmap for the validation behind this choice). The
+    # real risk with any such cache is a stale/wrong result on a later call
+    # with a different destination - a star topology with three distinct,
+    # unambiguous distances from one origin catches that directly.
+    star = GeoGraph(
+        graph=[
+            {1: 100.0, 2: 250.0, 3: 400.0},
+            {0: 100.0},
+            {0: 250.0},
+            {0: 400.0},
+        ],
+        nodes=[[0.0, 0.0], [0.0, 1.0], [0.0, 2.0], [0.0, 3.0]],
+    )
+    ranges = [journey.ModeRange(0, 4, "road")]
+    component_of = journey.compute_components(star.graph_object.graph)
+
+    first = journey.journey_for_pair(star, ranges, component_of, 0.0, 0.0, 0.0, 1.0)
+    second = journey.journey_for_pair(star, ranges, component_of, 0.0, 0.0, 0.0, 2.0)
+    third = journey.journey_for_pair(star, ranges, component_of, 0.0, 0.0, 0.0, 3.0)
+
+    assert 90 < first["road_km"] < 110
+    assert 240 < second["road_km"] < 260
+    assert 390 < third["road_km"] < 410
+    # repeating the very first query again (same origin, same destination,
+    # now definitely hitting the cached tree) must still agree with itself.
+    repeat_of_first = journey.journey_for_pair(star, ranges, component_of, 0.0, 0.0, 0.0, 1.0)
+    assert repeat_of_first["road_km"] == first["road_km"]
+
+
 def test_road_fallback_still_undecidable_when_road_itself_is_disconnected():
     # two separate road components that never touch each other - forcing
     # both endpoints onto their nearest road node still can't bridge a

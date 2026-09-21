@@ -21,20 +21,16 @@ RESULT (see README roadmap): pickle-caching the combined graph was adopted
 (journey.load_or_build_combined_graph) - ~150x faster than a cold build,
 reproduced reliably and consistently across many runs.
 
-`cached_shortest_path` was NOT adopted, but NOT because it was shown to be
-broken - attempting to validate its ~18-20x number (below) against real
-off-graph country-centroid queries (rather than this benchmark's on-graph
-combined.nodes[idx] points) hit wildly inconsistent single-query timing on
-the dev machine used for this investigation: the SAME query measured
-anywhere from 44ms to 1100+s across repeated attempts, reproduced with
-BOTH bidirectional_dijkstra and cached_shortest_path and with BOTH a fresh
-and a cached-and-reloaded graph. That rules out this benchmark's on-graph
-methodology, load_or_build_combined_graph, and either specific algorithm as
-the cause - it points to noise in that measurement environment instead.
-journey.py was kept on the pre-existing, already-proven bidirectional_dijkstra
-default rather than shipping an algorithm change that couldn't be reliably
-validated. Re-benchmark both algorithms against real off-graph coordinates
-on a stable/target machine before revisiting this choice.
+This script's own `cached_shortest_path` number (~18-20x, below) came from
+an on-graph microbenchmark (querying combined.nodes[idx] points directly)
+and an attempt to validate it against real off-graph country-centroid
+queries here hit wildly inconsistent single-query timing on the dev machine
+used for THIS investigation (44ms to 1100+s for the same query) - noise in
+that measurement environment, not a defect. See
+scripts/spike_cached_shortest_path_validation.py for the follow-up
+small-representative-sample re-validation (done on a different machine)
+that DID adopt cached_shortest_path: clean, reproducible ~17.76x speedup
+and 0/293 correctness mismatches. journey_for_pair now uses it.
 
 Contraction hierarchy preprocessing (~20 min for this graph) was rejected
 regardless of the above - its one-time cost is real and deterministic, and

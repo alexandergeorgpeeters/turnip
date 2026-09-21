@@ -266,35 +266,45 @@ probably get tackled:
      `--no-graph-cache` to `scripts/run_pipeline.py`) after changing a
      `*_COST_FACTOR` or a `scgraph` dataset version, since neither is
      auto-detected.
-   - **`cached_shortest_path` vs `bidirectional_dijkstra` (INCONCLUSIVE -
-     kept the existing default, re-benchmark before revisiting).** The
-     spike's own isolated microbenchmark (querying `combined.nodes[idx]`
-     coordinates directly - points already ON the graph) measured
-     `cached_shortest_path` at ~18-20x `bidirectional_dijkstra` for the
-     one-origin-many-destinations pattern `compute_all_journeys` uses.
-     Attempting to validate that against real off-graph country-centroid
-     queries (the `kdclosest` temp-node add/remove path every real query
-     actually goes through) hit wildly inconsistent single-query timing on
-     the dev machine used for this investigation: the *same* query measured
-     anywhere from 44ms to 1100+s across repeated attempts, reproduced with
-     both algorithms and with both a fresh and a cached-and-reloaded graph -
-     ruling out the on-graph benchmark methodology, the new disk cache, and
-     either specific algorithm as the cause, and pointing to noise in that
-     measurement environment instead. `journey_for_pair` was kept on the
-     pre-existing, already-proven `bidirectional_dijkstra` default (now
-     explicit via a comment) rather than shipping an algorithm change that
-     couldn't be reliably validated here. Re-benchmark both algorithms
-     against real off-graph coordinates on a stable/target machine before
-     revisiting this choice.
+   - **`cached_shortest_path` vs `bidirectional_dijkstra` (DONE - adopted).**
+     The first attempt (isolated on-graph microbenchmark showing ~18-20x,
+     then inconclusive real-query validation that hit 44ms-1100+s timing
+     for the same query on a different dev machine) was shelved rather than
+     shipped - see git history for that writeup. Re-validated from scratch
+     on a second machine via
+     `scripts/spike_cached_shortest_path_validation.py`, deliberately using
+     a small representative sample instead of another full run: 8 varied real
+     countries (well-connected, island, geographically lopsided) x 40
+     representative destinations x 3 repeated trials, using real off-graph
+     centroid queries. Clean result, no repeat of the earlier noise: first
+     call per origin ~3-4s (builds the tree), every subsequent call from
+     that origin ~0.01-0.09s, mean **17.76x** speedup, **0 mismatches**
+     across 293 compared distances against `bidirectional_dijkstra`.
+     Extrapolated to the real ~122-destinations-per-origin workload: ~18
+     min for the full 30,135-pair search loop, down from ~3 hours (~10x).
+     Adopted in `journey_for_pair` (`algorithm_fn="cached_shortest_path"`),
+     confirmed via `scripts/spike_cached_shortest_path_integration_check.py`
+     that the actual production entry point
+     (`journey_for_pair_with_road_fallback`) returns byte-identical results
+     to the pre-switch values on a small set of known pairs.
    - **Contraction hierarchies (REJECTED).** ~20 minutes one-time
      preprocessing for this graph size, and even its best-case measured
      post-preprocessing query time didn't beat `cached_shortest_path`'s -
-     not worth pursuing regardless of the inconclusive result above.
+     not worth pursuing.
    - **Multiprocessing (`--workers N`) - still deferred.** Graph-copy cost
-     per worker is solved by the on-disk cache above, but with the query
-     algorithm unchanged there's less obvious per-pair time left to
-     parallelize away; revisit only after profiling a real run with the
-     graph cache in place.
+     per worker is solved by the on-disk cache, and the query algorithm is
+     now ~10x faster too - revisit only after profiling a real run with
+     both of those in place, to see what per-pair time is actually left to
+     parallelize away.
+   - **Two more ideas, not yet investigated**: batching `journeys_pairs.jsonl`
+     checkpoint writes (currently flushes after every single pair - this
+     repo lives in a OneDrive-synced folder, which can add real per-write
+     latency beyond a plain local disk), and caching each country
+     centroid's nearest-graph-node lookup (currently re-snapped via
+     `geokdtree.closest_idx()` on every query it appears in - up to ~245
+     times each - even though the result is deterministic for a fixed
+     graph; also called twice per query today, once in `journey_for_pair`'s
+     own precheck and again inside `get_shortest_path`'s internals).
 3. **A small webapp to visualize a chosen route.** Given a country pair (or,
    post-item-1, an arbitrary point pair), show the actual route on a map -
    which port/airport/border crossing it used, and the leg-by-leg mode
