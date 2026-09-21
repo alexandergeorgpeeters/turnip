@@ -1,8 +1,17 @@
 """Load World Port Index ports for the unified journey graph (see
 network_graph.py). Unlike the earlier (superseded) curated-port-per-country
-plan, no per-country selection happens here - every Major/Minor port is a
-candidate hub node, and the graph search discovers which one is actually
-cheapest for a given route.
+plan, no per-country selection happens here - every Major/Minor/Small port
+is a candidate hub node, and the graph search discovers which one is
+actually cheapest for a given route.
+
+ALLOWED_PORT_SIZES includes "Small" (not just "Major"/"Minor") since
+otherwise a real gap exists: only 107 of 246 countries have any Major/Minor
+port at all (e.g. Guatemala has zero - its 5 real named ports are all rated
+Small/Very Small/unrated), forcing those countries' sea-bound routes to road
+overland to a neighboring country's port instead. Including Small brings
+port coverage to 190 countries. Very Small/unrated ports are deliberately
+still excluded - a higher chance of non-cargo or unreliable entries at that
+tier. See ROADMAP.md.
 
 Source: NGA Publication 150, World Port Index, 2019 edition, via a GitHub
 mirror (data/external/world_port_index.json) - the official NGA site and
@@ -16,16 +25,20 @@ import pycountry
 
 from transport import config
 
-ALLOWED_PORT_SIZES = {"Major", "Minor"}
+ALLOWED_PORT_SIZES = {"Major", "Minor", "Small"}
 
 # country strings in the source data that don't match a pycountry name
 # directly or via search_fuzzy - confirmed against the actual downloaded
-# file (only these two have any Major/Minor ports; the rest of the ~23
-# inconsistently-named country strings found during data inspection turned
-# out to only have Small/Very Small/unrated ports, out of scope here).
+# file for every country string with a Major/Minor/Small-rated port (the
+# set ALLOWED_PORT_SIZES actually includes). alpha_2 resolution here is
+# diagnostics-only (load_ports' docstring) - an unresolved name doesn't
+# drop the port from the graph, just its alpha_2 field - but worth keeping
+# accurate/complete regardless.
 COUNTRY_NAME_ALIASES = {
     "Turkey": "TR",  # pycountry's official name is now "Türkiye"
     "Macau": "MO",
+    "Democratic Republic of the Congo": "CD",  # pycountry: "Congo, The Democratic Republic of the"
+    "U.S. Virgin Islands": "VI",  # pycountry: "Virgin Islands, U.S."
 }
 
 # Countries "Netherlands Antilles" (dissolved 2010) ports get reassigned to,

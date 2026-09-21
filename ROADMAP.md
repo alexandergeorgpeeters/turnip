@@ -31,35 +31,49 @@ confirmed on a real `--workers 8` run, not extrapolated):
   origin, unbounded, multiplied by worker count. Fixed via
   `journey._evict_origin_cache`: each origin's tree is evicted the moment
   its destination group is done (safe — origins are never revisited).
-  Memory now stays flat (~1.1-1.3GB per process) regardless of run length or
-  worker count.
+  Memory now stays flat per process regardless of run length or worker
+  count (though *how much* it stays flat AT changed - see the next item).
+
+**Connect all countries** — expanded port/airport coverage. Real example
+that surfaced this: Guatemala has **zero** Major/Minor-rated ports in the
+World Port Index data (only Small/Very Small/unrated — 5 real named ports,
+none above "Small"), so every Guatemala↔overseas journey was roading
+~1,000-1,400km to reach a port in a neighboring country instead of using a
+real, functioning Guatemalan port. Not a one-off: only 107 of 246 countries
+had any Major/Minor port. Shipped: `ports.ALLOWED_PORT_SIZES` now includes
+`"Small"` (107 → **190** countries with a port candidate, +83; Very
+Small/unrated stayed excluded — more likely to be non-cargo/unreliable
+entries) and `airports.ALLOWED_TYPES` now includes `"medium_airport"`
+(218 → **236** countries with an airport candidate, +18).
+
+Two things this surfaced that needed fixing before it could ship, not just
+a config flip:
+
+- **`network_graph.build_air_geograph` didn't scale.** Air is a synthetic
+  complete graph (every airport pair connected), so edge count grows with
+  `n²` - going from ~1,173 to ~5,280 airports is a ~20x jump in edges
+  (~1.37M → ~27.9M). The dict-construction loop was doing repeated numpy
+  scalar indexing (`dist_km[i, j]`) inside a Python double loop - fine at
+  the old scale, didn't finish in 10+ minutes at the new one. Fixed by
+  converting the distance matrix to a plain nested Python list (`.tolist()`)
+  before the loop - down to ~4s.
+- **Per-process memory roughly tripled: ~1.1GB → ~2.8GB** (measured cold
+  build, 859,876 nodes). The bigger air sub-graph dominates this - more
+  ports barely move memory, but ~20x more air edges does. This directly
+  changes the safe `--workers` count from before: budget `workers x 2.8GB`
+  RAM now, not `x 1.3GB` - `--workers 8` (fine before) can now exceed a
+  16GB machine's RAM on its own. Cold graph build also grew, ~400s → ~590s
+  (one-time, cached afterward as before).
+
+Coverage-%/long-domestic-leg effect on real output not yet re-measured with
+a full run at this new coverage.
 
 Full validation numbers and writeups for each are in git history —
-`git log --oneline` from `2d6d970` through `39eac5a` covers this work, one
-commit per item above.
+`git log --oneline` covers this work commit-by-commit (efficiency work:
+`2d6d970` through `39eac5a`; port/airport expansion: check the latest
+commits touching `ports.py`/`airports.py`/`network_graph.py`).
 
 ## Next up
-
-**Connect all countries.** Real example that surfaced this: Guatemala has
-**zero** Major/Minor-rated ports in the World Port Index data (only
-Small/Very Small/unrated — 5 real named ports, none above "Small"), so every
-Guatemala↔overseas journey currently roads ~1,000-1,400km to reach a port in
-a neighboring country instead of using a real, functioning Guatemalan port.
-This isn't a one-off: only **107 of 246 countries** have any Major/Minor
-port today. Checked against the real data (not guessed):
-
-- Including **Small**-rated ports brings port coverage from 107 → **190**
-  countries (+83). Very Small/unrated ports were deliberately left out — a
-  higher chance of non-cargo or unreliable entries at that tier.
-- Airports have a much smaller gap: **218/246** countries already have a
-  `large_airport`; including `medium_airport` adds **18** more (mostly small
-  islands/territories).
-
-**Decided, not yet implemented:** expand `ports.ALLOWED_PORT_SIZES` to
-`{"Major", "Minor", "Small"}` and `airports.ALLOWED_TYPES` to
-`{"large_airport", "medium_airport"}`. Requires invalidating
-`combined_graph_cache.pkl` and a fresh full run to see the effect on overall
-coverage (%) and on long-domestic-leg cases like Guatemala's.
 
 **Finetune the cost factors.** `config.py`'s `SEA_COST_FACTOR`,
 `AIR_COST_FACTOR`, and `RAIL_COST_FACTOR` bias the search toward realistic

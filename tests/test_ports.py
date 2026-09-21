@@ -42,10 +42,15 @@ def test_direct_country_name_match(tmp_path):
 def test_manual_alias_match(tmp_path):
     records = [
         {"wpi_port_id": 1, "wpi_port_name": "Turk Port", "country": "Turkey", "latitude": 41.0, "longitude": 29.0, "port_size": "Minor"},
+        {"wpi_port_id": 2, "wpi_port_name": "DRC Port", "country": "Democratic Republic of the Congo", "latitude": -6.0, "longitude": 12.3, "port_size": "Small"},
+        {"wpi_port_id": 3, "wpi_port_name": "USVI Port", "country": "U.S. Virgin Islands", "latitude": 18.3, "longitude": -64.9, "port_size": "Small"},
     ]
     path = _write_fixture(tmp_path, records)
     result = ports.load_ports(path=path, countries=FAKE_COUNTRIES)
-    assert result[0]["alpha_2"] == "TR"
+    by_name = {r["name"]: r["alpha_2"] for r in result}
+    assert by_name["Turk Port"] == "TR"
+    assert by_name["DRC Port"] == "CD"
+    assert by_name["USVI Port"] == "VI"
 
 
 def test_netherlands_antilles_resolves_by_nearest_centroid(tmp_path):

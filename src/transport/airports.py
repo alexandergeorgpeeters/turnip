@@ -1,9 +1,14 @@
 """Load OurAirports airports for the unified journey graph's synthetic air
-network (see network_graph.py). Filtered to large_airport only - air is
-modeled as a complete graph (every airport pair directly connected), whose
-edge count grows quadratically with node count, so this keeps it tractable
-(~1,173 large airports -> ~687k edges) while still covering every country
-that has a genuinely major international airport.
+network (see network_graph.py). Filtered to large_airport/medium_airport -
+air is modeled as a complete graph (every airport pair directly connected),
+whose edge count grows quadratically with node count, so this keeps it
+tractable while still covering every country that has a genuinely
+significant airport.
+
+medium_airport is included alongside large_airport since 18 countries
+(mostly small islands/territories) have a medium_airport but no
+large_airport at all - a smaller gap than ports (see ports.py), but the
+same fix. See ROADMAP.md.
 
 Source: ourairports.com/data/, public domain, via the GitHub mirror
 davidmegginson/ourairports-data (data/external/ourairports_airports.csv).
@@ -13,7 +18,7 @@ import csv
 
 from transport import config
 
-ALLOWED_TYPES = {"large_airport"}
+ALLOWED_TYPES = {"large_airport", "medium_airport"}
 
 
 def load_airports(path=config.OURAIRPORTS_CSV, allowed_types=ALLOWED_TYPES):

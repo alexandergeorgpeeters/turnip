@@ -59,10 +59,20 @@ def build_air_geograph(airports):
 
     Uses a vectorized haversine formula rather than geopy's slower
     ellipsoidal calculation per pair - building ~n^2/2 edges via individual
-    geopy calls would be prohibitively slow for ~1,173 large airports
-    (~687k edges). Haversine's accuracy loss versus geopy's WGS-84
-    calculation is negligible at this scale (well under 1%) and consistent
-    with AIR_CIRCUITY_FACTOR already being a rough correction factor."""
+    geopy calls would be prohibitively slow. Haversine's accuracy loss
+    versus geopy's WGS-84 calculation is negligible at this scale (well
+    under 1%) and consistent with AIR_CIRCUITY_FACTOR already being a
+    rough correction factor.
+
+    The distance matrix is converted to a plain nested Python list
+    (.tolist()) BEFORE the graph dict is built - required, not cosmetic:
+    building the per-node adjacency dicts via repeated numpy scalar
+    indexing (dist_km[i, j] inside a Python-level double loop) turned out
+    to be prohibitively slow once airports.ALLOWED_TYPES grew to include
+    medium_airport (~5,280 airports -> ~27.9M directed adjacency entries,
+    ~20x the ~1,173-large-airport-only case) - a from-scratch build didn't
+    finish in 10+ minutes before this fix. Plain Python list indexing
+    inside the same loop has no such per-access overhead."""
     n = len(airports)
     lat = np.radians(np.array([a["lat"] for a in airports]))
     lon = np.radians(np.array([a["lon"] for a in airports]))
@@ -74,5 +84,6 @@ def build_air_geograph(airports):
     dist_km = EARTH_RADIUS_KM * central_angle * config.AIR_CIRCUITY_FACTOR
 
     nodes = [[a["lat"], a["lon"]] for a in airports]
-    graph = [{j: float(dist_km[i, j]) for j in range(n) if j != i} for i in range(n)]
+    dist_rows = dist_km.tolist()
+    graph = [{j: row[j] for j in range(n) if j != i} for i, row in enumerate(dist_rows)]
     return GeoGraph(graph=graph, nodes=nodes)

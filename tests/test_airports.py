@@ -21,18 +21,20 @@ def _write_fixture(tmp_path, rows):
     return path
 
 
-def test_filters_to_large_airport_only(tmp_path):
+def test_filters_to_large_and_medium_airport_only(tmp_path):
     rows = [
         {"ident": "AAA", "type": "large_airport", "name": "Big Intl", "latitude_deg": "48.85", "longitude_deg": "2.35", "iso_country": "FR"},
         {"ident": "BBB", "type": "medium_airport", "name": "Regional", "latitude_deg": "45.0", "longitude_deg": "1.0", "iso_country": "FR"},
-        {"ident": "CCC", "type": "heliport", "name": "Heli Pad", "latitude_deg": "46.0", "longitude_deg": "2.0", "iso_country": "FR"},
+        {"ident": "CCC", "type": "small_airport", "name": "Small Strip", "latitude_deg": "44.0", "longitude_deg": "0.5", "iso_country": "FR"},
+        {"ident": "DDD", "type": "heliport", "name": "Heli Pad", "latitude_deg": "46.0", "longitude_deg": "2.0", "iso_country": "FR"},
     ]
     path = _write_fixture(tmp_path, rows)
     result = airports.load_airports(path=path)
-    assert len(result) == 1
-    assert result[0]["ident"] == "AAA"
-    assert result[0]["lat"] == 48.85
-    assert result[0]["alpha_2"] == "FR"
+    idents = {r["ident"] for r in result}
+    assert idents == {"AAA", "BBB"}
+    big = next(r for r in result if r["ident"] == "AAA")
+    assert big["lat"] == 48.85
+    assert big["alpha_2"] == "FR"
 
 
 def test_missing_coords_are_dropped(tmp_path):
