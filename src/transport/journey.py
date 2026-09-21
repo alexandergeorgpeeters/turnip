@@ -25,7 +25,7 @@ import json
 import multiprocessing
 import pickle
 import time
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass
 
 import geopy.distance
@@ -318,14 +318,29 @@ def journey_for_pair(combined, mode_ranges, component_of, lat_a, lon_a, lat_b, l
     )
 
 
-def build_mode_kdtree(combined, mode_ranges, mode):
-    """A GeoKDTree scoped to just one mode's node range - lets a caller find
-    "the nearest ROAD node" specifically, rather than the nearest node
-    across all modes (what combined.geokdtree gives). Build once (a scan of
-    ~560k road nodes) and reuse across many calls, not per-call."""
+def build_mode_kdtree(combined, mode_ranges, mode, component_of=None):
+    """(GeoKDTree, index_map) scoped to just one mode's nodes - lets a caller
+    find "the nearest ROAD node" specifically, rather than the nearest node
+    across all modes (what combined.geokdtree gives). index_map[k] is the
+    global node index of the tree's k-th point. Build once (a scan of ~560k
+    road nodes) and reuse across many calls, not per-call.
+
+    If component_of is given, the tree only contains nodes of the LARGEST
+    connected component (the sea + ports network that everything overseas
+    must reach). Without this, a country whose centroid sits next to a tiny
+    isolated road fragment (real cases: Spain -> a 4-node fragment, Andorra
+    41, Guadeloupe 52, DR Congo 12) would keep snapping onto that fragment
+    and stay undecidable for every pair, even though the main network is only
+    4-60 km away."""
     for r in mode_ranges:
         if r.mode == mode:
-            return GeoKDTree(points=combined.nodes[r.start : r.end]), r.start
+            ids = range(r.start, r.end)
+            if component_of is not None:
+                main = Counter(component_of).most_common(1)[0][0]
+                ids = [i for i in ids if component_of[i] == main]
+            else:
+                ids = list(ids)
+            return GeoKDTree(points=[combined.nodes[i] for i in ids]), ids
     raise ValueError(f"no {mode!r} range found in mode_ranges")
 
 
@@ -334,25 +349,30 @@ def journey_for_pair_with_road_fallback(
     origin_idx=None, destination_idx=None, road_origin_idx=None, road_dest_idx=None,
 ):
     """Like journey_for_pair, but if the primary attempt (nearest node
-    across ALL modes) comes back undecidable with "no_path", retries by
-    forcing both endpoints onto their nearest ROAD node specifically.
+    across ALL modes) comes back undecidable with "no_path", retries with
+    every endpoint whose nearest node is NOT in the main network forced onto
+    its nearest MAIN-network ROAD node (road_kdtree must be built with
+    component_of - see build_mode_kdtree). An endpoint that already snapped
+    into the main network keeps its original node, so its route quality is
+    unaffected.
 
     This catches a real gap in pure any-mode-nearest snapping: the single
-    geometrically-closest node can land on an isolated fragment of a
-    sparser network (rail especially, since it's less densely/reliably
-    connected than road - see the known road_connected-but-not-rail_connected
-    asymmetry noted for Feature 2) even when a well-connected road option
-    sits right next to it. Confirmed on a real pair: Australia<->New
-    Zealand both centroids' single nearest-any-mode node was an isolated
-    rail fragment, despite both countries having real, well-connected ports.
+    geometrically-closest node can land on an isolated fragment (a sparser
+    rail network, or a tiny road fragment) even when the well-connected main
+    network sits right next to it. Confirmed on real cases: Australia<->New
+    Zealand both centroids snapped onto isolated rail fragments; Spain,
+    Andorra, Guadeloupe and DR Congo snap onto 4-52 node road fragments
+    (main network 4-60 km away) and were undecidable for every pair.
 
-    Adds the haversine "approach" distance from the true coordinate to the
-    forced road node (the primary attempt's own get_shortest_path call
-    handles this automatically via its snap-edge circuity; here we compute
-    it ourselves since we're pre-selecting the node rather than letting
-    kdclosest choose it) - using the same 1.2 default circuity
-    merge_with_other_geograph itself uses for its connector snap edges, for
-    consistency.
+    A forced endpoint further than config.MAX_SNAP_APPROACH_KM from the main
+    network is refused (the original no_path stands) - a genuinely remote
+    point must not be teleported onto the network. Otherwise adds the
+    haversine "approach" distance from the true coordinate to the forced road
+    node (the primary attempt's own get_shortest_path call handles this
+    automatically via its snap-edge circuity; here we compute it ourselves
+    since we're pre-selecting the node rather than letting kdclosest choose
+    it) - using the same 1.2 default circuity merge_with_other_geograph
+    itself uses for its connector snap edges, for consistency.
 
     origin_idx/destination_idx/road_origin_idx/road_dest_idx: optionally
     pass already-resolved node indices (e.g. from _build_country_node_index)
@@ -371,22 +391,36 @@ def journey_for_pair_with_road_fallback(
     if primary["undecidable_reason"] != "no_path":
         return primary
 
-    tree, offset = road_kdtree
+    tree, index_map = road_kdtree
     if road_origin_idx is None:
-        road_origin_idx = offset + tree.closest_idx(point=(lat_a, lon_a))
+        road_origin_idx = index_map[tree.closest_idx(point=(lat_a, lon_a))]
     if road_dest_idx is None:
-        road_dest_idx = offset + tree.closest_idx(point=(lat_b, lon_b))
-    if component_of[road_origin_idx] != component_of[road_dest_idx]:
-        return primary  # still no path even forced onto road - keep the original result
+        road_dest_idx = index_map[tree.closest_idx(point=(lat_b, lon_b))]
 
-    road_origin_coord = combined.nodes[road_origin_idx]
-    road_dest_coord = combined.nodes[road_dest_idx]
-    approach_km = geopy.distance.distance((lat_a, lon_a), tuple(road_origin_coord)).km * 1.2
-    approach_km += geopy.distance.distance((lat_b, lon_b), tuple(road_dest_coord)).km * 1.2
+    # An endpoint is "already fine" if its any-mode node shares a component
+    # with its main-network road node (i.e. it snapped into the main network).
+    approach_km = 0.0
+    used_idx, used_coord, forced = [], [], []
+    for lat, lon, any_idx, road_idx in (
+        (lat_a, lon_a, origin_idx, road_origin_idx),
+        (lat_b, lon_b, destination_idx, road_dest_idx),
+    ):
+        if component_of[any_idx] == component_of[road_idx]:
+            used_idx.append(any_idx)
+            used_coord.append((lat, lon))
+            forced.append(False)
+            continue
+        road_coord = combined.nodes[road_idx]
+        straight_km = geopy.distance.distance((lat, lon), tuple(road_coord)).km
+        if straight_km > config.MAX_SNAP_APPROACH_KM:
+            return primary  # too remote to force onto the network - keep the original result
+        approach_km += straight_km * 1.2
+        used_idx.append(road_idx)
+        used_coord.append((road_coord[0], road_coord[1]))
+        forced.append(True)
 
     result = _journey_for_indices(
-        combined, mode_ranges, component_of, road_origin_idx, road_dest_idx,
-        road_origin_coord[0], road_origin_coord[1], road_dest_coord[0], road_dest_coord[1],
+        combined, mode_ranges, component_of, used_idx[0], used_idx[1], *used_coord[0], *used_coord[1]
     )
     if result["undecidable_reason"] is not None:
         return primary  # forced-road retry still failed - keep the original result
@@ -395,9 +429,9 @@ def journey_for_pair_with_road_fallback(
     result["road_km"] = round(result["road_km"] + approach_km, 1)
     result["total_km"] = round(result["total_km"] + approach_km, 1)
     seq = result["mode_sequence"] or ""
-    if not seq.startswith("road"):
+    if forced[0] and not seq.startswith("road"):
         seq = "road," + seq if seq else "road"
-    if not seq.endswith("road"):
+    if forced[1] and not seq.endswith("road"):
         seq = seq + ",road"
     result["mode_sequence"] = seq
     return result
@@ -458,12 +492,12 @@ def _build_country_node_index(combined, road_kdtree, countries):
     instead of once per PAIR each endpoint appears in (O(pairs)*2 ~= 60k
     calls, almost all of them repeating a lookup already done for an
     earlier pair)."""
-    road_tree, road_offset = road_kdtree
+    road_tree, road_index_map = road_kdtree
     index = {}
     for c in countries:
         point = (c["lat"], c["lon"])
         origin_idx = combined.geokdtree.closest_idx(point=point)
-        road_idx = road_offset + road_tree.closest_idx(point=point)
+        road_idx = road_index_map[road_tree.closest_idx(point=point)]
         index[c["alpha_2"]] = (origin_idx, road_idx)
     return index
 
@@ -484,7 +518,7 @@ def _init_worker(ports_list, airports_list, countries):
     combined, mode_ranges, component_of = load_or_build_combined_graph(
         ports_list, airports_list, use_cache=True
     )
-    road_kdtree = build_mode_kdtree(combined, mode_ranges, "road")
+    road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
     node_index = _build_country_node_index(combined, road_kdtree, countries)
     _worker_state.update(
         combined=combined,
@@ -640,7 +674,7 @@ def compute_all_journeys(countries, ports_list, airports_list, resume=True, use_
             ports_list, airports_list, use_cache=use_graph_cache
         )
         print(f"combined graph built: {len(combined.nodes)} nodes")
-        road_kdtree = build_mode_kdtree(combined, mode_ranges, "road")
+        road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
         node_index = _build_country_node_index(combined, road_kdtree, countries_sorted)
 
         failed = []
@@ -744,7 +778,7 @@ def retry_undecidable_journeys(
         ports_list, airports_list, use_cache=use_graph_cache
     )
     print(f"combined graph built: {len(combined.nodes)} nodes")
-    road_kdtree = build_mode_kdtree(combined, mode_ranges, "road")
+    road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
     node_index = _build_country_node_index(combined, road_kdtree, countries_by_a2.values())
 
     resolved = 0

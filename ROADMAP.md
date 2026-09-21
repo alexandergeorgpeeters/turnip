@@ -32,46 +32,50 @@ confirmed on a real `--workers 8` run, not extrapolated):
   `journey._evict_origin_cache`: each origin's tree is evicted the moment
   its destination group is done (safe — origins are never revisited).
   Memory now stays flat per process regardless of run length or worker
-  count (though *how much* it stays flat AT changed - see the next item).
+  count (~1.35 GB per process on the current graph).
 
-**Connect all countries** — expanded port/airport coverage. Real example
-that surfaced this: Guatemala has **zero** Major/Minor-rated ports in the
-World Port Index data (only Small/Very Small/unrated — 5 real named ports,
-none above "Small"), so every Guatemala↔overseas journey was roading
-~1,000-1,400km to reach a port in a neighboring country instead of using a
-real, functioning Guatemalan port. Not a one-off: only 107 of 246 countries
-had any Major/Minor port. Shipped: `ports.ALLOWED_PORT_SIZES` now includes
-`"Small"` (107 → **190** countries with a port candidate, +83; Very
-Small/unrated stayed excluded — more likely to be non-cargo/unreliable
-entries) and `airports.ALLOWED_TYPES` now includes `"medium_airport"`
-(218 → **236** countries with an airport candidate, +18).
+**Connect all countries** — coverage **90.4% → 100%** of pairs, full run
+still minutes. What actually happened, including a wrong turn:
 
-Two things this surfaced that needed fixing before it could ship, not just
-a config flip:
+- *The real cause was not missing ports.* 12 countries had **zero** decided
+  pairs (Spain, Andorra, Guadeloupe, DR Congo, Haiti, Anguilla, Dominica,
+  Guernsey, Jersey, Timor-Leste, Åland, St Pierre & Miquelon) - ~9.5% of all
+  pairs, i.e. essentially the whole old "9.6% undecidable". Spain, Haiti and
+  Guadeloupe already had Major/Minor ports and large airports. The cause was
+  **centroid snapping onto isolated network fragments** (Spain -> a 4-node
+  road fragment, Andorra 41, Guadeloupe 52, DR Congo 12) while the main
+  network was only 4-60 km away. Fixed in `journey.build_mode_kdtree` /
+  `journey_for_pair_with_road_fallback`: the fallback snaps onto the nearest
+  road node of the *main* (largest connected) network, keeps an endpoint that
+  is already on it, and refuses snaps beyond `MAX_SNAP_APPROACH_KM` (150 km).
+- *First attempt (wrong turn):* I assumed missing ports/airports and added
+  every Small port and medium airport (1,499 ports, 5,280 airports). Air is a
+  complete graph, so 5,280 airports = ~27.9M edges (92% of the graph); one
+  per-origin shortest-path tree went from ~3 s to ~67 s and a full run from
+  ~3 min to ~1.5 h (plus 449 MB cache, ~2.8 GB/process). I had measured build
+  time and memory but not per-origin tree time. Hence
+  `scripts/spike_graph_scale_check.py`, to run after any change to the hub set.
+- *Final design (your idea + hub-and-spoke):* Small ports only where no
+  Major/Minor port is within 200 km (or the country has none) - Guatemala's
+  Small ports are 887 km from the nearest Major/Minor port (GT->DE road leg
+  1,384 -> 633 km); 812 ports total. Large airports are complete-graph hubs;
+  medium airports (851 of 4,107, only where no large airport is within 300 km
+  or the country has none) are spokes linked to their 3 nearest hubs; 2,024
+  airports total, air edges 1.38M (was 27.9M).
+- *Measured:* cold build ~260 s, cache 78 MB, ~1.35 GB/process, first tree
+  2-3 s per origin, full run **6.6 min with 2 workers**. Versus the old run:
+  0 pairs lost, 5,788 newly decided; 34,214 of 54,482 previously decided
+  pairs changed (mean total km 11,261 -> 11,075), but 81% of those changed by
+  <10% and only 0.9% by >50%. The changes come from different nearest ports
+  and from centroids that now snap onto a nearer new hub.
+- *Side effect to be aware of:* 354 pairs that used no sea before now do
+  (mean +50% km), e.g. Eritrea->Cameroon 4,119 km road -> 12,800 km with a
+  sea leg. That is the untuned `SEA_COST_FACTOR = 0.25` (sea is 4x cheaper
+  per km than road) now having ports to act on - it belongs to the cost
+  tuning item below.
 
-- **`network_graph.build_air_geograph` didn't scale.** Air is a synthetic
-  complete graph (every airport pair connected), so edge count grows with
-  `n²` - going from ~1,173 to ~5,280 airports is a ~20x jump in edges
-  (~1.37M → ~27.9M). The dict-construction loop was doing repeated numpy
-  scalar indexing (`dist_km[i, j]`) inside a Python double loop - fine at
-  the old scale, didn't finish in 10+ minutes at the new one. Fixed by
-  converting the distance matrix to a plain nested Python list (`.tolist()`)
-  before the loop - down to ~4s.
-- **Per-process memory roughly tripled: ~1.1GB → ~2.8GB** (measured cold
-  build, 859,876 nodes). The bigger air sub-graph dominates this - more
-  ports barely move memory, but ~20x more air edges does. This directly
-  changes the safe `--workers` count from before: budget `workers x 2.8GB`
-  RAM now, not `x 1.3GB` - `--workers 8` (fine before) can now exceed a
-  16GB machine's RAM on its own. Cold graph build also grew, ~400s → ~590s
-  (one-time, cached afterward as before).
-
-Coverage-%/long-domestic-leg effect on real output not yet re-measured with
-a full run at this new coverage.
-
-Full validation numbers and writeups for each are in git history —
-`git log --oneline` covers this work commit-by-commit (efficiency work:
-`2d6d970` through `39eac5a`; port/airport expansion: check the latest
-commits touching `ports.py`/`airports.py`/`network_graph.py`).
+Full validation numbers and writeups for each item above are in git history
+(`git log --oneline`; efficiency work `2d6d970`..`39eac5a`).
 
 ## Next up
 

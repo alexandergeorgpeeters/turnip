@@ -32,7 +32,7 @@ def main():
     t0 = time.time()
     combined, mode_ranges, component_of = journey.load_or_build_combined_graph(port_list, airport_list)
     print(f"graph ready in {time.time() - t0:.1f}s: {len(combined.nodes)} nodes")
-    road_kdtree = journey.build_mode_kdtree(combined, mode_ranges, "road")
+    road_kdtree = journey.build_mode_kdtree(combined, mode_ranges, "road", component_of)
 
     print("\nspot-checking real pairs via journey_for_pair_with_road_fallback (production entry point):")
     t0 = time.time()

@@ -79,3 +79,36 @@ def test_unrecognized_country_name_resolves_to_none(tmp_path):
     path = _write_fixture(tmp_path, records)
     result = ports.load_ports(path=path, countries=FAKE_COUNTRIES)
     assert result[0]["alpha_2"] is None
+
+
+def _port(pid, name, country, lat, lon, size):
+    return {"wpi_port_id": pid, "wpi_port_name": name, "country": country, "latitude": lat, "longitude": lon, "port_size": size}
+
+
+def test_small_ports_are_added_only_where_no_primary_port_is_nearby(tmp_path):
+    records = [
+        _port(1, "Big Port", "France", 46.0, 2.0, "Major"),
+        _port(2, "Near Small", "France", 46.3, 2.1, "Small"),  # ~35 km from a Major -> dropped
+        _port(3, "Far Small", "France", 43.0, 8.0, "Small"),  # ~500+ km from any Major/Minor -> kept
+    ]
+    result = ports.load_ports(path=_write_fixture(tmp_path, records), countries=FAKE_COUNTRIES, secondary_min_km=200)
+    assert {p["name"] for p in result} == {"Big Port", "Far Small"}
+
+
+def test_small_ports_are_kept_when_their_country_has_no_primary_port(tmp_path):
+    records = [
+        _port(1, "Big Port", "France", 46.0, 2.0, "Major"),
+        # right next to the Major port, but Aruba has no Major/Minor port at all -> kept
+        _port(2, "Aruba Small", "Aruba", 46.05, 2.05, "Small"),
+    ]
+    result = ports.load_ports(path=_write_fixture(tmp_path, records), countries=FAKE_COUNTRIES, secondary_min_km=200)
+    assert {p["name"] for p in result} == {"Big Port", "Aruba Small"}
+
+
+def test_very_small_ports_are_never_added(tmp_path):
+    records = [
+        _port(1, "Big Port", "France", 46.0, 2.0, "Major"),
+        _port(2, "Tiny Far", "France", 20.0, 60.0, "Very Small"),
+    ]
+    result = ports.load_ports(path=_write_fixture(tmp_path, records), countries=FAKE_COUNTRIES, secondary_min_km=200)
+    assert {p["name"] for p in result} == {"Big Port"}

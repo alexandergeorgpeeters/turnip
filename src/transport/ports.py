@@ -1,17 +1,18 @@
 """Load World Port Index ports for the unified journey graph (see
 network_graph.py). Unlike the earlier (superseded) curated-port-per-country
-plan, no per-country selection happens here - every Major/Minor/Small port
-is a candidate hub node, and the graph search discovers which one is
-actually cheapest for a given route.
+plan, no per-country selection happens here - every Major/Minor port is a
+candidate hub node, and the graph search discovers which one is actually
+cheapest for a given route.
 
-ALLOWED_PORT_SIZES includes "Small" (not just "Major"/"Minor") since
-otherwise a real gap exists: only 107 of 246 countries have any Major/Minor
-port at all (e.g. Guatemala has zero - its 5 real named ports are all rated
-Small/Very Small/unrated), forcing those countries' sea-bound routes to road
-overland to a neighboring country's port instead. Including Small brings
-port coverage to 190 countries. Very Small/unrated ports are deliberately
-still excluded - a higher chance of non-cargo or unreliable entries at that
-tier. See ROADMAP.md.
+Small ports are added SELECTIVELY (SECONDARY_PORT_SIZES): only where no
+Major/Minor port is within config.PORT_SECONDARY_MIN_KM, or the port's
+country has no Major/Minor port at all. Most Small ports sit next to a bigger
+port and add nothing; the ones that matter are e.g. Guatemala's (its 5 real
+ports are all Small or smaller, 887 km from the nearest Major/Minor port,
+which made its overseas journeys road ~1,400 km to a neighbour's port).
+Measured: ~290 of 977 Small ports qualify. Very Small/unrated ports stay
+excluded - a higher chance of non-cargo or unreliable entries at that tier.
+See ROADMAP.md.
 
 Source: NGA Publication 150, World Port Index, 2019 edition, via a GitHub
 mirror (data/external/world_port_index.json) - the official NGA site and
@@ -23,14 +24,15 @@ import json
 import geopy.distance
 import pycountry
 
-from transport import config
+from transport import config, geo
 
-ALLOWED_PORT_SIZES = {"Major", "Minor", "Small"}
+PRIMARY_PORT_SIZES = {"Major", "Minor"}
+SECONDARY_PORT_SIZES = {"Small"}
 
 # country strings in the source data that don't match a pycountry name
 # directly or via search_fuzzy - confirmed against the actual downloaded
 # file for every country string with a Major/Minor/Small-rated port (the
-# set ALLOWED_PORT_SIZES actually includes). alpha_2 resolution here is
+# sizes load_ports can include). alpha_2 resolution here is
 # diagnostics-only (load_ports' docstring) - an unresolved name doesn't
 # drop the port from the graph, just its alpha_2 field - but worth keeping
 # accurate/complete regardless.
@@ -74,14 +76,18 @@ def _nearest_country(lat, lon, candidate_alpha2, countries_by_alpha2):
 
 def load_ports(
     path=config.WORLD_PORT_INDEX_JSON,
-    allowed_sizes=ALLOWED_PORT_SIZES,
+    primary_sizes=PRIMARY_PORT_SIZES,
+    secondary_sizes=SECONDARY_PORT_SIZES,
+    secondary_min_km=config.PORT_SECONDARY_MIN_KM,
     countries=None,
 ):
-    """Return a list of {port_id, name, alpha_2, lat, lon, port_size} for
-    every port whose port_size is in allowed_sizes. alpha_2 is best-effort
-    (None if the source country string can't be reconciled to our country
-    list at all) - not used by the graph merge itself (which only needs
-    lat/lon), kept for diagnostics/spot-checking.
+    """Return a list of {port_id, name, alpha_2, lat, lon, port_size}: every
+    port whose size is in primary_sizes, plus each port in secondary_sizes
+    that is farther than secondary_min_km from every primary port OR whose
+    country has no primary port at all (see the module docstring). alpha_2
+    is best-effort (None if the source country string can't be reconciled to
+    our country list at all) - not used by the graph merge itself (which
+    only needs lat/lon), kept for diagnostics/spot-checking.
 
     `countries`: list of prepared country dicts (alpha_2, lat, lon) as
     produced by country_list.load_countries - required to resolve
@@ -101,7 +107,7 @@ def load_ports(
 
     ports = []
     for rec in data["ports"]:
-        if rec.get("port_size") not in allowed_sizes:
+        if rec.get("port_size") not in primary_sizes | secondary_sizes:
             continue
 
         country_name = rec.get("country")
@@ -124,4 +130,18 @@ def load_ports(
                 "port_size": rec["port_size"],
             }
         )
-    return ports
+
+    primary = [p for p in ports if p["port_size"] in primary_sizes]
+    secondary = [p for p in ports if p["port_size"] not in primary_sizes]
+    if not secondary:
+        return primary
+    primary_countries = {p["alpha_2"] for p in primary if p["alpha_2"]}
+    dist_to_primary = geo.nearest_km(
+        [[p["lat"], p["lon"]] for p in secondary], [[p["lat"], p["lon"]] for p in primary]
+    )
+    kept = [
+        p
+        for p, d in zip(secondary, dist_to_primary)
+        if d > secondary_min_km or (p["alpha_2"] is not None and p["alpha_2"] not in primary_countries)
+    ]
+    return primary + kept

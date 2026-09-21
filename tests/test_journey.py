@@ -27,7 +27,7 @@ def test_road_fallback_rescues_a_pair_whose_nearest_any_mode_node_is_isolated():
     combined = road_raw
     journey._do_merge(combined, rail_raw, connection_nodes=[[70.0, 70.0]], other_mode="rail", ranges=ranges)
     component_of = journey.compute_components(combined.graph_object.graph)
-    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road")
+    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road", component_of)
 
     # sanity check: the primary (any-mode-nearest) attempt indeed fails,
     # because it snaps origin onto the isolated rail node.
@@ -43,6 +43,62 @@ def test_road_fallback_rescues_a_pair_whose_nearest_any_mode_node_is_isolated():
     # the 100km road leg plus a real (haversine*1.2) approach segment from
     # the true origin (0,0) to the forced road node (0.5,0.5).
     assert 150 < result["road_km"] < 200
+
+
+def test_road_kdtree_with_component_only_contains_the_main_network():
+    combined = GeoGraph(
+        graph=[{1: 1.0, 2: 1.0}, {0: 1.0, 2: 1.0}, {0: 1.0, 1: 1.0}, {4: 1.0}, {3: 1.0}],  # 3-node main + 2-node fragment
+        nodes=[[0, 0], [0, 1], [0, 2], [10, 10], [10, 11]],
+    )
+    ranges = [journey.ModeRange(0, 5, "road")]
+    component_of = journey.compute_components(combined.graph_object.graph)
+
+    tree, index_map = journey.build_mode_kdtree(combined, ranges, "road", component_of)
+    assert list(index_map) == [0, 1, 2]  # fragment nodes 3,4 excluded
+    # a point right next to the fragment still resolves to a MAIN node
+    assert index_map[tree.closest_idx(point=(10.0, 10.0))] in (0, 1, 2)
+
+    _, all_map = journey.build_mode_kdtree(combined, ranges, "road")
+    assert list(all_map) == [0, 1, 2, 3, 4]  # without component_of: unfiltered
+
+
+def test_road_fallback_refuses_a_snap_beyond_the_approach_cap():
+    # A genuinely remote fragment (~1,100 km from the main network) must stay
+    # undecidable rather than be teleported onto the network.
+    combined = GeoGraph(
+        graph=[{1: 100.0}, {0: 100.0}, {3: 5.0}, {2: 5.0}],
+        nodes=[[0.5, 10.0], [0.5, 10.5], [0.0, 0.0], [0.0, 0.1]],
+    )
+    ranges = [journey.ModeRange(0, 4, "road")]
+    component_of = journey.compute_components(combined.graph_object.graph)
+    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road", component_of)
+
+    result = journey.journey_for_pair_with_road_fallback(
+        combined, ranges, component_of, road_kdtree, 0.0, 0.0, 0.5, 10.5
+    )
+    assert result["undecidable_reason"] == "no_path"
+
+
+def test_road_fallback_snaps_to_main_network_within_cap_and_keeps_good_endpoint():
+    # fragment right next to the main network: origin (0.5, 9.4) is 0.1 deg (~11km)
+    # from the main node (0.5, 10.0)... but its nearest node is the fragment at (0.5, 9.45)
+    combined = GeoGraph(
+        graph=[{1: 100.0}, {0: 100.0}, {3: 1.0}, {2: 1.0}],
+        nodes=[[0.5, 10.0], [0.5, 10.5], [0.5, 9.45], [0.5, 9.4]],
+    )
+    ranges = [journey.ModeRange(0, 4, "road")]
+    component_of = journey.compute_components(combined.graph_object.graph)
+    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road", component_of)
+
+    origin = (0.5, 9.42)  # nearest node is in the 2-node fragment
+    dest = (0.5, 10.5)  # exactly on a main node -> must NOT be re-snapped/forced
+    assert journey.journey_for_pair(combined, ranges, component_of, *origin, *dest)["undecidable_reason"] == "no_path"
+
+    result = journey.journey_for_pair_with_road_fallback(combined, ranges, component_of, road_kdtree, *origin, *dest)
+    assert result["undecidable_reason"] is None
+    assert result["mode_sequence"] == "road"
+    # 100km edge + approach (origin ~ 0.58 deg lon ~ 64km straight * 1.2); destination adds none
+    assert 100 + 60 < result["road_km"] < 100 + 100
 
 
 def test_journey_for_pair_with_road_fallback_precomputed_indices_match_derived():
@@ -61,19 +117,19 @@ def test_journey_for_pair_with_road_fallback_precomputed_indices_match_derived()
     combined = road_raw
     journey._do_merge(combined, rail_raw, connection_nodes=[[70.0, 70.0]], other_mode="rail", ranges=ranges)
     component_of = journey.compute_components(combined.graph_object.graph)
-    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road")
+    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road", component_of)
 
     derived = journey.journey_for_pair_with_road_fallback(
         combined, ranges, component_of, road_kdtree, 0.0, 0.0, 0.5, 5.5
     )
 
-    tree, offset = road_kdtree
+    tree, index_map = road_kdtree
     with_precomputed = journey.journey_for_pair_with_road_fallback(
         combined, ranges, component_of, road_kdtree, 0.0, 0.0, 0.5, 5.5,
         origin_idx=combined.geokdtree.closest_idx(point=(0.0, 0.0)),
         destination_idx=combined.geokdtree.closest_idx(point=(0.5, 5.5)),
-        road_origin_idx=offset + tree.closest_idx(point=(0.0, 0.0)),
-        road_dest_idx=offset + tree.closest_idx(point=(0.5, 5.5)),
+        road_origin_idx=index_map[tree.closest_idx(point=(0.0, 0.0))],
+        road_dest_idx=index_map[tree.closest_idx(point=(0.5, 5.5))],
     )
     assert with_precomputed == derived
 
@@ -81,7 +137,8 @@ def test_journey_for_pair_with_road_fallback_precomputed_indices_match_derived()
 def test_build_country_node_index_matches_individual_lookups():
     combined = _line_graph([(0.0, 0.0), (0.0, 10.0)], edge_km=100.0)
     ranges = [journey.ModeRange(0, 2, "road")]
-    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road")
+    component_of = journey.compute_components(combined.graph_object.graph)
+    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road", component_of)
     countries = [
         {"alpha_2": "AA", "lat": 0.1, "lon": 0.1},
         {"alpha_2": "BB", "lat": 0.0, "lon": 9.9},
@@ -89,10 +146,10 @@ def test_build_country_node_index_matches_individual_lookups():
 
     index = journey._build_country_node_index(combined, road_kdtree, countries)
 
-    tree, offset = road_kdtree
+    tree, index_map = road_kdtree
     for c in countries:
         expected_origin = combined.geokdtree.closest_idx(point=(c["lat"], c["lon"]))
-        expected_road = offset + tree.closest_idx(point=(c["lat"], c["lon"]))
+        expected_road = index_map[tree.closest_idx(point=(c["lat"], c["lon"]))]
         assert index[c["alpha_2"]] == (expected_origin, expected_road)
 
 
@@ -202,7 +259,7 @@ def test_road_fallback_still_undecidable_when_road_itself_is_disconnected():
     )
     ranges = [journey.ModeRange(0, 4, "road")]
     component_of = journey.compute_components(combined.graph_object.graph)
-    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road")
+    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road", component_of)
 
     result = journey.journey_for_pair_with_road_fallback(
         combined, ranges, component_of, road_kdtree, 0.0, 0.0, 50.0, 50.0

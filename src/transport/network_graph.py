@@ -1,7 +1,7 @@
 """Building blocks for the unified multi-modal journey graph: scaled copies
-of scgraph's real road/rail/sea networks, plus a synthetic complete graph
-for air (no real flight-route dataset exists anywhere). See journey.py for
-how these get merged into one combined graph.
+of scgraph's real road/rail/sea networks, plus a synthetic hub-and-spoke
+graph for air (no real flight-route dataset exists anywhere). See journey.py
+for how these get merged into one combined graph.
 
 Road comes from world_highways (real OSM road topology), rail from
 world_railways, sea from marnet - all three real scgraph-hosted network
@@ -13,9 +13,7 @@ import copy
 import numpy as np
 from scgraph.geograph import GeoGraph
 
-from transport import config
-
-EARTH_RADIUS_KM = 6371.0088
+from transport import config, geo
 
 
 def load_sea_geograph():
@@ -51,39 +49,48 @@ def scale_geograph_weights(geograph, factor):
     return GeoGraph(graph=scaled_graph, nodes=copy.deepcopy(geograph.nodes))
 
 
-def build_air_geograph(airports):
-    """Synthetic complete graph: every pair of airports directly connected,
-    weight = great-circle distance * AIR_CIRCUITY_FACTOR (not yet cost-
-    scaled - see scale_geograph_weights). There is no real flight-route
-    network to route over, unlike road/rail/sea.
+def build_air_geograph(airports, spoke_links=None):
+    """Synthetic hub-and-spoke air graph (no real flight-route network exists
+    to route over, unlike road/rail/sea). Each airport dict may carry
+    role "hub" or "spoke" (see airports.load_airports; a missing role counts
+    as "hub"):
 
-    Uses a vectorized haversine formula rather than geopy's slower
-    ellipsoidal calculation per pair - building ~n^2/2 edges via individual
-    geopy calls would be prohibitively slow. Haversine's accuracy loss
-    versus geopy's WGS-84 calculation is negligible at this scale (well
-    under 1%) and consistent with AIR_CIRCUITY_FACTOR already being a
-    rough correction factor.
+    - hubs form a COMPLETE graph (every pair directly connected);
+    - each spoke links, both directions, to its `spoke_links`
+      (default config.AIR_SPOKE_LINKS) nearest hubs only - no spoke-spoke
+      edges.
 
-    The distance matrix is converted to a plain nested Python list
-    (.tolist()) BEFORE the graph dict is built - required, not cosmetic:
-    building the per-node adjacency dicts via repeated numpy scalar
-    indexing (dist_km[i, j] inside a Python-level double loop) turned out
-    to be prohibitively slow once airports.ALLOWED_TYPES grew to include
-    medium_airport (~5,280 airports -> ~27.9M directed adjacency entries,
-    ~20x the ~1,173-large-airport-only case) - a from-scratch build didn't
-    finish in 10+ minutes before this fix. Plain Python list indexing
-    inside the same loop has no such per-access overhead."""
-    n = len(airports)
-    lat = np.radians(np.array([a["lat"] for a in airports]))
-    lon = np.radians(np.array([a["lon"] for a in airports]))
+    Weight = great-circle km * AIR_CIRCUITY_FACTOR (not yet cost-scaled - see
+    scale_geograph_weights). Node order = input order.
 
-    dlat = lat[:, None] - lat[None, :]
-    dlon = lon[:, None] - lon[None, :]
-    haversine_a = np.sin(dlat / 2) ** 2 + np.cos(lat[:, None]) * np.cos(lat[None, :]) * np.sin(dlon / 2) ** 2
-    central_angle = 2 * np.arcsin(np.sqrt(np.clip(haversine_a, 0, 1)))
-    dist_km = EARTH_RADIUS_KM * central_angle * config.AIR_CIRCUITY_FACTOR
+    Why not one complete graph over everything: edges grow with n^2. With
+    ~5,280 airports that was ~27.9M edges (92% of the whole combined graph)
+    and one per-origin shortest-path tree took ~67s instead of ~3s.
 
+    Uses a vectorized haversine (geo.haversine_km_matrix) rather than geopy's
+    slower per-pair ellipsoidal calculation; the accuracy loss is well under
+    1%. The distance matrix is converted to plain Python lists (.tolist())
+    BEFORE the adjacency dicts are built - repeated numpy scalar indexing
+    inside a Python double loop was prohibitively slow at this size."""
+    if spoke_links is None:
+        spoke_links = config.AIR_SPOKE_LINKS
     nodes = [[a["lat"], a["lon"]] for a in airports]
-    dist_rows = dist_km.tolist()
-    graph = [{j: row[j] for j in range(n) if j != i} for i, row in enumerate(dist_rows)]
+    hub_ids = [i for i, a in enumerate(airports) if a.get("role", "hub") == "hub"]
+    spoke_ids = [i for i, a in enumerate(airports) if a.get("role", "hub") != "hub"]
+    graph = [{} for _ in airports]
+
+    hub_nodes = [nodes[i] for i in hub_ids]
+    hub_rows = (geo.haversine_km_matrix(hub_nodes, hub_nodes) * config.AIR_CIRCUITY_FACTOR).tolist()
+    for a, row in zip(hub_ids, hub_rows):
+        graph[a] = {b: row[k] for k, b in enumerate(hub_ids) if b != a}
+
+    if spoke_ids and hub_ids:
+        spoke_dist = geo.haversine_km_matrix([nodes[i] for i in spoke_ids], hub_nodes) * config.AIR_CIRCUITY_FACTOR
+        n_links = min(spoke_links, len(hub_ids))
+        nearest = np.argsort(spoke_dist, axis=1)[:, :n_links]
+        for s, dists, near in zip(spoke_ids, spoke_dist, nearest):
+            for k in near:
+                hub, w = hub_ids[k], float(dists[k])
+                graph[s][hub] = w
+                graph[hub][s] = w
     return GeoGraph(graph=graph, nodes=nodes)

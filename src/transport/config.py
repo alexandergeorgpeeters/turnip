@@ -54,6 +54,26 @@ SEA_COST_FACTOR = 0.25
 # cheaper reaches the destination. Flagged for confirmation - see plan.
 AIR_COST_FACTOR = 4.0
 
+# Secondary hubs (Small ports, medium airports) are only added where no
+# primary hub (Major/Minor port, large airport) is nearby - or their country
+# has no primary hub at all. See ports.py / airports.py. Measured on the real
+# data: ~290 of 977 Small ports and ~851 of 4,107 medium airports qualify.
+PORT_SECONDARY_MIN_KM = 200
+AIRPORT_SECONDARY_MIN_KM = 300
+
+# Air is hub-and-spoke: large airports form a complete graph (the hubs); each
+# added medium airport (spoke) links only to its nearest AIR_SPOKE_LINKS hubs.
+# A complete graph over all ~5,280 airports was ~27.9M edges and made a single
+# per-origin shortest-path tree take ~67s instead of ~3s.
+AIR_SPOKE_LINKS = 3
+
+# A centroid that snaps onto an isolated network fragment is retried on the
+# nearest road node of the main network (journey_for_pair_with_road_fallback).
+# Beyond this straight-line distance the retry is refused, so a genuinely
+# remote point is never teleported onto the network. Observed real cases:
+# 3.8-60 km.
+MAX_SNAP_APPROACH_KM = 150
+
 JOURNEYS_PAIRS_JSONL = RAW_DIR / "journeys_pairs.jsonl"
 JOURNEYS_RAW_JSON = RAW_DIR / "journeys_raw.json"
 FAILED_JOURNEY_PAIRS_LOG = RAW_DIR / "failed_journey_pairs.log"
