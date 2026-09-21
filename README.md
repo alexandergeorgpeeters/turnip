@@ -196,7 +196,8 @@ Or stage by stage (each stage is also runnable as `python -m transport.<module>`
 
 ```
 python scripts/run_pipeline.py --stage country_list
-python scripts/run_pipeline.py --stage journey       # ~3 hours, see below
+python scripts/run_pipeline.py --stage journey       # resumable; see Runtime below
+python scripts/run_pipeline.py --stage journey --workers 4  # optional, parallel by origin country
 python scripts/run_pipeline.py --stage postprocess
 ```
 
@@ -209,11 +210,26 @@ mismatched format.
 
 ### Runtime
 
-Building the combined graph is a one-time ~2-4 minute cost, but the full
-30,135-pair matrix took **~3 hours serial** in practice (this stage doesn't
-currently support `--workers N` — each worker would need its own
-multi-hundred-MB graph copy, a real but not-yet-implemented optimization -
-see the roadmap below).
+The full 30,135-pair matrix originally took **~3 hours serial**. Several
+efficiency changes since then (see the roadmap below for the full
+writeup and validation numbers on each) haven't yet been confirmed
+against another real full run — deliberately: this project validates
+changes with small representative samples rather than repeating the ~3h
+run itself — but their combined effect should be substantial:
+
+- The combined graph is now cached to disk after the first build
+  (`data/raw/combined_graph_cache.pkl`) - a one-time ~2-4 minute cost
+  becomes ~3-5s on every later run.
+- The per-pair search uses `algorithm_fn="cached_shortest_path"` instead
+  of `bidirectional_dijkstra` - measured ~17.76x faster per query,
+  extrapolating to **~18 min** for the full search loop alone.
+- Each country's nearest-graph-node lookup is resolved once instead of
+  once per pair, and `journeys_pairs.jsonl` checkpoint writes are batched
+  instead of flushed one at a time.
+- `--workers N` parallelizes across origin countries (each worker keeps
+  its own `cached_shortest_path` tree fully reused, never split across
+  processes) - measured **2.49x** on a small real subset, likely an
+  underestimate at the full 30,135-pair scale (see the roadmap).
 
 ## Output
 
@@ -345,12 +361,29 @@ probably get tackled:
      shared `GeoGraph` would otherwise silently corrupt mode decomposition).
      Not adopted: modest gain, real cost, and a correctness defect in the
      one field (`mode_sequence`) this project actually reports.
-   - **Multiprocessing (`--workers N`) - still deferred.** Graph-copy cost
-     per worker is solved by the on-disk cache, and the query algorithm is
-     now ~10x faster too (graph reduction, investigated above, didn't add
-     to that) - revisit after profiling a real run with the coordinate-reuse
-     and batched-write changes above in place, to see what per-pair time is
-     actually left to parallelize away.
+   - **Multiprocessing (`--workers N`) (DONE - implemented, opt-in).**
+     `scripts/run_pipeline.py --stage journey --workers N` dispatches
+     `journey.compute_all_journeys` to a `multiprocessing.Pool`, one task
+     per ORIGIN country (`_group_pairs_by_origin`/
+     `_compute_journeys_for_origin`) rather than splitting an origin's
+     destinations across workers - keeps each worker's own
+     `cached_shortest_path` tree fully reused instead of rebuilt
+     redundantly in more than one process. The main process always
+     loads/builds the combined graph once first (warming/refreshing the
+     on-disk cache) before spawning any workers, so every worker's own
+     `_init_worker` load is a fast cache read, not N redundant ~400s cold
+     builds racing to write the same cache file. Defaults to `workers=1`
+     (old sequential behavior, unchanged). Validated via
+     `scripts/spike_multiprocessing_validation.py`, which runs the actual
+     production entry point (not a stand-in) against a small real
+     20-country subset (190 pairs): **0 mismatches** across every field
+     comparing `workers=1` vs `workers=4` output, **2.49x** speedup
+     (111.2s -> 44.6s). That speedup is likely an underestimate for the
+     real ~30,135-pair run - this small subset has only ~10 destinations
+     per origin, so each origin's fixed ~3-4s `cached_shortest_path`
+     tree-build cost dominates far more here (for both the sequential and
+     parallel timings) than it would at the real ~122-destinations-per-origin
+     scale, where that fixed cost is amortized much better.
 3. **A small webapp to visualize a chosen route.** Given a country pair (or,
    post-item-1, an arbitrary point pair), show the actual route on a map -
    which port/airport/border crossing it used, and the leg-by-leg mode

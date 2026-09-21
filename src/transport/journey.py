@@ -22,6 +22,7 @@ Always go through decompose_path_km/journey_for_pair for real km.
 """
 
 import json
+import multiprocessing
 import pickle
 from collections import deque
 from dataclasses import dataclass
@@ -466,7 +467,93 @@ def _build_country_node_index(combined, road_kdtree, countries):
     return index
 
 
-def compute_all_journeys(countries, ports_list, airports_list, resume=True, use_graph_cache=True):
+_worker_state = {}
+
+
+def _init_worker(ports_list, airports_list, countries):
+    """Pool(initializer=...) target - runs ONCE per worker process, not per
+    task, and populates module-level _worker_state so _compute_journeys_for_origin
+    doesn't need to re-load anything per call. Always reads the on-disk
+    cache (use_cache=True): the caller (compute_all_journeys) is
+    responsible for making sure that cache is already warm/fresh in the
+    main process BEFORE the pool is created, so every worker just does a
+    fast (~3-5s) cache load rather than each redundantly repeating a
+    ~400s cold build (and risking several processes writing the same
+    cache file at once)."""
+    combined, mode_ranges, component_of = load_or_build_combined_graph(
+        ports_list, airports_list, use_cache=True
+    )
+    road_kdtree = build_mode_kdtree(combined, mode_ranges, "road")
+    node_index = _build_country_node_index(combined, road_kdtree, countries)
+    _worker_state.update(
+        combined=combined,
+        mode_ranges=mode_ranges,
+        component_of=component_of,
+        road_kdtree=road_kdtree,
+        node_index=node_index,
+    )
+
+
+def _compute_journeys_for_origin(task):
+    """Pool worker function: task is (origin_dict, [destination_dict, ...]) -
+    one call per ORIGIN country, computing journeys against ALL of that
+    origin's remaining destinations. Grouping by origin (not splitting
+    destinations across workers) is deliberate: it keeps cached_shortest_path's
+    per-origin shortest-path tree fully reused within a single worker
+    process instead of being rebuilt redundantly in more than one."""
+    origin, destinations = task
+    combined = _worker_state["combined"]
+    mode_ranges = _worker_state["mode_ranges"]
+    component_of = _worker_state["component_of"]
+    road_kdtree = _worker_state["road_kdtree"]
+    node_index = _worker_state["node_index"]
+
+    origin_idx, road_origin_idx = node_index[origin["alpha_2"]]
+    records = []
+    for dest in destinations:
+        destination_idx, road_dest_idx = node_index[dest["alpha_2"]]
+        result = journey_for_pair_with_road_fallback(
+            combined, mode_ranges, component_of, road_kdtree,
+            origin["lat"], origin["lon"], dest["lat"], dest["lon"],
+            origin_idx=origin_idx, destination_idx=destination_idx,
+            road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
+        )
+        records.append({"from": origin["alpha_2"], "to": dest["alpha_2"], **result})
+    return records
+
+
+def _group_pairs_by_origin(pairs):
+    """[(origin_dict, [destination_dict, ...]), ...], preserving first-seen
+    origin order. Pairs are always (a, b) with a's alpha_2 <= b's (see the
+    unordered-pair generation in compute_all_journeys), so grouping by a
+    naturally collects every destination for a given "from" country."""
+    groups = {}
+    for a, b in pairs:
+        groups.setdefault(a["alpha_2"], (a, []))[1].append(b)
+    return list(groups.values())
+
+
+def _run_journeys_parallel(pairs, ports_list, airports_list, countries_sorted, workers, jsonl_path):
+    """The workers>1 path for compute_all_journeys - see that function's
+    docstring for the overall contract. Returns the list of failed
+    (non-"no_path") records, same as the sequential path."""
+    tasks = _group_pairs_by_origin(pairs)
+    failed = []
+    with (
+        multiprocessing.Pool(
+            processes=workers, initializer=_init_worker, initargs=(ports_list, airports_list, countries_sorted)
+        ) as pool,
+        _BatchedJsonlWriter(jsonl_path) as out,
+    ):
+        for records in tqdm(pool.imap_unordered(_compute_journeys_for_origin, tasks), total=len(tasks)):
+            for record in records:
+                if record["undecidable_reason"] and record["undecidable_reason"] != "no_path":
+                    failed.append(record)
+                out.write(record)
+    return failed
+
+
+def compute_all_journeys(countries, ports_list, airports_list, resume=True, use_graph_cache=True, workers=1):
     """Compute journeys for all UNORDERED country pairs, checkpointing each
     result to journeys_pairs.jsonl as it's produced (resumable). Only one
     direction is stored per unordered pair - the combined graph is
@@ -474,7 +561,20 @@ def compute_all_journeys(countries, ports_list, airports_list, resume=True, use_
     B->A give identical road/rail/sea/air/total km, differing only in
     mode_sequence's traversal order, which postprocess.py's lookup reverses
     for the flipped direction), so computing both directions would be
-    wasted work."""
+    wasted work.
+
+    workers=1 (default) runs sequentially in this process, exactly as
+    before. workers>1 dispatches to a multiprocessing.Pool, one task per
+    ORIGIN country (see _group_pairs_by_origin/_compute_journeys_for_origin) -
+    grouping by origin, not splitting an origin's destinations across
+    workers, is what keeps each worker's cached_shortest_path tree fully
+    reused rather than rebuilt redundantly. Before spawning any workers,
+    this function first loads/builds the combined graph ONCE in the main
+    process (always writing/refreshing the on-disk cache if needed) so
+    every worker's own load is a fast (~3-5s) cache read - without this,
+    N workers could each attempt a ~400s cold build at once, wastefully
+    and with a real risk of several processes writing the same cache file
+    concurrently."""
     jsonl_path = config.JOURNEYS_PAIRS_JSONL
     jsonl_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -489,31 +589,41 @@ def compute_all_journeys(countries, ports_list, airports_list, resume=True, use_
     ]
     print(f"{len(existing_keys)} pairs already computed, {len(pairs)} remaining")
 
-    print("building combined multi-modal graph (loads world_highways, world_railways, marnet - may take a few minutes)...")
-    combined, mode_ranges, component_of = load_or_build_combined_graph(
-        ports_list, airports_list, use_cache=use_graph_cache
-    )
-    print(f"combined graph built: {len(combined.nodes)} nodes")
-    road_kdtree = build_mode_kdtree(combined, mode_ranges, "road")
-    node_index = _build_country_node_index(combined, road_kdtree, countries_sorted)
+    if workers <= 1:
+        print("building combined multi-modal graph (loads world_highways, world_railways, marnet - may take a few minutes)...")
+        combined, mode_ranges, component_of = load_or_build_combined_graph(
+            ports_list, airports_list, use_cache=use_graph_cache
+        )
+        print(f"combined graph built: {len(combined.nodes)} nodes")
+        road_kdtree = build_mode_kdtree(combined, mode_ranges, "road")
+        node_index = _build_country_node_index(combined, road_kdtree, countries_sorted)
 
-    failed = []
-    with _BatchedJsonlWriter(jsonl_path) as out:
-        for a, b in tqdm(pairs, total=len(pairs)):
-            origin_idx, road_origin_idx = node_index[a["alpha_2"]]
-            destination_idx, road_dest_idx = node_index[b["alpha_2"]]
-            result = journey_for_pair_with_road_fallback(
-                combined, mode_ranges, component_of, road_kdtree, a["lat"], a["lon"], b["lat"], b["lon"],
-                origin_idx=origin_idx, destination_idx=destination_idx,
-                road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
-            )
-            record = {"from": a["alpha_2"], "to": b["alpha_2"], **result}
-            # "no_path" is the routine, expected outcome for most pairs
-            # (most of the world isn't cheaply connected) - only log
-            # genuinely unexpected failures.
-            if result["undecidable_reason"] and result["undecidable_reason"] != "no_path":
-                failed.append(record)
-            out.write(record)
+        failed = []
+        with _BatchedJsonlWriter(jsonl_path) as out:
+            for a, b in tqdm(pairs, total=len(pairs)):
+                origin_idx, road_origin_idx = node_index[a["alpha_2"]]
+                destination_idx, road_dest_idx = node_index[b["alpha_2"]]
+                result = journey_for_pair_with_road_fallback(
+                    combined, mode_ranges, component_of, road_kdtree, a["lat"], a["lon"], b["lat"], b["lon"],
+                    origin_idx=origin_idx, destination_idx=destination_idx,
+                    road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
+                )
+                record = {"from": a["alpha_2"], "to": b["alpha_2"], **result}
+                # "no_path" is the routine, expected outcome for most pairs
+                # (most of the world isn't cheaply connected) - only log
+                # genuinely unexpected failures.
+                if result["undecidable_reason"] and result["undecidable_reason"] != "no_path":
+                    failed.append(record)
+                out.write(record)
+    else:
+        print(f"warming the combined-graph cache in the main process before spawning {workers} workers...")
+        combined, _mode_ranges, _component_of = load_or_build_combined_graph(
+            ports_list, airports_list, use_cache=use_graph_cache
+        )
+        print(f"combined graph ready: {len(combined.nodes)} nodes")
+        del combined  # only needed here to guarantee the on-disk cache is warm; each worker loads its own copy
+        print(f"dispatching {len(pairs)} pairs across {workers} workers, grouped by origin country...")
+        failed = _run_journeys_parallel(pairs, ports_list, airports_list, countries_sorted, workers, jsonl_path)
 
     if failed:
         with open(config.FAILED_JOURNEY_PAIRS_LOG, "a", encoding="utf-8") as log:
