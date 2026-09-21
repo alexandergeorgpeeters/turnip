@@ -495,13 +495,47 @@ def _init_worker(ports_list, airports_list, countries):
     )
 
 
+def _evict_origin_cache(combined, *origin_indices):
+    """Evict one or more origins' cached_shortest_path trees (each a full
+    distance/predecessor array over every node in the graph - ~33MB
+    measured on this ~850k-node graph) once we're done querying that
+    origin. Safe by construction: compute_all_journeys always groups ALL
+    of an origin's destinations together before moving on (see
+    _group_pairs_by_origin), and unordered pairs mean an origin, once
+    finished, is never queried as an origin again for the rest of the run
+    - so its tree can never be reused. Without this, scgraph's cache
+    (self.__cache__ in the underlying Graph) grows WITHOUT BOUND - one
+    tree kept forever per distinct origin ever queried, no built-in
+    eviction. This went unnoticed through every small-sample validation
+    in this project (a handful of origins each) but caused a real full
+    run to fail: measured ~1.1GB baseline (graph + kdtrees) growing by
+    ~33MB per additional origin, reaching ~2.1GB after just 30 origins in
+    one process - and MULTIPLIED by worker count when running in
+    parallel (8 workers x the growing per-worker footprint exhausted a
+    16GB machine's RAM well before finishing all ~245 origins, causing
+    ~45% of pairs to fail with MemoryError - see the roadmap for the
+    full post-mortem). get_cache()/set_cache() are scgraph's own public
+    accessors for this list - get_cache() returns the live list (not a
+    copy), so mutating an entry here does evict it. Both the primary
+    any-mode origin index and the road-fallback origin index are cleared
+    since either can end up with its own cached tree (the fallback re-
+    roots the search at road_origin_idx when it triggers)."""
+    cache = combined.graph_object.get_cache()
+    for idx in origin_indices:
+        cache[idx] = 0
+
+
 def _compute_journeys_for_origin(task):
     """Pool worker function: task is (origin_dict, [destination_dict, ...]) -
     one call per ORIGIN country, computing journeys against ALL of that
     origin's remaining destinations. Grouping by origin (not splitting
     destinations across workers) is deliberate: it keeps cached_shortest_path's
     per-origin shortest-path tree fully reused within a single worker
-    process instead of being rebuilt redundantly in more than one."""
+    process instead of being rebuilt redundantly in more than one - and,
+    since a worker process stays alive across many origin tasks, evicting
+    each origin's tree as soon as its task finishes (see
+    _evict_origin_cache) is what keeps that reuse from turning into
+    unbounded memory growth over the life of the worker."""
     origin, destinations = task
     combined = _worker_state["combined"]
     mode_ranges = _worker_state["mode_ranges"]
@@ -520,6 +554,7 @@ def _compute_journeys_for_origin(task):
             road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
         )
         records.append({"from": origin["alpha_2"], "to": dest["alpha_2"], **result})
+    _evict_origin_cache(combined, origin_idx, road_origin_idx)
     return records
 
 
@@ -609,22 +644,32 @@ def compute_all_journeys(countries, ports_list, airports_list, resume=True, use_
         node_index = _build_country_node_index(combined, road_kdtree, countries_sorted)
 
         failed = []
-        with _BatchedJsonlWriter(jsonl_path) as out:
-            for a, b in tqdm(pairs, total=len(pairs)):
-                origin_idx, road_origin_idx = node_index[a["alpha_2"]]
-                destination_idx, road_dest_idx = node_index[b["alpha_2"]]
-                result = journey_for_pair_with_road_fallback(
-                    combined, mode_ranges, component_of, road_kdtree, a["lat"], a["lon"], b["lat"], b["lon"],
-                    origin_idx=origin_idx, destination_idx=destination_idx,
-                    road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
-                )
-                record = {"from": a["alpha_2"], "to": b["alpha_2"], **result}
-                # "no_path" is the routine, expected outcome for most pairs
-                # (most of the world isn't cheaply connected) - only log
-                # genuinely unexpected failures.
-                if result["undecidable_reason"] and result["undecidable_reason"] != "no_path":
-                    failed.append(record)
-                out.write(record)
+        # Grouped by origin (not a flat pair loop) so each origin's
+        # cached_shortest_path tree can be evicted (_evict_origin_cache) the
+        # moment we're done with that origin - without this, the tree cache
+        # grows without bound over the whole run (~33MB/origin x up to ~245
+        # origins - see _evict_origin_cache's docstring for the real
+        # full-run failure this caused).
+        with _BatchedJsonlWriter(jsonl_path) as out, tqdm(total=len(pairs)) as pbar:
+            for origin, destinations in _group_pairs_by_origin(pairs):
+                origin_idx, road_origin_idx = node_index[origin["alpha_2"]]
+                for dest in destinations:
+                    destination_idx, road_dest_idx = node_index[dest["alpha_2"]]
+                    result = journey_for_pair_with_road_fallback(
+                        combined, mode_ranges, component_of, road_kdtree,
+                        origin["lat"], origin["lon"], dest["lat"], dest["lon"],
+                        origin_idx=origin_idx, destination_idx=destination_idx,
+                        road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
+                    )
+                    record = {"from": origin["alpha_2"], "to": dest["alpha_2"], **result}
+                    # "no_path" is the routine, expected outcome for most
+                    # pairs (most of the world isn't cheaply connected) -
+                    # only log genuinely unexpected failures.
+                    if result["undecidable_reason"] and result["undecidable_reason"] != "no_path":
+                        failed.append(record)
+                    out.write(record)
+                    pbar.update(1)
+                _evict_origin_cache(combined, origin_idx, road_origin_idx)
     else:
         print(f"warming the combined-graph cache in the main process before spawning {workers} workers...")
         combined, _mode_ranges, _component_of = load_or_build_combined_graph(

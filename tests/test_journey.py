@@ -113,6 +113,36 @@ def test_batched_jsonl_writer_flushes_full_batches_and_remainder(tmp_path):
     assert json.loads(lines[-1]) == {"from": "A", "to": "E"}
 
 
+def test_evict_origin_cache_clears_cached_tree_without_breaking_later_queries():
+    star = GeoGraph(
+        graph=[
+            {1: 100.0, 2: 250.0, 3: 400.0},
+            {0: 100.0},
+            {0: 250.0},
+            {0: 400.0},
+        ],
+        nodes=[[0.0, 0.0], [0.0, 1.0], [0.0, 2.0], [0.0, 3.0]],
+    )
+    ranges = [journey.ModeRange(0, 4, "road")]
+    component_of = journey.compute_components(star.graph_object.graph)
+
+    first = journey.journey_for_pair(star, ranges, component_of, 0.0, 0.0, 0.0, 1.0)
+    cache = star.graph_object.get_cache()
+    assert cache[0] != 0  # tree for origin node 0 got cached by the query above
+
+    journey._evict_origin_cache(star, 0)
+    assert cache[0] == 0  # evicted
+
+    # a later query from the SAME origin must still work correctly - the
+    # cache miss just rebuilds the tree, it doesn't break anything.
+    repeat = journey.journey_for_pair(star, ranges, component_of, 0.0, 0.0, 0.0, 1.0)
+    assert repeat["road_km"] == first["road_km"]
+
+    # evicting an index whose tree was never built (a no-op setdefault-style
+    # eviction) must not raise.
+    journey._evict_origin_cache(star, 3)
+
+
 def test_write_run_stats_writes_expected_fields(tmp_path, monkeypatch):
     jsonl_path = tmp_path / "journeys_pairs.jsonl"
     jsonl_path.write_text('{"from": "A", "to": "B"}\n{"from": "A", "to": "C"}\n', encoding="utf-8")

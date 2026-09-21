@@ -239,6 +239,13 @@ run itself — but their combined effect should be substantial:
   processes) - measured **2.49x** on a small real subset, likely an
   underestimate at the full 30,135-pair scale (see the roadmap).
 
+**Memory:** each process (sequential run, or each `--workers` worker) holds
+its own full graph copy - measured **~1.1-1.3GB** per process, flat
+regardless of run length (see the roadmap's post-mortem for why this
+needed fixing - it used to grow ~33MB per origin queried, unbounded).
+Budget roughly `workers x 1.3GB` before starting a run with `--workers N`
+on a memory-constrained machine.
+
 ## Output
 
 `data/output/transport_distances.csv`: one row per ordered `(origin,
@@ -392,6 +399,38 @@ probably get tackled:
      tree-build cost dominates far more here (for both the sequential and
      parallel timings) than it would at the real ~122-destinations-per-origin
      scale, where that fixed cost is amortized much better.
+   - **Post-mortem: unbounded `cached_shortest_path` memory growth, found
+     on a real `--workers 8` full run (FIXED).** The run "completed" in
+     ~94s instead of the expected ~15-20 min, with 13,605 of 30,135 pairs
+     (45%) failing with `MemoryError`. Root cause: scgraph's
+     `cached_shortest_path` caches a full distance/predecessor tree
+     **per origin, forever** (`Graph.__cache__`, no built-in eviction) -
+     measured at **~33MB per origin** on this ~850k-node graph, on top of
+     a ~1.1GB per-process baseline (graph + KD-trees). That's fine in a
+     single process for a *small* sample (every validation spike in this
+     project used well under 30 origins), but scales to **~8GB in one
+     process by the end of a real ~245-origin full run**, and gets
+     **multiplied by worker count** when parallel - 8 workers x their
+     growing footprint exceeded this machine's 15.7GB RAM well before
+     finishing. This risk existed the moment `cached_shortest_path` was
+     adopted (see above) but went undetected because nothing had run a
+     real full-scale journey stage since - only small representative
+     samples, per this project's own validation methodology, which
+     (correctly, for correctness checks) never exercises this kind of
+     long-run resource growth. Fixed with `journey._evict_origin_cache`:
+     since `compute_all_journeys` always finishes ALL of an origin's
+     destinations before moving on and never revisits that origin, its
+     tree is safe to evict the instant that origin's group is done -
+     both the sequential and parallel paths now do this. Verified on the
+     real graph: memory stayed flat at **~1.13GB** across 80 simulated
+     origins (vs. growing to ~2.1GB after just 30 origins before the
+     fix), with 0 impact on results (same tree, just rebuilt on the rare
+     case it's needed again - a correctness non-issue, confirmed by
+     `test_evict_origin_cache_clears_cached_tree_without_breaking_later_queries`).
+     The corrupted run's checkpoint data was recovered by restoring the
+     previous complete, correct run (predating `--workers`) rather than
+     recomputing - the underlying journey values were never wrong, only
+     this one failed run's crash-artifacts were.
 3. **A small webapp to visualize a chosen route.** Given a country pair (or,
    post-item-1, an arbitrary point pair), show the actual route on a map -
    which port/airport/border crossing it used, and the leg-by-leg mode

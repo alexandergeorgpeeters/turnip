@@ -10,6 +10,10 @@ data/raw/journeys_pairs.jsonl
 data/raw/*.bak
 data/raw/combined_graph_cache.pkl
 
+# Per-run diagnostics (regenerated every run, not meaningful to track in git)
+data/raw/journey_run_stats.json
+data/raw/failed_journey_pairs.log
+
 # Large third-party raw data mirrors (regeneratable by re-fetching - see README)
 data/external/ourairports_airports.csv
 data/external/world_port_index.json
