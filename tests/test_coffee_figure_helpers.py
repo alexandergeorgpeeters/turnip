@@ -1,0 +1,67 @@
+import importlib.util
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+_SCRIPTS = Path(__file__).parents[1] / "scripts"
+sys.path.insert(0, str(_SCRIPTS))  # the figure script imports plot_role_points_figure from its own folder
+_SPEC = importlib.util.spec_from_file_location("plot_coffee_journey_figure", _SCRIPTS / "plot_coffee_journey_figure.py")
+fig = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(fig)  # matplotlib is imported lazily inside main()
+
+
+def test_fit_extent_contains_the_bounds_and_matches_the_aspect():
+    bounds = (0.0, 0.0, 100.0, 40.0)
+    xmin, xmax, ymin, ymax = fig.fit_extent(bounds, aspect=2.0, pad=0.1)
+    assert xmin < 0 and xmax > 100 and ymin < 0 and ymax > 40
+    assert (xmax - xmin) / (ymax - ymin) == pytest.approx(2.0)
+    assert (xmin + xmax) / 2 == pytest.approx(50.0) and (ymin + ymax) / 2 == pytest.approx(20.0)  # centred
+
+
+def test_fit_extent_widens_or_heightens_as_needed_and_survives_a_single_point():
+    tall = fig.fit_extent((0.0, 0.0, 10.0, 100.0), aspect=2.0, pad=0.0)
+    assert (tall[1] - tall[0]) / (tall[3] - tall[2]) == pytest.approx(2.0) and tall[3] - tall[2] == pytest.approx(100.0)
+    dot = fig.fit_extent((5.0, 5.0, 5.0, 5.0), aspect=1.5)
+    assert dot[1] > dot[0] and dot[3] > dot[2]
+
+
+def test_mode_segments_merge_contiguous_edges_and_drop_transfers():
+    coords = [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [0, 5]]
+    edges = [("road", 10.0), ("road", 5.0), ("transfer", 0.1), ("sea", 100.0), ("sea", 50.0)]
+    segments = fig.mode_segments(edges, coords)
+    assert [s["mode"] for s in segments] == ["road", "sea"]
+    assert segments[0]["km"] == 15.0 and segments[1]["km"] == 150.0
+    # the transfer edge extends the road polyline to its far node; the sea run starts at the next node
+    assert segments[0]["coords"] == [[0, 0], [0, 1], [0, 2], [0, 3]]
+    assert segments[1]["coords"] == [[0, 3], [0, 4], [0, 5]]
+
+
+def test_mode_segments_keep_repeated_modes_apart_and_ignore_a_leading_transfer():
+    coords = [[0, i] for i in range(5)]
+    segments = fig.mode_segments([("transfer", 0.0), ("road", 1.0), ("sea", 2.0), ("road", 3.0)], coords)
+    assert [s["mode"] for s in segments] == ["road", "sea", "road"]
+
+
+def test_nearest_port_names_only_within_the_tolerance():
+    port_list = [
+        {"name": "RIO DE JANEIRO", "lat": -22.9, "lon": -43.17},
+        {"name": "LA SPEZIA", "lat": 44.1, "lon": 9.83},
+    ]
+    assert fig.nearest_port(port_list, -22.9, -43.17) == "Rio de Janeiro"
+    assert fig.nearest_port(port_list, 44.11, 9.84) == "La Spezia"
+    assert fig.nearest_port(port_list, 30.0, 0.0) is None
+    assert fig.nearest_port([], 0.0, 0.0) is None
+
+
+def test_pretty_port_name_and_coordinate_format():
+    assert fig.pretty_port_name("PORT OF SPAIN") == "Port of Spain"
+    assert fig.fmt_latlon(-20.62, -45.07) == "20.6\u00b0S 45.1\u00b0W"
+    assert fig.fmt_latlon(44.7, 11.04) == "44.7\u00b0N 11.0\u00b0E"
+
+
+def test_polyline_midpoint_is_at_half_the_arc_length():
+    xy = np.array([[0.0, 0.0], [10.0, 0.0], [10.0, 30.0]])  # total length 40 -> the middle is 20 along
+    point, direction = fig.polyline_midpoint(xy)
+    assert point == pytest.approx([10.0, 10.0]) and direction == pytest.approx([0.0, 1.0])
