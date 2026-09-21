@@ -1,3 +1,5 @@
+import json
+
 from scgraph.geograph import GeoGraph
 
 from transport import config, journey, network_graph
@@ -41,6 +43,74 @@ def test_road_fallback_rescues_a_pair_whose_nearest_any_mode_node_is_isolated():
     # the 100km road leg plus a real (haversine*1.2) approach segment from
     # the true origin (0,0) to the forced road node (0.5,0.5).
     assert 150 < result["road_km"] < 200
+
+
+def test_journey_for_pair_with_road_fallback_precomputed_indices_match_derived():
+    # coordinate-reuse (efficiency plan item 1): compute_all_journeys now
+    # resolves each country's node indices ONCE (via _build_country_node_index)
+    # and passes them in, instead of letting journey_for_pair_with_road_fallback
+    # re-derive them from lat/lon on every pair. Passing precomputed indices
+    # must give byte-identical results to leaving them unset (the old, still-
+    # supported behavior for other callers).
+    road_raw = GeoGraph(graph=[{1: 100.0}, {0: 100.0}], nodes=[[0.5, 0.5], [0.5, 5.5]])
+    rail_raw = GeoGraph(
+        graph=[{1: 50.0}, {0: 50.0}, {}],
+        nodes=[[70.0, 70.0], [70.0, 71.0], [0.001, 0.001]],
+    )
+    ranges = [journey.ModeRange(0, len(road_raw.nodes), "road")]
+    combined = road_raw
+    journey._do_merge(combined, rail_raw, connection_nodes=[[70.0, 70.0]], other_mode="rail", ranges=ranges)
+    component_of = journey.compute_components(combined.graph_object.graph)
+    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road")
+
+    derived = journey.journey_for_pair_with_road_fallback(
+        combined, ranges, component_of, road_kdtree, 0.0, 0.0, 0.5, 5.5
+    )
+
+    tree, offset = road_kdtree
+    with_precomputed = journey.journey_for_pair_with_road_fallback(
+        combined, ranges, component_of, road_kdtree, 0.0, 0.0, 0.5, 5.5,
+        origin_idx=combined.geokdtree.closest_idx(point=(0.0, 0.0)),
+        destination_idx=combined.geokdtree.closest_idx(point=(0.5, 5.5)),
+        road_origin_idx=offset + tree.closest_idx(point=(0.0, 0.0)),
+        road_dest_idx=offset + tree.closest_idx(point=(0.5, 5.5)),
+    )
+    assert with_precomputed == derived
+
+
+def test_build_country_node_index_matches_individual_lookups():
+    combined = _line_graph([(0.0, 0.0), (0.0, 10.0)], edge_km=100.0)
+    ranges = [journey.ModeRange(0, 2, "road")]
+    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road")
+    countries = [
+        {"alpha_2": "AA", "lat": 0.1, "lon": 0.1},
+        {"alpha_2": "BB", "lat": 0.0, "lon": 9.9},
+    ]
+
+    index = journey._build_country_node_index(combined, road_kdtree, countries)
+
+    tree, offset = road_kdtree
+    for c in countries:
+        expected_origin = combined.geokdtree.closest_idx(point=(c["lat"], c["lon"]))
+        expected_road = offset + tree.closest_idx(point=(c["lat"], c["lon"]))
+        assert index[c["alpha_2"]] == (expected_origin, expected_road)
+
+
+def test_batched_jsonl_writer_flushes_full_batches_and_remainder(tmp_path):
+    path = tmp_path / "out.jsonl"
+    with journey._BatchedJsonlWriter(path, batch_size=3) as out:
+        out.write({"from": "A", "to": "B"})
+        out.write({"from": "A", "to": "C"})
+        assert path.read_text() == ""  # buffered, not yet flushed
+
+        out.write({"from": "A", "to": "D"})
+        assert len(path.read_text().splitlines()) == 3  # batch of 3 reached
+
+        out.write({"from": "A", "to": "E"})  # trailing partial batch
+
+    lines = path.read_text().splitlines()
+    assert len(lines) == 4
+    assert json.loads(lines[-1]) == {"from": "A", "to": "E"}
 
 
 def test_repeated_queries_from_same_origin_return_correct_distinct_results():

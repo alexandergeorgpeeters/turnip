@@ -181,10 +181,22 @@ def _edge_modes_and_km(combined, path, mode_ranges):
     the stored (cost-scaled) weight back by that mode's cost factor - except
     connector snap edges (one endpoint is a hub node just added by a merge),
     which merge_with_other_geograph computes fresh from haversine distance
-    and are therefore already real km, needing no division."""
+    and are therefore already real km, needing no division.
+
+    Uses combined.graph_object.unreduced_graph, NOT .graph, for the [u][v]
+    lookup - deliberately. `.graph` is a property: before combined.reduce()
+    is ever called it points at the real adjacency list (same as
+    .unreduced_graph), but once reduce() has been called anywhere on this
+    object, `.graph` silently starts returning the sparser reduced_graph
+    instead (only shortcut edges between boundary nodes - most fine-grained
+    [u][v] lookups on it raise KeyError). get_shortest_path's returned path
+    is expanded back to real, fine-grained original node ids regardless of
+    reduction, so unreduced_graph is the correct - and only correct -
+    source for their edge weights. unreduced_graph == graph when reduce()
+    was never called, so this is a no-op change until reduction is used."""
     edges = []
     for u, v in zip(path, path[1:]):
-        weight = combined.graph_object.graph[u][v]
+        weight = combined.graph_object.unreduced_graph[u][v]
         mode_u = node_to_mode(u, mode_ranges)
         mode_v = node_to_mode(v, mode_ranges)
         if mode_u == mode_v and mode_u != "connector":
@@ -218,23 +230,20 @@ def _mode_sequence(combined, path, mode_ranges):
     return ",".join(sequence) if sequence else None
 
 
-def journey_for_pair(combined, mode_ranges, component_of, lat_a, lon_a, lat_b, lon_b):
-    """Cheapest multi-modal route between two coordinates. Returns a dict
-    with mode_sequence, {road,rail,sea,air,transfer,total}_km, and
-    undecidable_reason (None on success).
-
-    Checks origin/destination component membership BEFORE calling
-    get_shortest_path, and returns "no_path" immediately if they differ,
-    WITHOUT ever calling get_shortest_path. This isn't just a performance
-    optimization: scgraph has a confirmed bug where get_shortest_path's
-    exception handler unconditionally calls __cleanup_temp_nodes__() even
-    when kdclosest snapping (the default, used here) never added a temp
-    node in the first place - that cleanup then removes an unrelated real
-    node from the graph, corrupting it for every subsequent query. Letting
-    a "not connected" exception ever reach that handler on our shared,
-    reused `combined` object is unsafe across the full pair-by-pair run."""
-    origin_idx = combined.geokdtree.closest_idx(point=(lat_a, lon_a))
-    destination_idx = combined.geokdtree.closest_idx(point=(lat_b, lon_b))
+def _journey_for_indices(
+    combined, mode_ranges, component_of, origin_idx, destination_idx, lat_a, lon_a, lat_b, lon_b
+):
+    """Does the actual work for journey_for_pair, given already-resolved
+    origin/destination node indices - see journey_for_pair for the full
+    docstring. Split out so compute_all_journeys can reuse the SAME
+    origin/destination indices it already resolved once per country
+    (via _build_country_node_index) instead of re-running
+    combined.geokdtree.closest_idx() on every pair - that lookup is
+    deterministic for a fixed graph, so re-deriving it ~30k times for
+    ~245 distinct coordinates was pure waste. lat/lon are still needed
+    here because get_shortest_path's own coordinate-based API performs
+    its own internal snap regardless (see the roadmap for why bypassing
+    that too wasn't judged worth the added complexity)."""
     if component_of[origin_idx] != component_of[destination_idx]:
         return {**_UNDECIDABLE_FIELDS, "undecidable_reason": "no_path"}
 
@@ -279,6 +288,34 @@ def journey_for_pair(combined, mode_ranges, component_of, lat_a, lon_a, lat_b, l
     }
 
 
+def journey_for_pair(combined, mode_ranges, component_of, lat_a, lon_a, lat_b, lon_b):
+    """Cheapest multi-modal route between two coordinates. Returns a dict
+    with mode_sequence, {road,rail,sea,air,transfer,total}_km, and
+    undecidable_reason (None on success).
+
+    Checks origin/destination component membership BEFORE calling
+    get_shortest_path, and returns "no_path" immediately if they differ,
+    WITHOUT ever calling get_shortest_path. This isn't just a performance
+    optimization: scgraph has a confirmed bug where get_shortest_path's
+    exception handler unconditionally calls __cleanup_temp_nodes__() even
+    when kdclosest snapping (the default, used here) never added a temp
+    node in the first place - that cleanup then removes an unrelated real
+    node from the graph, corrupting it for every subsequent query. Letting
+    a "not connected" exception ever reach that handler on our shared,
+    reused `combined` object is unsafe across the full pair-by-pair run.
+
+    Thin wrapper around _journey_for_indices that resolves origin/
+    destination node indices via a fresh KD-tree lookup - the right choice
+    for one-off callers (tests, a future point-to-point webapp). The hot
+    loop in compute_all_journeys instead calls _journey_for_indices
+    directly with indices it already resolved once per country."""
+    origin_idx = combined.geokdtree.closest_idx(point=(lat_a, lon_a))
+    destination_idx = combined.geokdtree.closest_idx(point=(lat_b, lon_b))
+    return _journey_for_indices(
+        combined, mode_ranges, component_of, origin_idx, destination_idx, lat_a, lon_a, lat_b, lon_b
+    )
+
+
 def build_mode_kdtree(combined, mode_ranges, mode):
     """A GeoKDTree scoped to just one mode's node range - lets a caller find
     "the nearest ROAD node" specifically, rather than the nearest node
@@ -290,7 +327,10 @@ def build_mode_kdtree(combined, mode_ranges, mode):
     raise ValueError(f"no {mode!r} range found in mode_ranges")
 
 
-def journey_for_pair_with_road_fallback(combined, mode_ranges, component_of, road_kdtree, lat_a, lon_a, lat_b, lon_b):
+def journey_for_pair_with_road_fallback(
+    combined, mode_ranges, component_of, road_kdtree, lat_a, lon_a, lat_b, lon_b,
+    origin_idx=None, destination_idx=None, road_origin_idx=None, road_dest_idx=None,
+):
     """Like journey_for_pair, but if the primary attempt (nearest node
     across ALL modes) comes back undecidable with "no_path", retries by
     forcing both endpoints onto their nearest ROAD node specifically.
@@ -310,14 +350,30 @@ def journey_for_pair_with_road_fallback(combined, mode_ranges, component_of, roa
     it ourselves since we're pre-selecting the node rather than letting
     kdclosest choose it) - using the same 1.2 default circuity
     merge_with_other_geograph itself uses for its connector snap edges, for
-    consistency."""
-    primary = journey_for_pair(combined, mode_ranges, component_of, lat_a, lon_a, lat_b, lon_b)
+    consistency.
+
+    origin_idx/destination_idx/road_origin_idx/road_dest_idx: optionally
+    pass already-resolved node indices (e.g. from _build_country_node_index)
+    to skip re-running closest_idx() on coordinates the caller has already
+    snapped before - what compute_all_journeys does for every pair, since a
+    country's coordinate always snaps to the same node regardless of which
+    pair it's part of. Any left as None are resolved here as before, so
+    other callers (tests, ad-hoc scripts) don't need to change."""
+    if origin_idx is None:
+        origin_idx = combined.geokdtree.closest_idx(point=(lat_a, lon_a))
+    if destination_idx is None:
+        destination_idx = combined.geokdtree.closest_idx(point=(lat_b, lon_b))
+    primary = _journey_for_indices(
+        combined, mode_ranges, component_of, origin_idx, destination_idx, lat_a, lon_a, lat_b, lon_b
+    )
     if primary["undecidable_reason"] != "no_path":
         return primary
 
     tree, offset = road_kdtree
-    road_origin_idx = offset + tree.closest_idx(point=(lat_a, lon_a))
-    road_dest_idx = offset + tree.closest_idx(point=(lat_b, lon_b))
+    if road_origin_idx is None:
+        road_origin_idx = offset + tree.closest_idx(point=(lat_a, lon_a))
+    if road_dest_idx is None:
+        road_dest_idx = offset + tree.closest_idx(point=(lat_b, lon_b))
     if component_of[road_origin_idx] != component_of[road_dest_idx]:
         return primary  # still no path even forced onto road - keep the original result
 
@@ -326,8 +382,8 @@ def journey_for_pair_with_road_fallback(combined, mode_ranges, component_of, roa
     approach_km = geopy.distance.distance((lat_a, lon_a), tuple(road_origin_coord)).km * 1.2
     approach_km += geopy.distance.distance((lat_b, lon_b), tuple(road_dest_coord)).km * 1.2
 
-    result = journey_for_pair(
-        combined, mode_ranges, component_of,
+    result = _journey_for_indices(
+        combined, mode_ranges, component_of, road_origin_idx, road_dest_idx,
         road_origin_coord[0], road_origin_coord[1], road_dest_coord[0], road_dest_coord[1],
     )
     if result["undecidable_reason"] is not None:
@@ -345,6 +401,41 @@ def journey_for_pair_with_road_fallback(combined, mode_ranges, component_of, roa
     return result
 
 
+class _BatchedJsonlWriter:
+    """Buffers records and writes+flushes them config.CHECKPOINT_BATCH_SIZE
+    at a time instead of once per record - this repo lives in a OneDrive-
+    synced folder, which can add real per-write latency beyond a plain
+    local disk. Always flushes any remaining buffered records on exit
+    (including via an exception) so nothing computed is lost on a clean
+    or crashing exit beyond the current, still-filling batch - the same
+    "at most one batch of already-computed work redone on --resume" risk
+    the old per-record flush already accepted at the single-record level."""
+
+    def __init__(self, path, batch_size=None):
+        self._file = open(path, "a", encoding="utf-8")
+        self._batch_size = batch_size or config.CHECKPOINT_BATCH_SIZE
+        self._buffer = []
+
+    def write(self, record):
+        self._buffer.append(json.dumps(record) + "\n")
+        if len(self._buffer) >= self._batch_size:
+            self._flush()
+
+    def _flush(self):
+        if self._buffer:
+            self._file.writelines(self._buffer)
+            self._file.flush()
+            self._buffer = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self._flush()
+        self._file.close()
+        return False
+
+
 def _load_existing_keys(path):
     keys = set()
     if path.exists():
@@ -354,6 +445,25 @@ def _load_existing_keys(path):
                     rec = json.loads(line)
                     keys.add((rec["from"], rec["to"]))
     return keys
+
+
+def _build_country_node_index(combined, road_kdtree, countries):
+    """{alpha_2: (origin_idx, road_idx)} for every country, resolved via
+    closest_idx() exactly once each - a country's coordinate always snaps
+    to the same node regardless of which pair it's being computed for, so
+    compute_all_journeys/retry_undecidable_journeys resolve this ONCE per
+    country up front (O(countries) ~= 245 closest_idx() calls total)
+    instead of once per PAIR each endpoint appears in (O(pairs)*2 ~= 60k
+    calls, almost all of them repeating a lookup already done for an
+    earlier pair)."""
+    road_tree, road_offset = road_kdtree
+    index = {}
+    for c in countries:
+        point = (c["lat"], c["lon"])
+        origin_idx = combined.geokdtree.closest_idx(point=point)
+        road_idx = road_offset + road_tree.closest_idx(point=point)
+        index[c["alpha_2"]] = (origin_idx, road_idx)
+    return index
 
 
 def compute_all_journeys(countries, ports_list, airports_list, resume=True, use_graph_cache=True):
@@ -385,12 +495,17 @@ def compute_all_journeys(countries, ports_list, airports_list, resume=True, use_
     )
     print(f"combined graph built: {len(combined.nodes)} nodes")
     road_kdtree = build_mode_kdtree(combined, mode_ranges, "road")
+    node_index = _build_country_node_index(combined, road_kdtree, countries_sorted)
 
     failed = []
-    with open(jsonl_path, "a", encoding="utf-8") as out:
+    with _BatchedJsonlWriter(jsonl_path) as out:
         for a, b in tqdm(pairs, total=len(pairs)):
+            origin_idx, road_origin_idx = node_index[a["alpha_2"]]
+            destination_idx, road_dest_idx = node_index[b["alpha_2"]]
             result = journey_for_pair_with_road_fallback(
-                combined, mode_ranges, component_of, road_kdtree, a["lat"], a["lon"], b["lat"], b["lon"]
+                combined, mode_ranges, component_of, road_kdtree, a["lat"], a["lon"], b["lat"], b["lon"],
+                origin_idx=origin_idx, destination_idx=destination_idx,
+                road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
             )
             record = {"from": a["alpha_2"], "to": b["alpha_2"], **result}
             # "no_path" is the routine, expected outcome for most pairs
@@ -398,8 +513,7 @@ def compute_all_journeys(countries, ports_list, airports_list, resume=True, use_
             # genuinely unexpected failures.
             if result["undecidable_reason"] and result["undecidable_reason"] != "no_path":
                 failed.append(record)
-            out.write(json.dumps(record) + "\n")
-            out.flush()
+            out.write(record)
 
     if failed:
         with open(config.FAILED_JOURNEY_PAIRS_LOG, "a", encoding="utf-8") as log:
@@ -439,20 +553,24 @@ def retry_undecidable_journeys(
     )
     print(f"combined graph built: {len(combined.nodes)} nodes")
     road_kdtree = build_mode_kdtree(combined, mode_ranges, "road")
+    node_index = _build_country_node_index(combined, road_kdtree, countries_by_a2.values())
 
     resolved = 0
-    with open(jsonl_path, "a", encoding="utf-8") as out:
+    with _BatchedJsonlWriter(jsonl_path) as out:
         for from_a2, to_a2 in tqdm(no_path_pairs):
             a, b = countries_by_a2[from_a2], countries_by_a2[to_a2]
+            origin_idx, road_origin_idx = node_index[from_a2]
+            destination_idx, road_dest_idx = node_index[to_a2]
             result = journey_for_pair_with_road_fallback(
-                combined, mode_ranges, component_of, road_kdtree, a["lat"], a["lon"], b["lat"], b["lon"]
+                combined, mode_ranges, component_of, road_kdtree, a["lat"], a["lon"], b["lat"], b["lon"],
+                origin_idx=origin_idx, destination_idx=destination_idx,
+                road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
             )
             if result["undecidable_reason"] == "no_path":
                 continue  # unchanged - leave the original record as the only entry
             resolved += 1
             record = {"from": from_a2, "to": to_a2, **result}
-            out.write(json.dumps(record) + "\n")
-            out.flush()
+            out.write(record)
 
     print(f"resolved {resolved} of {len(no_path_pairs)} previously-undecidable pairs")
 

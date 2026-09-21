@@ -291,20 +291,66 @@ probably get tackled:
      preprocessing for this graph size, and even its best-case measured
      post-preprocessing query time didn't beat `cached_shortest_path`'s -
      not worth pursuing.
+   - **Reuse each country's node-index lookup instead of re-snapping per
+     pair (DONE).** `geokdtree.closest_idx()` is deterministic for a fixed
+     graph, so re-deriving it once per PAIR each country appears in
+     (~30,135 x 2 calls) was pure waste - `journey._build_country_node_index`
+     now resolves it once per country (~245 x 2 calls) up front;
+     `compute_all_journeys`/`retry_undecidable_journeys` pass the
+     precomputed indices into `journey_for_pair_with_road_fallback`
+     (`origin_idx`/`destination_idx`/`road_origin_idx`/`road_dest_idx`),
+     which only falls back to deriving them itself when a caller (tests,
+     a future point-to-point webapp) doesn't supply them. Only removes the
+     *precheck* snap - `get_shortest_path()`'s own internal kdclosest snap
+     still runs every call, since bypassing its coordinate-based API
+     entirely wasn't judged worth the complexity for what's likely a
+     microseconds-scale KD-tree lookup over ~850k points, not a meaningful
+     share of `cached_shortest_path`'s per-pair cost.
+   - **Batch `journeys_pairs.jsonl` checkpoint writes (DONE).** Was
+     `out.write(...); out.flush()` after every single pair - this repo
+     lives in a OneDrive-synced folder, which can add real per-write
+     latency beyond a plain local disk. `journey._BatchedJsonlWriter` now
+     buffers `config.CHECKPOINT_BATCH_SIZE` (200) records per write+flush,
+     with any trailing partial batch flushed on exit (including on a
+     crash, via its context-manager `__exit__`). Safe by construction:
+     `--resume` only skips already-*written* keys, so losing an unflushed
+     buffer on a crash just means those pairs get recomputed, not lost.
+   - **Graph reduction via `GeoGraph.reduce()` (REJECTED).** scgraph ships
+     a real reduction feature (bypasses degree-2 "pass-through" chain
+     nodes with shortcut edges, transparently expanding paths back
+     afterward) - traced directly from its source
+     (`graph_utils.py`/`graph_reducer.py`), not guessed at. Validated via
+     `scripts/spike_graph_reduction_validation.py` against the real graph,
+     comparing full `journey_for_pair` results (not just total km) for the
+     same 8-country x 40-destination sample used for `cached_shortest_path`,
+     before vs. after calling `combined.reduce(iterations=-1)` on the same
+     process. Result: only a modest **1.37x** query-loop speedup (30.2s ->
+     22.0s for 317 pairs) against a real, substantial one-time cost
+     (**104s** for `reduce()` itself on the ~850k-node graph) - and **8
+     genuine mismatches**, all on the same destination (Montserrat, a tiny
+     island where the port and airport sit almost exactly on top of each
+     other): `mode_sequence` came back with a spurious extra `air` leg
+     (e.g. `road,sea` -> `road,sea,air`) despite total/per-mode km being
+     unaffected (a 0km round-trip detour through an air connector node and
+     straight back). Root-caused to `expand_path()`'s handling of
+     boundary-node shortcuts at hubs with multiple near-zero-distance
+     connector edges (several merges landing connector nodes at
+     effectively the same coordinate, which this project's own topology
+     does intentionally at ports/airports) - a real quirk in how the
+     reduced graph's shortcuts get built, not a mistake in this project's
+     own integration (the required `_edge_modes_and_km` fix,
+     `combined.graph_object.graph` -> `.unreduced_graph`, was applied and
+     is harmless/a no-op when `reduce()` is never called - kept regardless
+     of this rejection, since any future `reduce()` use anywhere on a
+     shared `GeoGraph` would otherwise silently corrupt mode decomposition).
+     Not adopted: modest gain, real cost, and a correctness defect in the
+     one field (`mode_sequence`) this project actually reports.
    - **Multiprocessing (`--workers N`) - still deferred.** Graph-copy cost
      per worker is solved by the on-disk cache, and the query algorithm is
-     now ~10x faster too - revisit only after profiling a real run with
-     both of those in place, to see what per-pair time is actually left to
-     parallelize away.
-   - **Two more ideas, not yet investigated**: batching `journeys_pairs.jsonl`
-     checkpoint writes (currently flushes after every single pair - this
-     repo lives in a OneDrive-synced folder, which can add real per-write
-     latency beyond a plain local disk), and caching each country
-     centroid's nearest-graph-node lookup (currently re-snapped via
-     `geokdtree.closest_idx()` on every query it appears in - up to ~245
-     times each - even though the result is deterministic for a fixed
-     graph; also called twice per query today, once in `journey_for_pair`'s
-     own precheck and again inside `get_shortest_path`'s internals).
+     now ~10x faster too (graph reduction, investigated above, didn't add
+     to that) - revisit after profiling a real run with the coordinate-reuse
+     and batched-write changes above in place, to see what per-pair time is
+     actually left to parallelize away.
 3. **A small webapp to visualize a chosen route.** Given a country pair (or,
    post-item-1, an arbitrary point pair), show the actual route on a map -
    which port/airport/border crossing it used, and the leg-by-leg mode

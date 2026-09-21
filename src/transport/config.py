@@ -58,6 +58,13 @@ JOURNEYS_PAIRS_JSONL = RAW_DIR / "journeys_pairs.jsonl"
 JOURNEYS_RAW_JSON = RAW_DIR / "journeys_raw.json"
 FAILED_JOURNEY_PAIRS_LOG = RAW_DIR / "failed_journey_pairs.log"
 
+# Number of journeys_pairs.jsonl records buffered before a single write+flush,
+# instead of flushing after every record - this repo lives in a OneDrive-
+# synced folder, which can add real per-write latency beyond a plain local
+# disk. Safe to lose a partial buffer on a crash: --resume skips only
+# already-*written* keys, so any unflushed pairs are simply recomputed.
+CHECKPOINT_BATCH_SIZE = 200
+
 # air distance is longer than geodesic distance so we apply a circuity factor
 # from https://www.plancarbonegeneral.com/approches-sectorielles/produit-generique/fret-amont-et-aval
 AIR_CIRCUITY_FACTOR = 1.05
