@@ -1,0 +1,59 @@
+from transport import config, journey
+
+
+def test_every_product_class_has_all_five_modes_and_transfer_fee():
+    for name, factors in config.PRODUCT_CLASSES.items():
+        assert set(factors) >= {"road", "rail", "sea", "air", "waterway", "half_transfer_cost"}, name
+        assert set(factors["half_transfer_cost"]) == {"sea_port", "hub"}, name
+
+
+def test_default_product_class_resolves_correctly():
+    assert config.DEFAULT_PRODUCT_CLASS in config.PRODUCT_CLASSES
+    assert journey.COST_FACTORS == config.PRODUCT_CLASSES[config.DEFAULT_PRODUCT_CLASS]
+
+
+def test_reefer_surcharge_changes_mode_ratios():
+    """A uniform multiply of every factor by the same constant would make
+    Dijkstra pick IDENTICAL routes under ambient vs refrigerated (weights w*k
+    rank the same as weights w), which would mean temperature didn't need its
+    own graph at all. Sea's reefer surcharge (+75%) is much larger than
+    road/rail/waterway's (+30%), so the road-normalized ratios genuinely
+    differ between ambient and refrigerated - confirming temperature can
+    actually flip which route wins, not just its price."""
+    ambient = config.PRODUCT_CLASSES["bulk_ambient"]
+    refrigerated = config.PRODUCT_CLASSES["bulk_refrigerated"]
+    modes = ("road", "rail", "sea", "air", "waterway")
+    ambient_ratios = {mode: ambient[mode] / ambient["road"] for mode in modes}
+    refrigerated_ratios = {mode: refrigerated[mode] / refrigerated["road"] for mode in modes}
+    assert ambient_ratios != refrigerated_ratios
+
+
+def test_fresh_has_highest_vot_bulk_lowest():
+    assert config.URGENCY_VOT_EUR_PER_TONNE_HOUR["bulk"] < config.URGENCY_VOT_EUR_PER_TONNE_HOUR["normal"]
+    assert config.URGENCY_VOT_EUR_PER_TONNE_HOUR["normal"] < config.URGENCY_VOT_EUR_PER_TONNE_HOUR["fresh"]
+
+
+def test_air_has_zero_reefer_surcharge():
+    assert config.MODE_REEFER_SURCHARGE["air"] == 0.0
+    ambient = config.PRODUCT_CLASSES["bulk_ambient"]["air"]
+    refrigerated = config.PRODUCT_CLASSES["bulk_refrigerated"]["air"]
+    assert ambient == refrigerated
+
+
+def test_transfer_time_ratio_is_hub_type_driven_not_urgency_driven():
+    """sea_port/hub should be exactly 96/18 (doc sec 2.5) regardless of which
+    urgency class is asked, since transfer_time only depends on hub_type."""
+    for cls in config.PRODUCT_CLASSES.values():
+        fee = cls["half_transfer_cost"]
+        if fee["hub"] == 0:
+            continue
+        assert fee["sea_port"] / fee["hub"] == 96 / 18
+
+
+def test_no_per_class_graph_cache_paths_exist():
+    """Every product class shares config.COMBINED_GRAPH_CACHE_PKL's real-km
+    graph now (journey.scale_combined_graph applies cost factors in memory
+    on top of it) - there is deliberately no PRODUCT_CLASS_CACHE_PATHS-style
+    structure anymore. See the implementation plan for why a per-class graph
+    cache was dropped in favour of one shared real-km cache."""
+    assert not hasattr(config, "PRODUCT_CLASS_CACHE_PATHS")

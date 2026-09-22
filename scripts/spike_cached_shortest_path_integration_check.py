@@ -30,7 +30,7 @@ def main():
     airport_list = airports.load_airports()
 
     t0 = time.time()
-    combined, mode_ranges, component_of = journey.load_or_build_combined_graph(port_list, airport_list)
+    combined, mode_ranges, component_of, _hub_type_ranges = journey.load_or_build_combined_graph(port_list, airport_list)
     print(f"graph ready in {time.time() - t0:.1f}s: {len(combined.nodes)} nodes")
     road_kdtree = journey.build_mode_kdtree(combined, mode_ranges, "road", component_of)
 

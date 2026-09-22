@@ -9,6 +9,10 @@ Usage:
     python scripts/run_pipeline.py --stage journey --legs roles --workers 2  # role legs, live progress bar
     python scripts/run_pipeline.py --stage postprocess --legs roles
     python scripts/run_pipeline.py --stage points  # needs requirements-raster.txt + data/external rasters
+    python scripts/run_pipeline.py --stage journey --product-class bulk_ambient --workers 8   # one product class
+    python scripts/run_pipeline.py --stage journey --product-class all --workers 8            # all 6 classes
+    python scripts/run_pipeline.py --stage postprocess --product-class all                    # -> transport_distances_by_class.csv
+    (--product-class is centroid-legs only for now - not yet supported with --legs roles)
 """
 
 import argparse
@@ -50,7 +54,15 @@ def run_points(use_cache):
           f"within-country rows in {time.time() - t:.0f}s")
 
 
-def run_journey(resume, use_graph_cache, workers, legs="centroid"):
+def run_journey(resume, use_graph_cache, workers, legs="centroid", product_class=None):
+    product_class = product_class or config.DEFAULT_PRODUCT_CLASS
+    # Product classes are scoped to the centroid run for now: 3 role legs x
+    # 6 classes would be 18 separate journey computations, a combinatorial
+    # jump not worth taking before the single-dimension version is proven
+    # out - see ROADMAP.md.
+    if legs == "roles" and product_class != config.DEFAULT_PRODUCT_CLASS:
+        raise ValueError("--product-class is not supported with --legs roles yet - see ROADMAP.md")
+
     countries = country_list.load_countries()
     ports_list = ports.load_ports(countries=countries)
     airports_list = airports.load_airports()
@@ -71,15 +83,30 @@ def run_journey(resume, use_graph_cache, workers, legs="centroid"):
         nested = journey.fold_journeys_to_nested(config.ROLE_JOURNEYS_PAIRS_JSONL)
         journey.write_journeys_raw(nested, config.ROLE_JOURNEYS_RAW_JSON)
         return
-    journey.compute_all_journeys(
-        countries, ports_list, airports_list, inland_port_list,
-        resume=resume, use_graph_cache=use_graph_cache, workers=workers,
-    )
-    nested = journey.fold_journeys_to_nested()
-    journey.write_journeys_raw(nested)
+
+    # Every class shares the same graph cache now (config.COMBINED_GRAPH_CACHE_PKL
+    # holds real km; cost_factors is applied in memory per class) - only the
+    # journey checkpoint/raw files still vary per class.
+    classes = config.PRODUCT_CLASSES if product_class == "all" else (product_class,)
+    for cls in classes:
+        cost_factors = config.PRODUCT_CLASSES[cls]
+        jsonl_path, raw_path = config.CLASS_JOURNEYS_PAIRS_JSONL[cls], config.CLASS_JOURNEYS_RAW_JSON[cls]
+        if len(classes) > 1:
+            print(f"--- product class: {cls} ---")
+        journey.compute_all_journeys(
+            countries, ports_list, airports_list, inland_port_list,
+            resume=resume, use_graph_cache=use_graph_cache, workers=workers,
+            jsonl_path=jsonl_path, cost_factors=cost_factors,
+        )
+        nested = journey.fold_journeys_to_nested(jsonl_path)
+        journey.write_journeys_raw(nested, raw_path)
 
 
-def run_postprocess(legs="centroid"):
+def run_postprocess(legs="centroid", product_class=None):
+    product_class = product_class or config.DEFAULT_PRODUCT_CLASS
+    if legs == "roles" and product_class != config.DEFAULT_PRODUCT_CLASS:
+        raise ValueError("--product-class is not supported with --legs roles yet - see ROADMAP.md")
+
     countries_lookup = postprocess.load_countries_lookup()
     if legs == "roles":
         if not config.ROLE_JOURNEYS_RAW_JSON.exists():
@@ -94,14 +121,25 @@ def run_postprocess(legs="centroid"):
         df = postprocess.write_role_outputs(rows)
         print(f"wrote {len(df)} role rows to {config.OUTPUT_ROLE_CSV}")
         return
-    journeys_nested = postprocess.load_journeys_raw() if config.JOURNEYS_RAW_JSON.exists() else None
-    rows, missing_journey_pairs = postprocess.build_expanded_rows(countries_lookup, journeys_nested)
-    if journeys_nested is None:
-        print("WARNING: journeys_raw.json not found - journey_* columns will be empty. Run --stage journey first.")
-    elif missing_journey_pairs:
-        print(f"WARNING: {len(missing_journey_pairs)} journey pairs missing - journey stage may not have finished")
-    df = postprocess.write_outputs(rows)
-    print(f"wrote {len(df)} wide rows")
+
+    # All 6 product classes are peers - every centroid run (including a
+    # single class, not just "all") goes through the same long-format,
+    # explicitly-tagged output (config.OUTPUT_CLASS_CSV). There's no
+    # separate untagged top-level file for one privileged class.
+    classes = config.PRODUCT_CLASSES if product_class == "all" else (product_class,)
+    classes_nested = {}
+    for cls in classes:
+        raw_path = config.CLASS_JOURNEYS_RAW_JSON[cls]
+        if not raw_path.exists():
+            print(f"WARNING: {raw_path} not found - {cls} rows will be all-undecidable. "
+                  f"Run --stage journey --product-class {cls} first.")
+            continue
+        classes_nested[cls] = postprocess.load_journeys_raw(raw_path)
+    rows, missing = postprocess.build_class_rows(countries_lookup, classes_nested)
+    if missing:
+        print(f"WARNING: {len(missing)} class journeys missing (e.g. {missing[:3]}) - journey stage may not have finished")
+    df = postprocess.write_class_outputs(rows)
+    print(f"wrote {len(df)} class rows to {config.OUTPUT_CLASS_CSV}")
 
 
 if __name__ == "__main__":
@@ -119,6 +157,13 @@ if __name__ == "__main__":
         help="centroid (default): the original country-centroid matrix. roles: cultivation/processing/"
         "consumption points from the rasters (run --stage points first); separate checkpoint and output files.",
     )
+    parser.add_argument(
+        "--product-class", choices=[*config.PRODUCT_CLASSES, "all"], default=config.DEFAULT_PRODUCT_CLASS,
+        help=f"{config.DEFAULT_PRODUCT_CLASS} (default): ordinary urgency, no refrigeration. Any other "
+        "urgency_temperature name routes with that class's own generalized-cost bundle (config.PRODUCT_CLASSES), "
+        "applied on top of the same shared real-km graph. all: every class in one invocation. Centroid legs only "
+        "for now.",
+    )
     args = parser.parse_args()
 
     if args.stage in ("country_list", "all"):
@@ -126,6 +171,9 @@ if __name__ == "__main__":
     if args.stage == "points":
         run_points(use_cache=not args.no_graph_cache)
     if args.stage in ("journey", "all"):
-        run_journey(resume=not args.no_resume, use_graph_cache=not args.no_graph_cache, workers=args.workers, legs=args.legs)
+        run_journey(
+            resume=not args.no_resume, use_graph_cache=not args.no_graph_cache, workers=args.workers,
+            legs=args.legs, product_class=args.product_class,
+        )
     if args.stage in ("postprocess", "all"):
-        run_postprocess(legs=args.legs)
+        run_postprocess(legs=args.legs, product_class=args.product_class)

@@ -109,7 +109,7 @@ def main():
     t0 = time.time()
     port_list = ports.load_ports()
     airport_list = airports.load_airports()
-    combined, mode_ranges, component_of = journey.build_combined_graph(port_list, airport_list)
+    combined, mode_ranges, component_of, _hub_type_ranges = journey.build_combined_graph(port_list, airport_list)
     build_time = time.time() - t0
     log("=== graph build ===")
     log(f"build time: {build_time:.1f}s, nodes: {len(combined.nodes)}")

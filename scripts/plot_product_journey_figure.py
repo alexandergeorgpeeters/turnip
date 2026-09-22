@@ -257,11 +257,13 @@ def crop_point(country_grid, crop, country_idx):
     return float(best[0]), float(best[1])
 
 
-def route_leg(combined, mode_ranges, component_of, a, b):
+def route_leg(combined, mode_ranges, component_of, a, b, hub_type_ranges=()):
     """The pipeline's route between two points: numbers from journey.journey_for_pair
     (the primary routing attempt the journey stage makes), geometry from the same
     get_shortest_path call. Raises if the leg is undecidable or needs the road fallback."""
-    result = journey.journey_for_pair(combined, mode_ranges, component_of, a[0], a[1], b[0], b[1])
+    result = journey.journey_for_pair(
+        combined, mode_ranges, component_of, a[0], a[1], b[0], b[1], hub_type_ranges=hub_type_ranges
+    )
     if result["undecidable_reason"]:
         raise RuntimeError(f"leg {a} -> {b} is not routable by the primary attempt: {result['undecidable_reason']}")
     found = combined.get_shortest_path(
@@ -364,7 +366,7 @@ def load_context():
     codes = [c["alpha_2"] for c in countries]
     port_list = ports.load_ports(countries=countries)
     inland_port_list = inland_ports.load_inland_ports(existing_ports=port_list)
-    combined, mode_ranges, component_of = journey.load_or_build_combined_graph(
+    combined, mode_ranges, component_of, hub_type_ranges = journey.load_or_build_combined_graph(
         port_list, airports.load_airports(), inland_port_list
     )
     return {
@@ -372,6 +374,7 @@ def load_context():
         "role_points": country_points.load_role_points(), "grids": rasters.build_role_grids(codes),
         "units": gpd.read_file(f"zip://{config.COUNTRY_BOUNDARIES_ZIP}"), "port_list": port_list,
         "combined": combined, "mode_ranges": mode_ranges, "component_of": component_of,
+        "hub_type_ranges": hub_type_ranges,
     }
 
 
@@ -408,9 +411,10 @@ def render(name, ctx):
 
     # --- the two routed legs, exactly as the journey stage computes them ---
     combined, mode_ranges, component_of = ctx["combined"], ctx["mode_ranges"], ctx["component_of"]
+    hub_type_ranges = ctx["hub_type_ranges"]
     legs = [
-        route_leg(combined, mode_ranges, component_of, stop_ll[origin], stop_ll[processing]),
-        route_leg(combined, mode_ranges, component_of, stop_ll[processing], stop_ll[consumption]),
+        route_leg(combined, mode_ranges, component_of, stop_ll[origin], stop_ll[processing], hub_type_ranges),
+        route_leg(combined, mode_ranges, component_of, stop_ll[processing], stop_ll[consumption], hub_type_ranges),
     ]
     print(f"\n{name}: cultivation point {fmt_latlon(*stop_ll[origin])} ({ghost_km:,.0f} km from the all-crops point)")
     for n, leg in enumerate(legs, 1):

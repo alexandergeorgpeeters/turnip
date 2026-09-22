@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from scgraph.geograph import GeoGraph
 
 from transport import config, journey, network_graph
@@ -9,6 +10,15 @@ def _line_graph(coords, edge_km):
     """A simple 2-node graph: node 0 <-> node 1, edge_km apart."""
     nodes = [list(c) for c in coords]
     return GeoGraph(graph=[{1: edge_km}, {0: edge_km}], nodes=nodes)
+
+
+# Under generalized cost, every mode's per-km cost is a real, non-trivial
+# formula-derived value (no mode is pinned at a 1.0 "baseline" the way road
+# used to be) - so a test graph built directly with literal real-km edge
+# weights needs an explicit IDENTITY cost bundle to get real km back out
+# unchanged. Used by tests that are about topology/fallback/caching
+# mechanics, not about pricing.
+_IDENTITY_COST_FACTORS = {"road": 1.0, "rail": 1.0, "sea": 1.0, "air": 1.0, "waterway": 1.0}
 
 
 def test_road_fallback_rescues_a_pair_whose_nearest_any_mode_node_is_isolated():
@@ -31,12 +41,14 @@ def test_road_fallback_rescues_a_pair_whose_nearest_any_mode_node_is_isolated():
 
     # sanity check: the primary (any-mode-nearest) attempt indeed fails,
     # because it snaps origin onto the isolated rail node.
-    primary = journey.journey_for_pair(combined, ranges, component_of, 0.0, 0.0, 0.5, 5.5)
+    primary = journey.journey_for_pair(
+        combined, ranges, component_of, 0.0, 0.0, 0.5, 5.5, cost_factors=_IDENTITY_COST_FACTORS
+    )
     assert primary["undecidable_reason"] == "no_path"
 
     # the fallback-enabled call should rescue it via the road network.
     result = journey.journey_for_pair_with_road_fallback(
-        combined, ranges, component_of, road_kdtree, 0.0, 0.0, 0.5, 5.5
+        combined, ranges, component_of, road_kdtree, 0.0, 0.0, 0.5, 5.5, cost_factors=_IDENTITY_COST_FACTORS
     )
     assert result["undecidable_reason"] is None
     assert result["mode_sequence"] == "road"
@@ -92,9 +104,14 @@ def test_road_fallback_snaps_to_main_network_within_cap_and_keeps_good_endpoint(
 
     origin = (0.5, 9.42)  # nearest node is in the 2-node fragment
     dest = (0.5, 10.5)  # exactly on a main node -> must NOT be re-snapped/forced
-    assert journey.journey_for_pair(combined, ranges, component_of, *origin, *dest)["undecidable_reason"] == "no_path"
+    primary = journey.journey_for_pair(
+        combined, ranges, component_of, *origin, *dest, cost_factors=_IDENTITY_COST_FACTORS
+    )
+    assert primary["undecidable_reason"] == "no_path"
 
-    result = journey.journey_for_pair_with_road_fallback(combined, ranges, component_of, road_kdtree, *origin, *dest)
+    result = journey.journey_for_pair_with_road_fallback(
+        combined, ranges, component_of, road_kdtree, *origin, *dest, cost_factors=_IDENTITY_COST_FACTORS
+    )
     assert result["undecidable_reason"] is None
     assert result["mode_sequence"] == "road"
     # 100km edge + approach (origin ~ 0.58 deg lon ~ 64km straight * 1.2); destination adds none
@@ -236,16 +253,18 @@ def test_repeated_queries_from_same_origin_return_correct_distinct_results():
     ranges = [journey.ModeRange(0, 4, "road")]
     component_of = journey.compute_components(star.graph_object.graph)
 
-    first = journey.journey_for_pair(star, ranges, component_of, 0.0, 0.0, 0.0, 1.0)
-    second = journey.journey_for_pair(star, ranges, component_of, 0.0, 0.0, 0.0, 2.0)
-    third = journey.journey_for_pair(star, ranges, component_of, 0.0, 0.0, 0.0, 3.0)
+    first = journey.journey_for_pair(star, ranges, component_of, 0.0, 0.0, 0.0, 1.0, cost_factors=_IDENTITY_COST_FACTORS)
+    second = journey.journey_for_pair(star, ranges, component_of, 0.0, 0.0, 0.0, 2.0, cost_factors=_IDENTITY_COST_FACTORS)
+    third = journey.journey_for_pair(star, ranges, component_of, 0.0, 0.0, 0.0, 3.0, cost_factors=_IDENTITY_COST_FACTORS)
 
     assert 90 < first["road_km"] < 110
     assert 240 < second["road_km"] < 260
     assert 390 < third["road_km"] < 410
     # repeating the very first query again (same origin, same destination,
     # now definitely hitting the cached tree) must still agree with itself.
-    repeat_of_first = journey.journey_for_pair(star, ranges, component_of, 0.0, 0.0, 0.0, 1.0)
+    repeat_of_first = journey.journey_for_pair(
+        star, ranges, component_of, 0.0, 0.0, 0.0, 1.0, cost_factors=_IDENTITY_COST_FACTORS
+    )
     assert repeat_of_first["road_km"] == first["road_km"]
 
 
@@ -289,19 +308,24 @@ def test_build_combined_graph_and_decompose_single_mode_journey():
     # sea: two nodes 1000km apart (real km), road: two nodes 100km apart -
     # a "port" connects them both at a shared coordinate. Query from sea1
     # (not sea0) so the search must actually traverse the full sea0<->sea1
-    # edge, not just the connector's own short snap segment.
+    # edge, not just the connector's own short snap segment. Built in REAL
+    # km (via _do_merge directly, no pre-scaling) and THEN scaled via
+    # scale_combined_graph - the same order the real pipeline uses, and the
+    # only order where approach edges (now priced by generalized cost, not
+    # left untouched) are scaled consistently with _edge_modes_and_km's
+    # recovery.
     sea_raw = _line_graph([(0.0, 0.0), (0.0, 10.0)], edge_km=1000.0)
     road_raw = _line_graph([(1.0, 1.0), (1.0, 2.0)], edge_km=100.0)
 
-    sea = network_graph.scale_geograph_weights(sea_raw, 0.25)  # SEA_COST_FACTOR-like
-    road = network_graph.scale_geograph_weights(road_raw, 1.0)  # ROAD_COST_FACTOR-like
+    ranges = [journey.ModeRange(0, len(sea_raw.nodes), "sea")]
+    combined_km = sea_raw
+    journey._do_merge(combined_km, road_raw, connection_nodes=[[0.5, 0.5]], other_mode="road", ranges=ranges)
+    component_of = journey.compute_components(combined_km.graph_object.graph)
 
-    ranges = [journey.ModeRange(0, len(sea.nodes), "sea")]
-    combined = sea
-    journey._do_merge(combined, road, connection_nodes=[[0.5, 0.5]], other_mode="road", ranges=ranges)
-    component_of = journey.compute_components(combined.graph_object.graph)
+    cost_factors = {**_IDENTITY_COST_FACTORS, "sea": 0.25}
+    combined = journey.scale_combined_graph(combined_km, ranges, cost_factors)
 
-    result = journey.journey_for_pair(combined, ranges, component_of, 0.0, 10.0, 1.0, 2.0)
+    result = journey.journey_for_pair(combined, ranges, component_of, 0.0, 10.0, 1.0, 2.0, cost_factors=cost_factors)
     assert result["undecidable_reason"] is None
     assert result["mode_sequence"] == "sea,road"
     # real km recovered (not the 0.25x-scaled cost): the full 1000km
@@ -309,6 +333,230 @@ def test_build_combined_graph_and_decompose_single_mode_journey():
     assert 1050 < result["sea_km"] < 1150
     # the 100km road0<->road1 edge plus its own short connector snap.
     assert 150 < result["road_km"] < 250
+
+
+def _small_km_graph():
+    """4 nodes: 0,1 = road; 2 = connector; 3 = rail. Real km throughout - the
+    shape build_combined_graph now always returns (no scaling)."""
+    nodes = [[0.0, 0.0], [0.0, 1.0], [0.0, 2.0], [0.0, 3.0]]
+    graph = [
+        {1: 100.0},
+        {0: 100.0, 2: 5.0},
+        {1: 5.0, 3: 8.0},
+        {2: 8.0},
+    ]
+    ranges = [journey.ModeRange(0, 2, "road"), journey.ModeRange(2, 3, "connector"), journey.ModeRange(3, 4, "rail")]
+    return GeoGraph(graph=graph, nodes=nodes), ranges
+
+
+def test_scale_combined_graph_scales_same_mode_and_approach_edges():
+    combined_km, ranges = _small_km_graph()
+    cost_factors = {"road": 2.0, "rail": 3.0, "sea": 1.0, "air": 1.0, "waterway": 1.0}
+
+    scaled = journey.scale_combined_graph(combined_km, ranges, cost_factors)
+    g = scaled.graph_object.graph
+
+    # road<->road: real km * road factor
+    assert g[0][1] == 200.0
+    assert g[1][0] == 200.0
+    # approach edges (road<->connector, connector<->rail): real km * the
+    # REAL (non-connector) endpoint's mode factor, no hub_type_ranges/
+    # half_transfer_cost given here so the fee term is 0 - approach edges
+    # are priced like any other travel on that mode under generalized cost,
+    # unlike the old flat-multiplier world where they were left untouched.
+    assert g[1][2] == 5.0 * cost_factors["road"]
+    assert g[2][1] == 5.0 * cost_factors["road"]
+    assert g[2][3] == 8.0 * cost_factors["rail"]
+    assert g[3][2] == 8.0 * cost_factors["rail"]
+    # scaling doesn't mutate the input graph
+    assert combined_km.graph_object.graph[0][1] == 100.0
+
+
+def test_scale_combined_graph_none_reproduces_the_module_level_default():
+    combined_km, ranges = _small_km_graph()
+    explicit = journey.scale_combined_graph(combined_km, ranges, journey.COST_FACTORS)
+    default = journey.scale_combined_graph(combined_km, ranges, None)
+    assert explicit.graph_object.graph == default.graph_object.graph
+
+
+def test_scale_combined_graph_preserves_structure_across_different_classes():
+    """Two different cost bundles produce graphs with the SAME nodes and the
+    SAME adjacency (which nodes connect to which), differing only in edge
+    weight values - confirms component_of/mode_ranges computed once against
+    the km graph stay valid for every class's scaled graph."""
+    combined_km, ranges = _small_km_graph()
+    bulk_like = journey.scale_combined_graph(combined_km, ranges, {"road": 1.0, "rail": 0.5, "sea": 1, "air": 1, "waterway": 1})
+    fresh_like = journey.scale_combined_graph(combined_km, ranges, {"road": 2.0, "rail": 0.8, "sea": 1, "air": 1, "waterway": 1})
+
+    assert bulk_like.nodes == fresh_like.nodes == combined_km.nodes
+    bulk_g, fresh_g = bulk_like.graph_object.graph, fresh_like.graph_object.graph
+    assert [set(d) for d in bulk_g] == [set(d) for d in fresh_g]  # same adjacency keys
+    assert bulk_g[0][1] != fresh_g[0][1]  # road factor differs (1.0 vs 2.0) -> weight actually differs
+    # approach edges are priced by their real (non-connector) mode's factor
+    # too under generalized cost, so they differ across classes exactly like
+    # same-mode edges do (road: 1.0 vs 2.0) - see
+    # test_scale_combined_graph_scales_same_mode_and_approach_edges. Only a
+    # genuine connector<->connector edge (neither endpoint a real mode) stays
+    # untouched regardless of class - see
+    # test_hub_crossing_collects_exactly_one_transfer_cost_regardless_of_hop_count.
+    assert bulk_g[1][2] != fresh_g[1][2]
+
+
+def test_scale_combined_graph_prices_approach_edges_with_half_the_transfer_fee():
+    """With hub_type_ranges supplied AND a cost_factors bundle carrying
+    half_transfer_cost, an approach edge (exactly one connector endpoint)
+    picks up real_km * cost_factors[mode] PLUS the hub's half-fee - the
+    invariant that generalized cost adds on top of the old "connector edges
+    untouched" behaviour."""
+    combined_km, ranges = _small_km_graph()  # 0,1=road; 2=connector; 3=rail
+    hub_type_ranges = [journey.HubTypeRange(2, 3, "sea_port")]
+    cost_factors = {
+        "road": 2.0, "rail": 3.0, "sea": 1.0, "air": 1.0, "waterway": 1.0,
+        "half_transfer_cost": {"sea_port": 50.0, "hub": 5.0},
+    }
+    scaled = journey.scale_combined_graph(combined_km, ranges, cost_factors, hub_type_ranges)
+    g = scaled.graph_object.graph
+    assert g[1][2] == 5.0 * 2.0 + 50.0  # road<->connector approach edge, priced as road + half sea_port fee
+    assert g[2][1] == 5.0 * 2.0 + 50.0
+    assert g[2][3] == 8.0 * 3.0 + 50.0  # connector<->rail approach edge, priced as rail + half sea_port fee
+    assert g[3][2] == 8.0 * 3.0 + 50.0
+
+
+def test_compute_hub_type_ranges_classifies_by_originating_merge():
+    # mirrors the real merge order: sea (base) -> road -> rail -> waterway -> air
+    ranges = [
+        journey.ModeRange(0, 10, "sea"),
+        journey.ModeRange(10, 13, "connector"), journey.ModeRange(13, 20, "road"),
+        journey.ModeRange(20, 23, "connector"), journey.ModeRange(23, 30, "rail"),
+        journey.ModeRange(30, 35, "connector"), journey.ModeRange(35, 40, "waterway"),  # 3 port_coords + 2 inland-only
+        journey.ModeRange(40, 42, "connector"), journey.ModeRange(42, 50, "air"),
+    ]
+    hub_types = journey._compute_hub_type_ranges(ranges, n_port_coords=3)
+
+    def hub_type_of(idx):
+        for r in hub_types:
+            if r.start <= idx < r.end:
+                return r.hub_type
+        return None
+
+    assert hub_type_of(11) == "sea_port"  # road-merge connector
+    assert hub_type_of(21) == "sea_port"  # rail-merge connector
+    assert hub_type_of(31) == "sea_port"  # waterway-merge connector, within the port_coords prefix (3 entries)
+    assert hub_type_of(33) == "hub"  # waterway-merge connector, past the port_coords prefix (inland-only)
+    assert hub_type_of(40) == "hub"  # air-merge connector
+    assert hub_type_of(41) == "hub"
+
+
+def test_edge_modes_and_km_round_trips_real_km_through_a_fee_bearing_approach_edge():
+    """scale then decompose must recover the EXACT original real km through
+    an approach edge, even though it now carries a nonzero fee - confirming
+    the fee is correctly subtracted before dividing back out."""
+    combined_km, ranges = _small_km_graph()
+    hub_type_ranges = [journey.HubTypeRange(2, 3, "sea_port")]
+    cost_factors = {
+        "road": 2.0, "rail": 3.0, "sea": 1.0, "air": 1.0, "waterway": 1.0,
+        "half_transfer_cost": {"sea_port": 50.0, "hub": 5.0},
+    }
+    scaled = journey.scale_combined_graph(combined_km, ranges, cost_factors, hub_type_ranges)
+    edges = journey._edge_modes_and_km(scaled, [0, 1, 2, 3], ranges, cost_factors, hub_type_ranges)
+    assert edges == [("road", 100.0), ("road", 5.0), ("rail", 8.0)]
+
+
+def test_hub_crossing_collects_exactly_one_transfer_cost_regardless_of_hop_count():
+    """Reproduces the real star topology confirmed against the live graph:
+    a "center" connector (created by the first merge, e.g. road) has direct
+    zero-weight edges to every later merge's "leaf" connector (rail,
+    waterway, ...), never leaf-to-leaf directly. A road<->sea crossing (both
+    approach the SAME center connector, 0 connector<->connector hops) and a
+    rail<->waterway crossing (2 chained connector<->connector hops through
+    the center) must collect the SAME, single transfer_cost - not
+    double-counted for the 2-hop case, not missing for the 0-hop case."""
+    cost_factors = {
+        "road": 1.0, "rail": 1.0, "sea": 1.0, "air": 1.0, "waterway": 1.0,
+        # half-fee 20.0 -> a full transfer_cost of 40.0 per crossing (2 approach edges x 20.0 each)
+        "half_transfer_cost": {"sea_port": 20.0, "hub": 0.0},
+    }
+    # nodes: 0=sea, 1=center connector (sea_port), 2=road, 3=rail leaf connector (sea_port),
+    # 4=rail, 5=waterway leaf connector (sea_port), 6=waterway
+    graph = [
+        {1: 10.0},                        # 0 sea
+        {0: 10.0, 2: 1.0, 3: 0.0, 5: 0.0},  # 1 center connector: approach->sea, approach->road, transfer->rail leaf, transfer->waterway leaf
+        {1: 1.0},                          # 2 road
+        {1: 0.0, 4: 2.0},                  # 3 rail leaf connector: transfer->center, approach->rail
+        {3: 2.0},                          # 4 rail
+        {1: 0.0, 6: 3.0},                  # 5 waterway leaf connector: transfer->center, approach->waterway
+        {5: 3.0},                          # 6 waterway
+    ]
+    nodes = [[0.0, i] for i in range(7)]
+    combined_km = GeoGraph(graph=graph, nodes=nodes)
+    mode_ranges = [
+        journey.ModeRange(0, 1, "sea"), journey.ModeRange(1, 2, "connector"), journey.ModeRange(2, 3, "road"),
+        journey.ModeRange(3, 4, "connector"), journey.ModeRange(4, 5, "rail"),
+        journey.ModeRange(5, 6, "connector"), journey.ModeRange(6, 7, "waterway"),
+    ]
+    hub_type_ranges = [journey.HubTypeRange(1, 2, "sea_port"), journey.HubTypeRange(3, 4, "sea_port"),
+                        journey.HubTypeRange(5, 6, "sea_port")]
+
+    scaled = journey.scale_combined_graph(combined_km, mode_ranges, cost_factors, hub_type_ranges)
+    component_of = journey.compute_components(scaled.graph_object.graph)
+
+    # road<->sea: 0 connector<->connector hops (both approach node 1 directly)
+    road_sea = journey.journey_for_pair(scaled, mode_ranges, component_of, 0.0, 2.0, 0.0, 0.0, cost_factors, hub_type_ranges)
+    # rail<->waterway: 2 chained connector<->connector hops through the center
+    rail_waterway = journey.journey_for_pair(scaled, mode_ranges, component_of, 0.0, 4.0, 0.0, 6.0, cost_factors, hub_type_ranges)
+
+    assert road_sea["undecidable_reason"] is None
+    assert rail_waterway["undecidable_reason"] is None
+    road_sea_fee = road_sea["total_cost_eur_per_tonne"] - (road_sea["road_km"] + road_sea["sea_km"])
+    rail_waterway_fee = rail_waterway["total_cost_eur_per_tonne"] - (rail_waterway["rail_km"] + rail_waterway["waterway_km"])
+    assert road_sea_fee == pytest.approx(40.0)
+    assert rail_waterway_fee == pytest.approx(40.0)
+
+
+def _build_road_and_rail_alternatives(cost_factors):
+    """Two parallel direct routes between the same physical start/end
+    (0,0)<->(0,1): road at 100km real distance, rail at 170km. Under
+    "general"-like factors (road=1.0, rail~0.667) road wins on cost
+    (100*1.0=100 < 170*0.667=113.4); under "bulk"-like factors (road=1.0,
+    rail=0.5) rail wins (170*0.5=85 < 100*1.0=100) - a genuine crossover
+    driven purely by cost_factors, not real distance."""
+    road_raw = _line_graph([(0.0, 0.0), (0.0, 1.0)], edge_km=100.0)
+    rail_raw = _line_graph([(0.0, 0.0), (0.0, 1.0)], edge_km=170.0)
+    road = network_graph.scale_geograph_weights(road_raw, cost_factors["road"])
+    rail = network_graph.scale_geograph_weights(rail_raw, cost_factors["rail"])
+    ranges = [journey.ModeRange(0, len(road.nodes), "road")]
+    combined = road
+    journey._do_merge(combined, rail, connection_nodes=[[0.0, 0.0], [0.0, 1.0]], other_mode="rail", ranges=ranges)
+    component_of = journey.compute_components(combined.graph_object.graph)
+    return combined, ranges, component_of
+
+
+def test_cost_factors_changes_which_mode_wins():
+    general_factors = {"road": 1.0, "rail": 2 / 3, "sea": 0.25, "air": 4.0, "waterway": 0.4}
+    bulk_factors = {"road": 1.0, "rail": 0.5, "sea": 0.12, "air": 15.0, "waterway": 0.25}
+
+    combined, ranges, component_of = _build_road_and_rail_alternatives(general_factors)
+    general_result = journey.journey_for_pair(
+        combined, ranges, component_of, 0.0, 0.0, 0.0, 1.0, cost_factors=general_factors
+    )
+    # under general-like factors road (100km) beats rail (170km) on cost
+    assert general_result["road_km"] > 0 and general_result["rail_km"] == 0.0
+
+    combined, ranges, component_of = _build_road_and_rail_alternatives(bulk_factors)
+    bulk_result = journey.journey_for_pair(
+        combined, ranges, component_of, 0.0, 0.0, 0.0, 1.0, cost_factors=bulk_factors
+    )
+    # the SAME two real routes, but bulk-like factors flip the cost winner to rail
+    assert bulk_result["rail_km"] > 0 and bulk_result["road_km"] == 0.0
+
+
+def test_cost_factors_none_reproduces_the_module_level_default():
+    combined, ranges, component_of = _build_road_and_rail_alternatives(journey.COST_FACTORS)
+    explicit = journey.journey_for_pair(
+        combined, ranges, component_of, 0.0, 0.0, 0.0, 1.0, cost_factors=journey.COST_FACTORS
+    )
+    default = journey.journey_for_pair(combined, ranges, component_of, 0.0, 0.0, 0.0, 1.0)
+    assert explicit == default
 
 
 def test_undecidable_when_no_path_exists():
@@ -352,37 +600,18 @@ def test_undecidable_when_no_path_exists():
     assert still_works["undecidable_reason"] is None
 
 
-def test_rail_cost_factor_reproduces_the_1_5x_preference_rule():
-    """RAIL_COST_FACTOR = 1/1.5 must reproduce exactly the rule this project
-    already committed to for direct road-vs-rail comparisons: prefer rail
-    iff rail_km <= 1.5 * road_km. Tested as direct arithmetic (not via a
-    full merge+Dijkstra search) since that's what actually needs to hold -
-    scgraph's own Dijkstra correctness on a weighted graph isn't this
-    project's responsibility to re-prove."""
-    road_cost_factor = config.ROAD_COST_FACTOR
-    rail_cost_factor = config.RAIL_COST_FACTOR
-    real_road_km = 100.0
-
-    at_boundary = 1.5 * real_road_km
-    assert rail_cost_factor * at_boundary <= road_cost_factor * real_road_km
-
-    just_over_boundary = at_boundary + 1
-    assert rail_cost_factor * just_over_boundary > road_cost_factor * real_road_km
-
-    comfortably_within = 120.0
-    assert rail_cost_factor * comfortably_within < road_cost_factor * real_road_km
-
-
 def test_cheaper_cost_network_is_chosen_over_shorter_real_distance():
     # A single shared hub connects a "road" leg and a "rail" leg, each
     # reaching the same destination area from slightly different points -
-    # rail's real distance is longer but, once cost-scaled, cheaper, and
-    # should be the one the search actually uses.
+    # rail's real distance is longer but, once cost-scaled, cheaper (under
+    # bulk_ambient's low VOT, rail's much cheaper EUR/tkm dominates over its
+    # slower speed), and should be the one the search actually uses.
+    bulk_factors = config.PRODUCT_CLASSES["bulk_ambient"]
     road_raw = _line_graph([(0.0, 0.0), (0.0, 1.0)], edge_km=100.0)  # hub -> road destination
-    rail_raw = _line_graph([(0.0, 0.0), (0.0, 1.001)], edge_km=140.0)  # hub -> rail destination (within 1.5x)
+    rail_raw = _line_graph([(0.0, 0.0), (0.0, 1.001)], edge_km=140.0)  # hub -> rail destination (still cheaper despite being longer)
 
-    road = network_graph.scale_geograph_weights(road_raw, config.ROAD_COST_FACTOR)
-    rail = network_graph.scale_geograph_weights(rail_raw, config.RAIL_COST_FACTOR)
+    road = network_graph.scale_geograph_weights(road_raw, bulk_factors["road"])
+    rail = network_graph.scale_geograph_weights(rail_raw, bulk_factors["rail"])
 
     ranges = [journey.ModeRange(0, len(road.nodes), "road")]
     combined = road
@@ -391,7 +620,9 @@ def test_cheaper_cost_network_is_chosen_over_shorter_real_distance():
     journey._do_merge(combined, rail, connection_nodes=[[0.0, 0.0]], other_mode="rail", ranges=ranges)
     component_of = journey.compute_components(combined.graph_object.graph)
 
-    result = journey.journey_for_pair(combined, ranges, component_of, 0.0, 0.0, 0.0, 1.001)
+    result = journey.journey_for_pair(
+        combined, ranges, component_of, 0.0, 0.0, 0.0, 1.001, cost_factors=bulk_factors
+    )
     assert result["undecidable_reason"] is None
     assert result["rail_km"] > 100  # the substantive 140km rail leg was used
     assert result["road_km"] < 10  # at most a tiny connector-snap artifact, not the 100km road leg

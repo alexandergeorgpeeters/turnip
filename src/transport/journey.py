@@ -22,6 +22,7 @@ decomposed to a real total_km of 3570.5 - same path, cost != distance).
 Always go through decompose_path_km/journey_for_pair for real km.
 """
 
+import copy
 import json
 import multiprocessing
 import pickle
@@ -38,13 +39,9 @@ from transport import config, network_graph
 
 _NOT_CONNECTED_MARKER = "not connected"
 
-COST_FACTORS = {
-    "road": config.ROAD_COST_FACTOR,
-    "rail": config.RAIL_COST_FACTOR,
-    "sea": config.SEA_COST_FACTOR,
-    "air": config.AIR_COST_FACTOR,
-    "waterway": config.WATERWAY_COST_FACTOR,
-}
+# The default cost-factor bundle used whenever cost_factors=None - the
+# generalized-cost successor to "general": ordinary urgency, no refrigeration.
+COST_FACTORS = config.PRODUCT_CLASSES[config.DEFAULT_PRODUCT_CLASS]
 
 _UNDECIDABLE_FIELDS = {
     "mode_sequence": None,
@@ -55,6 +52,7 @@ _UNDECIDABLE_FIELDS = {
     "waterway_km": None,
     "transfer_km": None,
     "total_km": None,
+    "total_cost_eur_per_tonne": None,
 }
 
 
@@ -63,6 +61,51 @@ class ModeRange:
     start: int  # inclusive
     end: int  # exclusive
     mode: str  # "sea" | "road" | "rail" | "air" | "waterway" | "connector"
+
+
+@dataclass
+class HubTypeRange:
+    start: int  # inclusive
+    end: int  # exclusive
+    hub_type: str  # "sea_port" | "hub"
+
+
+def _compute_hub_type_ranges(mode_ranges, n_port_coords):
+    """One or more HubTypeRange per "connector" ModeRange, derived
+    positionally: _do_merge always appends [connector_range, other_mode_range]
+    in that order, so the range immediately after a connector range tells you
+    which merge created it. Road-merge and rail-merge connectors are ALWAYS
+    "sea_port" (their connection_nodes was port_coords - genuine sea ports,
+    100%). The waterway-merge connector range is "sea_port" for its first
+    n_port_coords entries (waterway_coords = port_coords + inland_port_coords,
+    see build_combined_graph - the port_coords PREFIX) and "hub" for the
+    remainder (the appended inland-only points, no sea access). The air-merge
+    connector range is always "hub" (airport_coords never coincides with a
+    seaport). n_port_coords must be len(port_coords) at graph-build time."""
+    out = []
+    for i, r in enumerate(mode_ranges):
+        if r.mode != "connector":
+            continue
+        created_by = mode_ranges[i + 1].mode
+        if created_by in ("road", "rail"):
+            out.append(HubTypeRange(r.start, r.end, "sea_port"))
+        elif created_by == "air":
+            out.append(HubTypeRange(r.start, r.end, "hub"))
+        elif created_by == "waterway":
+            n_sea = min(n_port_coords, r.end - r.start)
+            if n_sea:
+                out.append(HubTypeRange(r.start, r.start + n_sea, "sea_port"))
+            if r.start + n_sea < r.end:
+                out.append(HubTypeRange(r.start + n_sea, r.end, "hub"))
+    return out
+
+
+def _flatten_hub_types(hub_type_ranges, n_nodes):
+    hub_of = [None] * n_nodes
+    for r in hub_type_ranges:
+        for i in range(r.start, r.end):
+            hub_of[i] = r.hub_type
+    return hub_of
 
 
 def _do_merge(combined, other, connection_nodes, other_mode, ranges, **kwargs):
@@ -83,12 +126,34 @@ def _do_merge(combined, other, connection_nodes, other_mode, ranges, **kwargs):
 
 def build_combined_graph(ports_list, airports_list, inland_port_coords=()):
     """One-time, expensive construction. Returns (combined_geograph,
-    mode_ranges, component_of) - component_of is a list mapping each node
-    index to a connected-component id, precomputed once so journey_for_pair
-    can check reachability WITHOUT ever calling get_shortest_path on a pair
-    it already knows is unreachable (see journey_for_pair's docstring for
-    why this matters beyond performance - it's a required workaround for a
-    real scgraph bug).
+    mode_ranges, component_of, hub_type_ranges) IN REAL KM - no cost scaling
+    at all. See scale_combined_graph for turning this into a product-class-
+    specific, cost-weighted graph. hub_type_ranges classifies each connector
+    node as "sea_port" or "hub" (see _compute_hub_type_ranges) - used by
+    scale_combined_graph to price the one-time hub-transfer fee.
+
+    Building in real km once and scaling afterward (rather than scaling each
+    sub-network before merging, then repeating the whole load+merge for
+    every product class) is deliberate: confirmed directly against scgraph's
+    source that this produces an IDENTICAL combined graph either way -
+    GeoGraph.add_coord_node's auto-generated "connector"/last-mile edges are
+    always haversine * circuity, independent of whether the graph being
+    merged in was pre-scaled, and merge_with_other_geograph copies the other
+    graph's edge weights in verbatim. So scaling can safely happen AFTER
+    merging instead of before, and since compute_components/mode_ranges are
+    both weight-independent (components only look at which nodes connect,
+    not the weight; mode_ranges is index bookkeeping), the one expensive
+    part of this function (loading 5 networks, every merge_with_other_geograph
+    call, the full BFS) now happens exactly once ever, no matter how many
+    product classes exist - see the implementation plan for the full
+    reasoning and the measured cost this replaced (~10-12 min PER CLASS,
+    repeating this entire function from scratch each time).
+
+    component_of maps each node index to a connected-component id,
+    precomputed once so journey_for_pair can check reachability WITHOUT
+    ever calling get_shortest_path on a pair it already knows is
+    unreachable (see journey_for_pair's docstring for why this matters
+    beyond performance - it's a required workaround for a real scgraph bug).
 
     Seeded with sea (smallest network); road and rail merged in via the
     same port coordinates (a river-mouth port is a real sea/river transfer
@@ -102,17 +167,11 @@ def build_combined_graph(ports_list, airports_list, inland_port_coords=()):
     defaults to empty so existing callers keep working unmodified; air
     merged in via airport coordinates (disjoint from ports - air never
     bridges directly to sea)."""
-    sea = network_graph.scale_geograph_weights(
-        network_graph.exclude_arctic_edges(network_graph.load_sea_geograph()), config.SEA_COST_FACTOR
-    )
-    road = network_graph.scale_geograph_weights(network_graph.load_road_geograph(), config.ROAD_COST_FACTOR)
-    rail = network_graph.scale_geograph_weights(network_graph.load_rail_geograph(), config.RAIL_COST_FACTOR)
-    waterway = network_graph.scale_geograph_weights(
-        network_graph.load_waterway_geograph(), config.WATERWAY_COST_FACTOR
-    )
-    air = network_graph.scale_geograph_weights(
-        network_graph.build_air_geograph(airports_list), config.AIR_COST_FACTOR
-    )
+    sea = network_graph.exclude_arctic_edges(network_graph.load_sea_geograph())
+    road = network_graph.load_road_geograph()
+    rail = network_graph.load_rail_geograph()
+    waterway = network_graph.load_waterway_geograph()
+    air = network_graph.build_air_geograph(airports_list)
 
     port_coords = [[p["lat"], p["lon"]] for p in ports_list]
     airport_coords = [[a["lat"], a["lon"]] for a in airports_list]
@@ -126,46 +185,125 @@ def build_combined_graph(ports_list, airports_list, inland_port_coords=()):
     _do_merge(combined, air, airport_coords, "air", mode_ranges)
 
     component_of = compute_components(combined.graph_object.graph)
-    return combined, mode_ranges, component_of
+    hub_type_ranges = _compute_hub_type_ranges(mode_ranges, len(port_coords))
+    return combined, mode_ranges, component_of, hub_type_ranges
+
+
+def scale_combined_graph(combined_km, mode_ranges, cost_factors=None, hub_type_ranges=()):
+    """Return a NEW GeoGraph, same nodes (deep-copied, per
+    network_graph.scale_geograph_weights's existing convention) as
+    combined_km, with every edge priced under generalized cost - the cheap
+    per-product-class step that replaces rebuilding the whole graph. Mirrors
+    _edge_modes_and_km's own mode/hub classification exactly (the only other
+    place this logic exists, kept consistent on purpose):
+
+    - same real mode on both endpoints (not "connector"): weight * cost_factors[mode].
+    - exactly one endpoint is "connector" (an "approach"/last-mile edge -
+      the hub's own snap into its real network): weight * cost_factors[edge_mode]
+      PLUS half of that hub's one-time transfer fee
+      (cost_factors["half_transfer_cost"][hub_type]). Every genuine physical
+      hub-crossing always consumes exactly two approach edges, however many
+      zero-weight connector<->connector edges lie topologically between them
+      (see _compute_hub_type_ranges / the implementation plan's "star
+      topology" finding) - so splitting the fee 50/50 across approach edges
+      collects exactly one full fee per crossing, regardless of hop count.
+    - both endpoints "connector" (a hub-to-hub transfer edge between two
+      merges' connector nodes for the same physical hub): left untouched,
+      fee 0 - these are already real km via haversine*circuity, and pricing
+      them too would double-count the transfer fee already on the approach
+      edges either side.
+
+    hub_type_ranges=() (default, matching cost_factors lacking
+    "half_transfer_cost") makes every hub_type resolve to None and every fee
+    lookup return 0.0 - reproducing the pre-generalized-cost "connector edges
+    untouched" behaviour exactly, so callers that don't pass it are unaffected.
+
+    cost_factors=None (default) resolves to config.PRODUCT_CLASSES[config.DEFAULT_PRODUCT_CLASS]."""
+    cost_factors = cost_factors or config.PRODUCT_CLASSES[config.DEFAULT_PRODUCT_CLASS]
+    half_fee = cost_factors.get("half_transfer_cost", {})
+    mode_of = [None] * len(combined_km.nodes)
+    for r in mode_ranges:
+        for i in range(r.start, r.end):
+            mode_of[i] = r.mode
+    hub_of = _flatten_hub_types(hub_type_ranges, len(combined_km.nodes))
+
+    scaled_graph = []
+    for u, edges in enumerate(combined_km.graph_object.graph):
+        mode_u = mode_of[u]
+        new_edges = {}
+        for v, weight in edges.items():
+            mode_v = mode_of[v]
+            if mode_u == mode_v and mode_u != "connector":
+                new_edges[v] = weight * cost_factors[mode_u]
+            elif "connector" in (mode_u, mode_v) and mode_u != mode_v:
+                edge_mode = mode_v if mode_u == "connector" else mode_u
+                hub_type = hub_of[u] if mode_u == "connector" else hub_of[v]
+                new_edges[v] = weight * cost_factors[edge_mode] + half_fee.get(hub_type, 0.0)
+            else:
+                new_edges[v] = weight  # connector<->connector transfer edge: untouched, fee already on the approach edges
+        scaled_graph.append(new_edges)
+    return GeoGraph(graph=scaled_graph, nodes=copy.deepcopy(combined_km.nodes))
 
 
 def load_or_build_combined_graph(
-    ports_list, airports_list, inland_port_coords=(), cache_path=config.COMBINED_GRAPH_CACHE_PKL, use_cache=True
+    ports_list, airports_list, inland_port_coords=(), cost_factors=None,
+    cache_path=config.COMBINED_GRAPH_CACHE_PKL, use_cache=True,
 ):
     """Like build_combined_graph, but reads/writes a pickle cache of its
-    result at cache_path - turns the ~400s cold build into ~3s on every
-    later invocation (measured in scripts/spike_journey_efficiency.py).
+    (real-km) result at cache_path - turns the ~10-12 min cold build into
+    ~3-5s on every later invocation - and then always applies
+    scale_combined_graph(..., cost_factors) in memory before returning, cache
+    hit or not. The cache holds the SAME real-km graph regardless of
+    cost_factors - it's shared across every product class, since scaling
+    happens after the cache read, not before.
 
-    Caches all four pieces (graph, nodes, mode_ranges, component_of)
-    together, not just the graph - mode_ranges/component_of are cheap to
-    pickle but expensive to recompute (component_of needs a full BFS over
-    ~850k nodes). GeoGraph(graph=..., nodes=...) already rebuilds
-    .geokdtree from nodes on construction, so it doesn't need caching too.
+    Caches four pieces (graph, nodes, mode_ranges, component_of,
+    hub_type_ranges) together, not just the graph - mode_ranges/component_of/
+    hub_type_ranges are cheap to pickle but expensive (component_of) or
+    fiddly (hub_type_ranges) to recompute. GeoGraph(graph=..., nodes=...)
+    already rebuilds .geokdtree from nodes on construction, so it doesn't
+    need caching too.
 
     The cache is unversioned, same as JOURNEYS_PAIRS_JSONL - delete
-    cache_path manually (or pass use_cache=False) after changing a
-    *_COST_FACTOR in config.py, a scgraph dataset version, or inland_port_coords,
-    since none of those are auto-detected."""
+    cache_path manually (or pass use_cache=False) after changing a scgraph
+    dataset version or inland_port_coords, since neither is auto-detected.
+    Changing a MODE_*/URGENCY_*/config.PRODUCT_CLASSES value does NOT require
+    deleting this cache - cost factors are no longer baked into it, only
+    applied afterward. A cache written before hub_type_ranges existed is
+    missing that key and is treated as a cache miss (silent rebuild), not a
+    crash - so no manual deletion is required for THIS specific change,
+    though doing it once is still recommended for a clean first run."""
+    cached = None
     if use_cache and cache_path.exists():
         with open(cache_path, "rb") as f:
             cached = pickle.load(f)
-        combined = GeoGraph(graph=cached["graph"], nodes=cached["nodes"])
-        return combined, cached["mode_ranges"], cached["component_of"]
+        if "hub_type_ranges" not in cached:
+            cached = None  # pre-generalized-cost cache format - treat as a miss
 
-    combined, mode_ranges, component_of = build_combined_graph(ports_list, airports_list, inland_port_coords)
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(cache_path, "wb") as f:
-        pickle.dump(
-            {
-                "graph": combined.graph_object.graph,
-                "nodes": combined.nodes,
-                "mode_ranges": mode_ranges,
-                "component_of": component_of,
-            },
-            f,
-            protocol=pickle.HIGHEST_PROTOCOL,
+    if cached is not None:
+        combined_km = GeoGraph(graph=cached["graph"], nodes=cached["nodes"])
+        mode_ranges, component_of = cached["mode_ranges"], cached["component_of"]
+        hub_type_ranges = cached["hub_type_ranges"]
+    else:
+        combined_km, mode_ranges, component_of, hub_type_ranges = build_combined_graph(
+            ports_list, airports_list, inland_port_coords
         )
-    return combined, mode_ranges, component_of
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(cache_path, "wb") as f:
+            pickle.dump(
+                {
+                    "graph": combined_km.graph_object.graph,
+                    "nodes": combined_km.nodes,
+                    "mode_ranges": mode_ranges,
+                    "component_of": component_of,
+                    "hub_type_ranges": hub_type_ranges,
+                },
+                f,
+                protocol=pickle.HIGHEST_PROTOCOL,
+            )
+
+    combined = scale_combined_graph(combined_km, mode_ranges, cost_factors, hub_type_ranges)
+    return combined, mode_ranges, component_of, hub_type_ranges
 
 
 def compute_components(graph):
@@ -196,14 +334,24 @@ def node_to_mode(idx, mode_ranges):
     raise ValueError(f"node index {idx} not in any known mode range")
 
 
-def _edge_modes_and_km(combined, path, mode_ranges):
+def _edge_modes_and_km(combined, path, mode_ranges, cost_factors=None, hub_type_ranges=()):
     """List of (mode, real_km) per traversed edge in `path` (a node-index
     list from get_shortest_path(output_path=True)). mode is one of
     "road"/"rail"/"sea"/"air"/"transfer". Real km is recovered by dividing
-    the stored (cost-scaled) weight back by that mode's cost factor - except
-    connector snap edges (one endpoint is a hub node just added by a merge),
-    which merge_with_other_geograph computes fresh from haversine distance
-    and are therefore already real km, needing no division.
+    the stored (cost-scaled) weight back by that mode's cost factor - except:
+    an approach/last-mile edge (exactly one endpoint is "connector") first
+    has half its hub's transfer fee (cost_factors["half_transfer_cost"][hub_type])
+    subtracted before dividing, mirroring scale_combined_graph's addition of
+    that same amount; a hub-to-hub transfer edge (both endpoints "connector")
+    is already real km (haversine*circuity, never cost-scaled), needing
+    neither subtraction nor division.
+
+    cost_factors=None (default) uses the module-level COST_FACTORS dict
+    (today's single global set) - pass the SAME cost_factors bundle that
+    built `combined` (e.g. one of config.PRODUCT_CLASSES's entries) when
+    `combined` is a product-class graph, or this will un-scale with the
+    wrong factors and silently produce wrong real-km figures. Likewise pass
+    the SAME hub_type_ranges `combined` was scaled with.
 
     Uses combined.graph_object.unreduced_graph, NOT .graph, for the [u][v]
     lookup - deliberately. `.graph` is a property: before combined.reduce()
@@ -216,16 +364,21 @@ def _edge_modes_and_km(combined, path, mode_ranges):
     reduction, so unreduced_graph is the correct - and only correct -
     source for their edge weights. unreduced_graph == graph when reduce()
     was never called, so this is a no-op change until reduction is used."""
+    cost_factors = cost_factors or COST_FACTORS
+    half_fee = cost_factors.get("half_transfer_cost", {})
+    hub_of = _flatten_hub_types(hub_type_ranges, len(combined.nodes))
     edges = []
     for u, v in zip(path, path[1:]):
         weight = combined.graph_object.unreduced_graph[u][v]
         mode_u = node_to_mode(u, mode_ranges)
         mode_v = node_to_mode(v, mode_ranges)
         if mode_u == mode_v and mode_u != "connector":
-            edges.append((mode_u, weight / COST_FACTORS[mode_u]))
+            edges.append((mode_u, weight / cost_factors[mode_u]))
         elif "connector" in (mode_u, mode_v) and mode_u != mode_v:
             edge_mode = mode_v if mode_u == "connector" else mode_u
-            edges.append((edge_mode, weight))
+            hub_type = hub_of[u] if mode_u == "connector" else hub_of[v]
+            fee = half_fee.get(hub_type, 0.0)
+            edges.append((edge_mode, (weight - fee) / cost_factors[edge_mode]))
         else:
             # both endpoints are connector nodes - a later merge's connector
             # snapping onto an earlier merge's connector for the same
@@ -235,25 +388,26 @@ def _edge_modes_and_km(combined, path, mode_ranges):
     return edges
 
 
-def decompose_path_km(combined, path, mode_ranges):
+def decompose_path_km(combined, path, mode_ranges, cost_factors=None, hub_type_ranges=()):
     totals = {"road": 0.0, "rail": 0.0, "sea": 0.0, "air": 0.0, "waterway": 0.0, "transfer": 0.0}
-    for mode, km in _edge_modes_and_km(combined, path, mode_ranges):
+    for mode, km in _edge_modes_and_km(combined, path, mode_ranges, cost_factors, hub_type_ranges):
         totals[mode] += km
     return totals
 
 
-def _mode_sequence(combined, path, mode_ranges):
+def _mode_sequence(combined, path, mode_ranges, cost_factors=None, hub_type_ranges=()):
     """Compact ordered list of modes actually traversed, e.g. "road,sea,road" -
     collapses consecutive edges of the same mode, drops the transfer bucket."""
     sequence = []
-    for mode, _km in _edge_modes_and_km(combined, path, mode_ranges):
+    for mode, _km in _edge_modes_and_km(combined, path, mode_ranges, cost_factors, hub_type_ranges):
         if mode != "transfer" and (not sequence or sequence[-1] != mode):
             sequence.append(mode)
     return ",".join(sequence) if sequence else None
 
 
 def _journey_for_indices(
-    combined, mode_ranges, component_of, origin_idx, destination_idx, lat_a, lon_a, lat_b, lon_b
+    combined, mode_ranges, component_of, origin_idx, destination_idx, lat_a, lon_a, lat_b, lon_b,
+    cost_factors=None, hub_type_ranges=(),
 ):
     """Does the actual work for journey_for_pair, given already-resolved
     origin/destination node indices - see journey_for_pair for the full
@@ -297,9 +451,9 @@ def _journey_for_indices(
         return {**_UNDECIDABLE_FIELDS, "undecidable_reason": f"{type(e).__name__}: {e}"}
 
     path = result["path"]
-    totals = decompose_path_km(combined, path, mode_ranges)
+    totals = decompose_path_km(combined, path, mode_ranges, cost_factors, hub_type_ranges)
     return {
-        "mode_sequence": _mode_sequence(combined, path, mode_ranges),
+        "mode_sequence": _mode_sequence(combined, path, mode_ranges, cost_factors, hub_type_ranges),
         "road_km": round(totals["road"], 1),
         "rail_km": round(totals["rail"], 1),
         "sea_km": round(totals["sea"], 1),
@@ -307,14 +461,27 @@ def _journey_for_indices(
         "waterway_km": round(totals["waterway"], 1),
         "transfer_km": round(totals["transfer"], 1),
         "total_km": round(sum(totals.values()), 1),
+        # result["length"] is the total generalized cost of the returned path
+        # (EUR per tonne - see config.py's generalized-cost section) - safe
+        # to surface directly here, unlike the old flat-multiplier world
+        # where "length" was a meaningless unitless cost never meant to be
+        # reported (see this module's docstring).
+        "total_cost_eur_per_tonne": round(result["length"], 2),
         "undecidable_reason": None,
     }
 
 
-def journey_for_pair(combined, mode_ranges, component_of, lat_a, lon_a, lat_b, lon_b):
+def journey_for_pair(
+    combined, mode_ranges, component_of, lat_a, lon_a, lat_b, lon_b, cost_factors=None, hub_type_ranges=()
+):
     """Cheapest multi-modal route between two coordinates. Returns a dict
-    with mode_sequence, {road,rail,sea,air,waterway,transfer,total}_km, and
-    undecidable_reason (None on success).
+    with mode_sequence, {road,rail,sea,air,waterway,transfer,total}_km,
+    total_cost_eur_per_tonne, and undecidable_reason (None on success).
+
+    cost_factors=None (default) un-scales with the module-level COST_FACTORS
+    dict - pass the SAME cost_factors bundle (and hub_type_ranges) `combined`
+    was built with (see build_combined_graph) when `combined` is a
+    product-class graph.
 
     Checks origin/destination component membership BEFORE calling
     get_shortest_path, and returns "no_path" immediately if they differ,
@@ -335,7 +502,8 @@ def journey_for_pair(combined, mode_ranges, component_of, lat_a, lon_a, lat_b, l
     origin_idx = combined.geokdtree.closest_idx(point=(lat_a, lon_a))
     destination_idx = combined.geokdtree.closest_idx(point=(lat_b, lon_b))
     return _journey_for_indices(
-        combined, mode_ranges, component_of, origin_idx, destination_idx, lat_a, lon_a, lat_b, lon_b
+        combined, mode_ranges, component_of, origin_idx, destination_idx, lat_a, lon_a, lat_b, lon_b,
+        cost_factors, hub_type_ranges,
     )
 
 
@@ -368,6 +536,7 @@ def build_mode_kdtree(combined, mode_ranges, mode, component_of=None):
 def journey_for_pair_with_road_fallback(
     combined, mode_ranges, component_of, road_kdtree, lat_a, lon_a, lat_b, lon_b,
     origin_idx=None, destination_idx=None, road_origin_idx=None, road_dest_idx=None,
+    cost_factors=None, hub_type_ranges=(),
 ):
     """Like journey_for_pair, but if the primary attempt (nearest node
     across ALL modes) comes back undecidable with "no_path", retries with
@@ -407,7 +576,8 @@ def journey_for_pair_with_road_fallback(
     if destination_idx is None:
         destination_idx = combined.geokdtree.closest_idx(point=(lat_b, lon_b))
     primary = _journey_for_indices(
-        combined, mode_ranges, component_of, origin_idx, destination_idx, lat_a, lon_a, lat_b, lon_b
+        combined, mode_ranges, component_of, origin_idx, destination_idx, lat_a, lon_a, lat_b, lon_b,
+        cost_factors, hub_type_ranges,
     )
     if primary["undecidable_reason"] != "no_path":
         return primary
@@ -441,7 +611,8 @@ def journey_for_pair_with_road_fallback(
         forced.append(True)
 
     result = _journey_for_indices(
-        combined, mode_ranges, component_of, used_idx[0], used_idx[1], *used_coord[0], *used_coord[1]
+        combined, mode_ranges, component_of, used_idx[0], used_idx[1], *used_coord[0], *used_coord[1],
+        cost_factors, hub_type_ranges,
     )
     if result["undecidable_reason"] is not None:
         return primary  # forced-road retry still failed - keep the original result
@@ -449,6 +620,13 @@ def journey_for_pair_with_road_fallback(
     result = dict(result)
     result["road_km"] = round(result["road_km"] + approach_km, 1)
     result["total_km"] = round(result["total_km"] + approach_km, 1)
+    # the straight-line approach segment is real road travel not seen by the
+    # graph search (see above) - price it the same way as any other road km,
+    # so total_cost_eur_per_tonne stays consistent with total_km.
+    approach_cost_factors = cost_factors or COST_FACTORS
+    result["total_cost_eur_per_tonne"] = round(
+        result["total_cost_eur_per_tonne"] + approach_km * approach_cost_factors["road"], 2
+    )
     seq = result["mode_sequence"] or ""
     if forced[0] and not seq.startswith("road"):
         seq = "road," + seq if seq else "road"
@@ -540,7 +718,7 @@ def prepare_role_run(countries, role_points, ports_list, airports_list, inland_p
     """(points, pairs, replaced_keys) for a role-legs run: builds the role
     points, replaces any that cannot reach the network (replace_unroutable_points,
     needs the graph, ~10 s from the cache), and generates the ordered leg pairs."""
-    combined, mode_ranges, component_of = load_or_build_combined_graph(
+    combined, mode_ranges, component_of, _hub_type_ranges = load_or_build_combined_graph(
         ports_list, airports_list, inland_port_coords, use_cache=use_graph_cache
     )
     road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
@@ -617,7 +795,7 @@ def _build_country_node_index(combined, road_kdtree, countries):
 _worker_state = {}
 
 
-def _init_worker(ports_list, airports_list, countries, inland_port_coords=()):
+def _init_worker(ports_list, airports_list, countries, inland_port_coords=(), cost_factors=None, cache_path=None):
     """Pool(initializer=...) target - runs ONCE per worker process, not per
     task, and populates module-level _worker_state so _compute_journeys_for_origin
     doesn't need to re-load anything per call. Always reads the on-disk
@@ -625,10 +803,18 @@ def _init_worker(ports_list, airports_list, countries, inland_port_coords=()):
     responsible for making sure that cache is already warm/fresh in the
     main process BEFORE the pool is created, so every worker just does a
     fast (~3-5s) cache load rather than each redundantly repeating a
-    ~400s cold build (and risking several processes writing the same
-    cache file at once)."""
-    combined, mode_ranges, component_of = load_or_build_combined_graph(
-        ports_list, airports_list, inland_port_coords, use_cache=True
+    ~10-12 min cold build (and risking several processes writing the same
+    cache file at once). cache_path=None uses the default cache - every
+    product class shares this same cache now (it holds the real-km graph;
+    cost_factors is applied per worker in-memory by
+    load_or_build_combined_graph, not baked into the cached file), so
+    cache_path only needs overriding for something like an isolated test
+    fixture, not for routine product-class runs."""
+    kwargs = {"use_cache": True}
+    if cache_path is not None:
+        kwargs["cache_path"] = cache_path
+    combined, mode_ranges, component_of, hub_type_ranges = load_or_build_combined_graph(
+        ports_list, airports_list, inland_port_coords, cost_factors, **kwargs
     )
     road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
     node_index = _build_country_node_index(combined, road_kdtree, countries)
@@ -638,6 +824,8 @@ def _init_worker(ports_list, airports_list, countries, inland_port_coords=()):
         component_of=component_of,
         road_kdtree=road_kdtree,
         node_index=node_index,
+        cost_factors=cost_factors,
+        hub_type_ranges=hub_type_ranges,
     )
 
 
@@ -688,6 +876,8 @@ def _compute_journeys_for_origin(task):
     component_of = _worker_state["component_of"]
     road_kdtree = _worker_state["road_kdtree"]
     node_index = _worker_state["node_index"]
+    cost_factors = _worker_state["cost_factors"]
+    hub_type_ranges = _worker_state["hub_type_ranges"]
 
     origin_idx, road_origin_idx = node_index[origin["alpha_2"]]
     records = []
@@ -698,6 +888,7 @@ def _compute_journeys_for_origin(task):
             origin["lat"], origin["lon"], dest["lat"], dest["lon"],
             origin_idx=origin_idx, destination_idx=destination_idx,
             road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
+            cost_factors=cost_factors, hub_type_ranges=hub_type_ranges,
         )
         records.append({"from": origin["alpha_2"], "to": dest["alpha_2"], **result})
     _evict_origin_cache(combined, origin_idx, road_origin_idx)
@@ -715,7 +906,10 @@ def _group_pairs_by_origin(pairs):
     return list(groups.values())
 
 
-def _run_journeys_parallel(pairs, ports_list, airports_list, countries_sorted, workers, jsonl_path, inland_port_coords=()):
+def _run_journeys_parallel(
+    pairs, ports_list, airports_list, countries_sorted, workers, jsonl_path,
+    inland_port_coords=(), cost_factors=None, cache_path=None,
+):
     """The workers>1 path for compute_all_journeys - see that function's
     docstring for the overall contract. Returns the list of failed
     (non-"no_path") records, same as the sequential path.
@@ -731,7 +925,7 @@ def _run_journeys_parallel(pairs, ports_list, airports_list, countries_sorted, w
         multiprocessing.Pool(
             processes=workers,
             initializer=_init_worker,
-            initargs=(ports_list, airports_list, countries_sorted, inland_port_coords),
+            initargs=(ports_list, airports_list, countries_sorted, inland_port_coords, cost_factors, cache_path),
         ) as pool,
         _BatchedJsonlWriter(jsonl_path) as out,
         tqdm(total=len(pairs)) as pbar,
@@ -747,7 +941,7 @@ def _run_journeys_parallel(pairs, ports_list, airports_list, countries_sorted, w
 
 def compute_all_journeys(
     countries, ports_list, airports_list, inland_port_coords=(), resume=True, use_graph_cache=True,
-    workers=1, pairs=None, jsonl_path=None
+    workers=1, pairs=None, jsonl_path=None, cost_factors=None, cache_path=None,
 ):
     """Compute journeys for all UNORDERED country pairs, checkpointing each
     result to journeys_pairs.jsonl as it's produced (resumable). Only one
@@ -776,7 +970,15 @@ def compute_all_journeys(
     pairs=None (default) computes every unordered pair of them, the centroid
     run; pass an explicit list of ordered (origin, destination) point pairs
     for the role legs (see role_leg_pairs). jsonl_path=None uses the centroid
-    run's checkpoint file."""
+    run's checkpoint file.
+
+    cost_factors=None (default) builds/uses config.DEFAULT_PRODUCT_CLASS's
+    graph; pass one of config.PRODUCT_CLASSES's other entries for a
+    product-class run. cache_path doesn't need to vary by class anymore -
+    every class shares config.COMBINED_GRAPH_CACHE_PKL's real-km graph and
+    applies its own cost_factors in memory on top of it (see
+    load_or_build_combined_graph) - so cache_path is left at its default
+    for every class, not selected per class."""
     run_start = time.time()
     jsonl_path = jsonl_path or config.JOURNEYS_PAIRS_JSONL
     jsonl_path.parent.mkdir(parents=True, exist_ok=True)
@@ -789,10 +991,14 @@ def compute_all_journeys(
     pairs = [(a, b) for a, b in pairs if (a["alpha_2"], b["alpha_2"]) not in existing_keys]
     print(f"{len(existing_keys)} pairs already computed, {len(pairs)} remaining")
 
+    graph_kwargs = {"use_cache": use_graph_cache}
+    if cache_path is not None:
+        graph_kwargs["cache_path"] = cache_path
+
     if workers <= 1:
         print("building combined multi-modal graph (loads world_highways, world_railways, marnet - may take a few minutes)...")
-        combined, mode_ranges, component_of = load_or_build_combined_graph(
-            ports_list, airports_list, inland_port_coords, use_cache=use_graph_cache
+        combined, mode_ranges, component_of, hub_type_ranges = load_or_build_combined_graph(
+            ports_list, airports_list, inland_port_coords, cost_factors, **graph_kwargs
         )
         print(f"combined graph built: {len(combined.nodes)} nodes")
         road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
@@ -815,6 +1021,7 @@ def compute_all_journeys(
                         origin["lat"], origin["lon"], dest["lat"], dest["lon"],
                         origin_idx=origin_idx, destination_idx=destination_idx,
                         road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
+                        cost_factors=cost_factors, hub_type_ranges=hub_type_ranges,
                     )
                     record = {"from": origin["alpha_2"], "to": dest["alpha_2"], **result}
                     # "no_path" is the routine, expected outcome for most
@@ -827,14 +1034,15 @@ def compute_all_journeys(
                 _evict_origin_cache(combined, origin_idx, road_origin_idx)
     else:
         print(f"warming the combined-graph cache in the main process before spawning {workers} workers...")
-        combined, _mode_ranges, _component_of = load_or_build_combined_graph(
-            ports_list, airports_list, inland_port_coords, use_cache=use_graph_cache
+        combined, _mode_ranges, _component_of, _hub_type_ranges = load_or_build_combined_graph(
+            ports_list, airports_list, inland_port_coords, cost_factors, **graph_kwargs
         )
         print(f"combined graph ready: {len(combined.nodes)} nodes")
         del combined  # only needed here to guarantee the on-disk cache is warm; each worker loads its own copy
         print(f"dispatching {len(pairs)} pairs across {workers} workers, grouped by origin country...")
         failed = _run_journeys_parallel(
-            pairs, ports_list, airports_list, countries_sorted, workers, jsonl_path, inland_port_coords
+            pairs, ports_list, airports_list, countries_sorted, workers, jsonl_path,
+            inland_port_coords, cost_factors, cache_path,
         )
 
     if failed:
@@ -872,7 +1080,7 @@ def _write_run_stats(jsonl_path, elapsed_seconds, pairs_computed_this_run, worke
 
 
 def retry_undecidable_journeys(
-    countries, ports_list, airports_list, inland_port_coords=(),
+    countries, ports_list, airports_list, inland_port_coords=(), cost_factors=None, cache_path=None,
     jsonl_path=config.JOURNEYS_PAIRS_JSONL, use_graph_cache=True
 ):
     """Re-process only the pairs already checkpointed as undecidable with
@@ -898,8 +1106,11 @@ def retry_undecidable_journeys(
     print(f"{len(no_path_pairs)} undecidable pairs to retry")
 
     print("building combined multi-modal graph...")
-    combined, mode_ranges, component_of = load_or_build_combined_graph(
-        ports_list, airports_list, inland_port_coords, use_cache=use_graph_cache
+    graph_kwargs = {"use_cache": use_graph_cache}
+    if cache_path is not None:
+        graph_kwargs["cache_path"] = cache_path
+    combined, mode_ranges, component_of, hub_type_ranges = load_or_build_combined_graph(
+        ports_list, airports_list, inland_port_coords, cost_factors, **graph_kwargs
     )
     print(f"combined graph built: {len(combined.nodes)} nodes")
     road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
@@ -915,6 +1126,7 @@ def retry_undecidable_journeys(
                 combined, mode_ranges, component_of, road_kdtree, a["lat"], a["lon"], b["lat"], b["lon"],
                 origin_idx=origin_idx, destination_idx=destination_idx,
                 road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
+                cost_factors=cost_factors, hub_type_ranges=hub_type_ranges,
             )
             if result["undecidable_reason"] == "no_path":
                 continue  # unchanged - leave the original record as the only entry

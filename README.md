@@ -83,18 +83,43 @@ requiring a curated "representative port per country" table.
     picked between them on a marginal road-km difference. A country is never
     left with zero Major/Minor ports by this rule (its best candidate is
     kept if every Minor port would otherwise be dropped by a foreign Major).
-- Each network's edges are pre-scaled by a **relative cost factor**
-  (`config.py`: `ROAD_COST_FACTOR=1.0`, `RAIL_COST_FACTOR=1/1.5≈0.667`,
-  `SEA_COST_FACTOR=0.25`, `AIR_COST_FACTOR=4.0`, `WATERWAY_COST_FACTOR=0.4`)
-  before merging, so the search minimizes *cost*, not raw distance — this is
-  what makes it prefer rail over a marginally shorter road route, and cheap
-  sea legs over expensive long-haul road/air, matching real-world
-  modal-choice economics. `RAIL_COST_FACTOR` is an exact derivation (not a
-  guess): it reproduces "prefer rail iff `rail_km ≤ 1.5 × road_km`".
-  `SEA_COST_FACTOR`, `AIR_COST_FACTOR` and `WATERWAY_COST_FACTOR` are
-  illustrative defaults reflecting real freight-cost ordering (sea cheapest
-  per km, air most expensive, waterway between rail and sea) — tune them in
-  `config.py` if better figures become available.
+- Each network's edges are priced under a **generalized cost** model (see
+  `generalized_cost_methodology.md` for the full derivation and literature
+  citations) rather than a flat "prefer this mode" multiplier: every edge's
+  weight is `km × [money_per_km(mode) × reefer_multiplier(mode, temperature)
+  + VOT(urgency) / speed(mode)]`, a real EUR-per-tonne figure combining
+  freight cost and the time-value of the cargo, plus a one-time
+  `transfer_time(hub_type) × VOT(urgency)` fee at every mode-change hub (18h
+  at any hub, 96h at a real sea port — `config.py`'s `MODE_SPEED_KMH`,
+  `MODE_MONEY_PER_TKM`, `MODE_REEFER_SURCHARGE`, `URGENCY_VOT_EUR_PER_TONNE_HOUR`,
+  `TRANSFER_TIME_HOURS`). This is what makes the search prefer rail over a
+  marginally shorter road route, cheap sea legs over expensive long-haul
+  road/air, and — new versus a flat multiplier — genuinely favour fewer,
+  cheaper mode changes, matching real-world modal-choice economics.
+  - **Product classes**: cargo varies along 3 independent axes — **mode**
+    (5: road/rail/sea/air/waterway, already per-edge), **urgency** (3:
+    bulk/normal/fresh, the VOT), **temperature** (2: ambient/refrigerated, a
+    surcharge on the money term only) — giving `config.PRODUCT_CLASSES`'s 6
+    urgency×temperature classes (e.g. `bulk_ambient`, `fresh_refrigerated`),
+    all peers: no class is a privileged "default" written to its own
+    untagged file. scgraph bakes edge weights in before the search runs and
+    has no per-query custom weight hook, so each class genuinely needs its
+    own *weighted* graph, not just a different price tag at query time — but
+    that graph is built cheaply: `journey.build_combined_graph` returns the
+    merged network in real km (no scaling at all), cached to disk ONCE and
+    shared by every class, and `journey.scale_combined_graph` produces each
+    class's weighted graph from that shared km graph with one cheap pass
+    over the edges. `bulk`'s near-zero VOT lets its cheap sea/rail/waterway
+    EUR/tkm dominate (rail/sea/waterway favoured, air near-prohibitive);
+    `fresh`'s high VOT (a literature-anchored estimate for highly
+    perishable cargo, this model's single most judgment-heavy number) makes
+    air/road's speed worth paying for; `refrigerated` adds a per-mode
+    surcharge to the money term (sea's is largest — reefer *containers* are
+    common but still pricier per slot than dry cargo; air's is zero — it
+    already prices at a premium with no separate reefer tier). Route with
+    `python scripts/run_pipeline.py --stage journey --product-class
+    {<urgency>_<temperature>,all}` → `data/output/transport_distances_by_class.csv`
+    (centroid legs only for now — not yet combined with role legs).
 - **No ice model on most of the sea network** — `marnet` still has no
   seasonal/ice restriction in general, but a static (non-seasonal — nothing
   else in this pipeline models seasonality) exclusion box removes the
@@ -102,12 +127,27 @@ requiring a curated "representative port per country" table.
   Bering Strait approach — roughly east of 60°E and north of 68°N), so the
   search can no longer route via the Northern Sea Route. The genuinely
   ice-free Norwegian/Barents Sea (Tromsø, Murmansk, Nordkapp) stays open.
-- The graph's raw edge weights are costs, not km, once scaled — real km per
-  mode is recovered afterward (`journey.decompose_path_km`) by tracking
-  which original sub-network each traversed edge came from and dividing
-  back out that mode's cost factor (connector/hub snap edges are exempt —
-  `merge_with_other_geograph` computes those fresh from real haversine
-  distance, already in real km).
+- The graph's raw edge weights are generalized cost (EUR/tonne), not km,
+  once scaled — real km per mode is recovered afterward
+  (`journey.decompose_path_km`) by tracking which original sub-network each
+  traversed edge came from and dividing back out that mode's per-km cost.
+  Approach/last-mile edges (one endpoint a hub "connector" node) are priced
+  the same way as any other travel on their real mode, PLUS half of that
+  hub's one-time transfer fee (`half_transfer_cost`) — every genuine
+  physical hub-crossing always consumes exactly two approach edges, however
+  many zero-weight connector↔connector edges lie topologically between them
+  (confirmed against the real merged graph: road's connector node is always
+  the "star center" every later merge's connector snaps onto, since road
+  merges first and `scgraph`'s tie-break always favours the earliest-created
+  node at a coordinate — so a rail↔waterway crossing chains through 2
+  zero-weight hops, a road↔sea crossing through 0), so splitting the fee
+  50/50 across approach edges collects exactly one full transfer_cost per
+  crossing regardless of hop count. Genuine connector↔connector edges
+  (`merge_with_other_geograph`'s own real-haversine snap between two
+  merges' connectors for the same physical hub) are left untouched, fee 0.
+  `hub_type` (sea port vs any other hub) is derived from which coordinate
+  list created a connector node, not from which two modes are transferring
+  there — see `journey._compute_hub_type_ranges`.
 - **Road-specific fallback**: centroid-snapping normally picks the single
   geometrically-nearest node across *all* modes, which can land on an
   isolated fragment of a sparser network (rail especially) even when a
@@ -400,6 +440,18 @@ python scripts/plot_role_points_figure.py [--preset in_br_ng]            # docs/
 python scripts/plot_product_journey_figure.py --journey all             # docs/figures/*_journey_*.png (+ .svg)
 ```
 
+Product classes (see the section above) — all 6 `PRODUCT_CLASSES` share the
+SAME real-km combined graph; each class's generalized cost factors are
+applied to it in memory (seconds), so there's no extra multi-minute build
+per class, just the one shared ~10-12 min cold build the first time you run
+anything at all:
+
+```
+python scripts/spike_product_class_check.py                                 # builds all 6 graphs, compares routing on a few real pairs
+python scripts/run_pipeline.py --stage journey --product-class all --workers 8   # all 6 classes, live tqdm bar per class
+python scripts/run_pipeline.py --stage postprocess --product-class all           # -> data/output/transport_distances_by_class.csv
+```
+
 `journey` is resumable — it checkpoints every pair to
 `data/raw/journeys_pairs.jsonl` as it goes, and skips already-computed pairs
 on restart (`--no-resume` to force a clean recompute). The checkpoint's
@@ -426,8 +478,11 @@ Current graph, measured by `scripts/spike_graph_scale_check.py`:
 
 - **Cold graph build**: ~260 s, one-time; cached afterward
   (`data/raw/combined_graph_cache.pkl`, ~78 MB, loads in a few seconds).
-  Delete the cache after any change to the port/airport selection,
-  `*_COST_FACTOR`s or a `scgraph` dataset version - it is not auto-invalidated.
+  Delete the cache after any change to the port/airport selection or a
+  `scgraph` dataset version - it is not auto-invalidated. Changing a
+  generalized-cost parameter (`config.py`'s `MODE_*`/`URGENCY_*` values)
+  does NOT require deleting it - cost factors are applied in memory on top
+  of this cached real-km graph, not baked into it.
 - **First shortest-path tree per origin**: ~2-3 s (x ~245 origins is what
   scales the full run).
 - **Memory per process**: ~1.3-1.4 GB, flat over a run. Each `--workers`

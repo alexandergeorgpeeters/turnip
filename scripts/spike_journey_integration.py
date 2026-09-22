@@ -40,7 +40,7 @@ def main():
 
     print("\nbuilding combined graph (this loads world_highways, world_railways, marnet - may take a minute)...")
     t0 = time.time()
-    combined, mode_ranges, component_of = journey.build_combined_graph(port_list, airport_list)
+    combined, mode_ranges, component_of, _hub_type_ranges = journey.build_combined_graph(port_list, airport_list)
     build_time = time.time() - t0
     print(f"  built in {build_time:.1f}s: {len(combined.nodes)} total nodes")
     for r in mode_ranges:

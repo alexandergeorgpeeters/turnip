@@ -73,7 +73,7 @@ def main():
     print("\n3. network snapping (loads the cached graph)")
     port_list = ports.load_ports(countries=countries)
     airport_list = airports.load_airports()
-    combined, mode_ranges, component_of = journey.load_or_build_combined_graph(port_list, airport_list)
+    combined, mode_ranges, component_of, _hub_type_ranges = journey.load_or_build_combined_graph(port_list, airport_list)
     road_kdtree = journey.build_mode_kdtree(combined, mode_ranges, "road", component_of)
     pts = [{"alpha_2": f"{c}|{r}", "lat": p["lat"], "lon": p["lon"]} for (c, r), p in points.items()]
     node_index = journey._build_country_node_index(combined, road_kdtree, pts)

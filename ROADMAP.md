@@ -11,7 +11,11 @@ confirmed on a real `--workers 8` run, not extrapolated):
 - **Disk-cached combined graph** — `journey.load_or_build_combined_graph`
   pickles the built graph to `data/raw/combined_graph_cache.pkl`: ~400s cold
   build → ~3-5s reload. Delete the cache file (or pass `--no-graph-cache`)
-  after changing a `*_COST_FACTOR` or a `scgraph` dataset version.
+  after changing the port/airport selection or a `scgraph` dataset version -
+  a generalized-cost parameter change (`config.py`'s `MODE_*`/`URGENCY_*`
+  values) does NOT require deleting it, since cost factors are applied in
+  memory on top of this cached real-km graph, not baked into it (see
+  "Generalized cost model" below).
 - **`algorithm_fn="cached_shortest_path"`** in `journey_for_pair`, replacing
   `bidirectional_dijkstra` — ~17.76x faster per query (builds a shortest-path
   tree once per origin, reuses it for every destination from that origin).
@@ -162,15 +166,114 @@ neighbours can pick up a sea leg from the untuned `SEA_COST_FACTOR` (Germany
   genuine UN/LOCODE data gap (no Basel-area entry has both a port flag and
   coordinates), not something patched by hand.
 
-## Next up
+**Product classes: different goods, different transport priorities.**
+Every distance used to be computed with one global cost-factor set,
+regardless of what's being shipped - but bulk grain essentially never
+flies, fresh produce often does, frozen goods tolerate weeks at sea.
+`config.PRODUCT_CLASSES` adds three more named cost-factor bundles
+alongside the unchanged default (`general`): `bulk`, `fresh`,
+`refrigerated`. Method, reasoning and commands are in `README.md`
+("Product classes"); worth noting here:
 
-**Finetune the cost factors.** `config.py`'s `SEA_COST_FACTOR`,
-`AIR_COST_FACTOR`, and `RAIL_COST_FACTOR` bias the search toward realistic
-mode choice — `AIR_COST_FACTOR` in particular is flagged in `config.py` as
-this project's own unconfirmed guess, not derived from real data. Not yet
-decided whether to calibrate against real freight cost/mode-share
-statistics or tune exploratorily by eye — either is now practical given the
-~3 minute full-run iteration loop (it wasn't, at ~3 hours).
+- **One weighted graph per class, but ONE shared real-km graph underneath.**
+  Confirmed by reading `scgraph`'s search algorithms directly: every one
+  bakes edge weights in before Dijkstra runs and has no per-query custom
+  weight hook, so a class's cost factors have to be baked into their own
+  `GeoGraph` instance before it can be searched. First version built each
+  class from scratch (~10-12 min cold, measured, per class - ~35 min total
+  for 3 classes) - reconsidered after that real cost: `journey.build_combined_graph`
+  now always returns the merged graph in real km (no scaling at all, cached
+  ONCE to `COMBINED_GRAPH_CACHE_PKL`, shared by every class), and
+  `journey.scale_combined_graph(combined_km, mode_ranges, cost_factors)`
+  produces each class's weighted graph from it with one cheap pass over the
+  edges. Verified directly against scgraph's source (not assumed) that this
+  produces an IDENTICAL graph to scaling-before-merging: the "connector"
+  last-mile snap edges `merge_with_other_geograph` creates are always real
+  `haversine * circuity`, independent of whether the graph being merged in
+  was pre-scaled, and `compute_components`/`mode_ranges` never depend on
+  edge weights at all - so the one expensive part (loading 5 networks,
+  every merge, the ~1.4M-node BFS) now happens exactly once, ever, no
+  matter how many product classes exist. `cost_factors` is still threaded
+  down to `_edge_modes_and_km` (unchanged from the first version) since
+  real km is only ever recoverable by dividing a scaled weight back out by
+  the SAME factor it was scaled with.
+- **`refrigerated`'s cost bundle is deliberately not a uniform scale-up of
+  `general`'s** - a uniform multiply of every factor by the same constant
+  produces identical routes to `general` (Dijkstra with weights `w*k` picks
+  the same path as weights `w`), which would have meant it didn't need its
+  own graph at all. Checked as an actual invariant, not just asserted:
+  `tests/test_config.py::test_refrigerated_is_not_a_uniform_scale_up_of_general`.
+- **Scoped to centroid legs only for now** - role legs (cultivation/
+  processing/consumption) × 4 product classes would be 12 separate journey
+  computations, a combinatorial jump not worth taking before the
+  single-dimension version is proven out (see "Bigger future work" below).
+- **Cost:** one ~10-12 min cold build total (not per class) - see
+  `scripts/spike_product_class_check.py` for a side-by-side comparison of
+  real routes across all four classes, and confirmation that the per-class
+  rescale step is seconds, not minutes.
+- **First real routing comparison surfaced a genuine calibration finding**
+  (exactly the "expect to retune" the cost bundles were flagged for): on
+  long transoceanic pairs (Argentina→China, New Zealand→UK), `fresh`'s cost
+  factors make sea expensive enough that the search finds long, contorted
+  rail/waterway-heavy detours cheaper than either sea or the intended air
+  route, rather than actually flying it - `AIR_COST_FACTOR` for `fresh`
+  (1.8) likely needs to come down further relative to `fresh`'s de-cheapened
+  sea (1.0) before air genuinely wins on ultra-long-haul pairs. Short/medium
+  routes (Kenya→Netherlands, France→Germany) behaved sensibly. Not yet
+  retuned - a deliberate judgment call to leave for a follow-up once more
+  real routes have been reviewed, not something to iterate blindly.
+
+**Generalized cost model — replaces the flat cost-factor bundles above.**
+The "Product classes" entry above (and the "Finetune the cost factors" item
+that used to sit here) both assumed a unitless, hand-tuned per-mode
+multiplier. That's now replaced by `generalized_cost_methodology.md`'s
+sourced formula: `edge_cost = km × [money_per_km(mode) ×
+reefer_multiplier(mode, temperature) + VOT(urgency) / speed(mode)]`, plus a
+one-time `transfer_time(hub_type) × VOT(urgency)` fee at every mode-change
+hub. Cargo now varies along 3 independent axes - mode (already per-edge),
+**urgency** (bulk/normal/fresh, replacing `general`/`bulk`/`fresh`/
+`refrigerated`'s single mixed axis), **temperature** (ambient/refrigerated) -
+giving `config.PRODUCT_CLASSES`'s 6 urgency×temperature classes, all peers
+(no privileged untagged "default" class/file anymore).
+
+- **Same-mode edge scaling needed zero structural change** -
+  `scale_combined_graph`/`_edge_modes_and_km`'s existing
+  multiply-then-divide-back-out mechanic generalizes for free; only the
+  *values* populating `cost_factors[mode]` changed meaning, from a guessed
+  ratio to a formula-derived EUR/km figure.
+- **The one genuinely new problem: pricing the transfer fee without
+  double-counting it at a hub used by multiple sub-networks.** Verified
+  against the real cached graph (Rotterdam, IJmuiden) that road/rail/
+  waterway's merge-created "connector" nodes form a STAR, not a chain: every
+  later merge's connector snaps directly onto road's (the first-merged, and
+  therefore tie-break-winning, connector) - never onto another later
+  connector. So a road↔sea crossing traverses 0 zero-weight
+  connector↔connector hops, a road/sea↔{rail,waterway,air} crossing 1 hop,
+  and a {rail,waterway,air}↔{rail,waterway,air} crossing 2 chained hops -
+  yet every crossing, regardless of hop count, always consumes exactly TWO
+  "approach" edges (the connector's own snap into its real network).
+  Resolved by putting HALF the transfer fee on every approach edge and
+  leaving connector↔connector edges untouched: the total collected per
+  crossing is hop-count-independent by construction. See
+  `journey._compute_hub_type_ranges`/`scale_combined_graph` and
+  `tests/test_journey.py::test_hub_crossing_collects_exactly_one_transfer_cost_regardless_of_hop_count`.
+- **`hub_type` (sea port vs any other hub) is location-based, not
+  mode-pair-based** - any hub physically at a real seaport pays the slow
+  96h rate regardless of which two modes are transferring there (e.g. a
+  road↔rail transload at a port city). Deliberate: this is the only version
+  that can be baked into static edge weights, so the router can actually
+  route around expensive port transfers - a mode-pair-precise version would
+  be more physically accurate but couldn't influence routing at all under
+  `scgraph`'s constraints (no per-query custom weight hook).
+- **New output field**: `total_cost_eur_per_tonne` (the path's real
+  generalized cost, previously deliberately never surfaced since it was a
+  meaningless unitless figure - see `journey.py`'s module docstring). Named
+  "per tonne" because `money_per_km`/VOT are EUR/tonne-km and EUR/tonne-hour
+  and this pipeline has no shipment-weight axis.
+- **Self-distance/within-country cost** (`postprocess.compute_self_cost`) is
+  an extrapolation beyond the methodology doc, not a literal spec
+  requirement: the road per-km generalized cost, no transfer fee (no hub
+  crossing for a same-country leg).
 
 ## Bigger future work
 
@@ -193,6 +296,15 @@ statistics or tune exploratorily by eye — either is now practical given the
 - The processing proxy (non-residential built-up) correlates strongly with
   population and includes retail/offices; a better industrial-food-processing
   proxy would be an upgrade.
+
+**Product classes × role legs.** Product classes currently only apply to the
+centroid run - a role-specific leg (e.g. Kenya cultivation → Netherlands
+processing) always uses `config.DEFAULT_PRODUCT_CLASS`'s cost factors, even
+though the underlying product obviously has its own class. Combining both
+dimensions is 3 role legs × 6 classes = 18 separate journey computations
+instead of today's 1 (centroid) + 3 (roles) = 4 - worth doing once the
+single-dimension product-class version has had a full real run to
+sanity-check the generalized-cost parameters against, not before.
 
 **A small webapp to visualize a chosen route.** Given a country pair (or,
 now that role points exist, an arbitrary point pair), show the actual route on a map —

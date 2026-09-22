@@ -74,7 +74,7 @@ def main():
 
     log("loading/building combined graph (cached after first run)...")
     t0 = time.time()
-    combined, mode_ranges, component_of = journey.load_or_build_combined_graph(port_list, airport_list)
+    combined, mode_ranges, component_of, _hub_type_ranges = journey.load_or_build_combined_graph(port_list, airport_list)
     log(f"graph ready in {time.time() - t0:.1f}s: {len(combined.nodes)} nodes")
 
     import random

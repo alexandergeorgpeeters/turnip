@@ -1,14 +1,15 @@
 """Check progress of an in-progress (or the last completed) journey-stage
 run, without needing to watch its live terminal - reads how many unique
-pairs are currently checkpointed in data/raw/journeys_pairs.jsonl against
-the total possible pairs, and prints the last completed run's timing from
-data/raw/journey_run_stats.json if present.
+pairs are currently checkpointed in the relevant journeys_pairs jsonl file
+against the total possible pairs, and prints the last completed run's timing
+from data/raw/journey_run_stats.json if present.
 
 Read-only - safe to run repeatedly from a second terminal while
 `python scripts/run_pipeline.py --stage journey` is still running elsewhere.
 
-Usage: python scripts/check_journey_progress.py            # centroid run
-       python scripts/check_journey_progress.py --legs roles  # cultivation/processing/consumption run
+Usage: python scripts/check_journey_progress.py                              # config.DEFAULT_PRODUCT_CLASS
+       python scripts/check_journey_progress.py --product-class bulk_ambient
+       python scripts/check_journey_progress.py --legs roles                 # cultivation/processing/consumption run
 """
 
 import argparse
@@ -21,13 +22,14 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 from transport import config, country_list  # noqa: E402
 
 
-def main(legs="centroid"):
+def main(legs="centroid", product_class=None):
     n = len(country_list.load_countries())
     if legs == "roles":
         # one journey per ordered country pair a != b for each role leg
         total_pairs, jsonl = len(config.ROLE_LEGS) * n * (n - 1), config.ROLE_JOURNEYS_PAIRS_JSONL
     else:
-        total_pairs, jsonl = n * (n - 1) // 2, config.JOURNEYS_PAIRS_JSONL
+        product_class = product_class or config.DEFAULT_PRODUCT_CLASS
+        total_pairs, jsonl = n * (n - 1) // 2, config.CLASS_JOURNEYS_PAIRS_JSONL[product_class]
 
     if not jsonl.exists():
         print(f"{jsonl} does not exist yet - no run has started (or the file was moved/deleted).")
@@ -57,4 +59,6 @@ def main(legs="centroid"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--legs", choices=["centroid", "roles"], default="centroid")
-    main(parser.parse_args().legs)
+    parser.add_argument("--product-class", choices=list(config.PRODUCT_CLASSES), default=None)
+    args = parser.parse_args()
+    main(args.legs, args.product_class)

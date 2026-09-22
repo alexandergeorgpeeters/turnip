@@ -66,7 +66,7 @@ def main():
     print(f"{len(port_list)} ports; {len(inland_port_list)} inland ports; "
           f"{len(airport_list)} airports ({n_hub} hubs + {len(airport_list) - n_hub} spokes)")
 
-    combined, mode_ranges, component_of = journey.load_or_build_combined_graph(
+    combined, mode_ranges, component_of, _hub_type_ranges = journey.load_or_build_combined_graph(
         port_list, airport_list, inland_port_list
     )
     cache = config.COMBINED_GRAPH_CACHE_PKL

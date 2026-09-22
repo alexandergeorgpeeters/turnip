@@ -1,0 +1,246 @@
+# Generalized Cost for the Transport Journey Model
+
+## Purpose
+
+This document specifies how the transport journey pipeline's edge weighting
+(`config.py`'s `*_COST_FACTOR` constants and `PRODUCT_CLASSES`) should be
+replaced with a **generalized cost** model: one that combines real monetary
+freight cost and the time-value of the cargo into a single €-denominated
+weight per graph edge, instead of the current unitless, largely-guessed
+per-mode multipliers.
+
+This is a specification for implementation, not implementation itself —
+integration into `network_graph.py` / `journey.py` (edge construction, the
+`scale_combined_graph` per-class weighting step, and the hub/connector
+transfer-cost mechanism) is left to the coding pass. Two integration
+questions this doc cannot answer without the source are flagged inline
+where they come up.
+
+---
+
+## 1. General method
+
+### 1.1 Why generalized cost
+
+The previous model weighted each mode by a single scalar
+(`ROAD_COST_FACTOR`, `RAIL_COST_FACTOR`, etc.) chosen "to give the right
+result" — several of these were explicitly flagged in `config.py` as
+unconfirmed guesses (`AIR_COST_FACTOR`, `WATERWAY_COST_FACTOR`, all of
+`PRODUCT_CLASSES`). This makes the model hard to defend and hard to retune:
+changing one guessed number has no principled basis and no way to check it
+against anything external.
+
+**Generalized cost** replaces this with the standard freight-economics
+concept: the true cost of moving cargo is its monetary transport cost *plus*
+the cost of the time it takes, where the cost of time depends on what is
+being shipped. This turns ~20 independently-guessed class×mode numbers into
+a small set of **independently sourced, checkable** parameters:
+
+- 5 real-world quantities per mode (speed, €/tonne-km) — physical and
+  economic facts, not modelling choices.
+- 3 values-of-time, one per urgency tier — literature-anchored.
+- A small temperature surcharge — literature-anchored where data exists.
+- A transfer-time constant for mode changes — literature-anchored.
+
+### 1.2 The three independent axes
+
+Cargo is characterized along three axes, each with a clear, separate
+mechanism — this was a deliberate simplification from an earlier
+"bulk/fresh/refrigerated/general" flat class list, which conflated two
+different things (time-sensitivity and refrigeration equipment cost) into
+one number per class:
+
+| Axis | What it represents | Mechanism |
+|---|---|---|
+| **Mode** (5) | road, rail, sea, air, waterway | fixed speed + €/tkm per mode |
+| **Urgency** (3) | bulk, normal, fresh | value of time (VOT), €/tonne-hour |
+| **Temperature** (2) | ambient, refrigerated | surcharge on €/tkm |
+
+Urgency and temperature are independent: a shipment can be
+bulk+refrigerated (e.g. frozen bulk commodities) or fresh+ambient (e.g.
+some produce shipped without active cooling) just as validly as
+normal+ambient. This gives 5 × 3 × 2 = 30 (mode, urgency, temperature)
+combinations from 15 sourced parameters, rather than needing a separately
+guessed number for each combination.
+
+### 1.3 Formula
+
+Per graph edge of length `km`, for a given mode, urgency, and temperature:
+
+```
+edge_cost(mode, urgency, temp, km)
+    = km × [ money_per_km(mode) × reefer_multiplier(mode, temp)
+             + VOT(urgency) / speed(mode) ]
+```
+
+Where `reefer_multiplier(mode, temp)` is `1.0` for ambient cargo, or
+`1 + reefer_premium(mode)` for refrigerated cargo.
+
+At each **hub where the route changes mode** (a port, airport, or rail
+yard/interchange — see `network_graph.py`'s connector/hub-snap edges), a
+one-time transfer cost is added:
+
+```
+transfer_cost(hub_type, urgency) = transfer_time(hub_type) × VOT(urgency)
+```
+
+`transfer_time(hub_type)` is 18h for any mode-change hub except a sea port,
+which is 96h (see §2.4 for why sea is treated differently).
+
+**Note on why per-km mode preference doesn't depend on distance:** because
+`edge_cost / km` doesn't depend on `km` (only the transfer-cost term does),
+a mode's ranking against another mode is the same on a 50 km leg as a
+5,000 km leg, for a given (urgency, temperature). What actually makes short
+trips prefer road and long trips justify a rail/sea leg is entirely the
+fixed transfer cost at the mode-change hub — it's not worth paying an
+18h–96h penalty to access a cheaper mode unless the trip is long enough for
+the per-km savings to outweigh it. This is the mechanism that should
+reproduce realistic modal split by distance, and is worth Claude Code
+validating against a few known real corridors once implemented (the
+existing `scripts/spike_product_class_check.py` pattern is a good fit).
+
+### 1.4 Two integration questions for the coding pass
+
+These need the actual `network_graph.py` / `journey.py` source to resolve,
+which wasn't available in this conversation:
+
+1. **How many connector edges does scgraph's merge create per hub?** If
+   `merge_with_other_geograph` creates more than one connector edge per
+   physical hub (e.g. one per adjacent network), the transfer-cost term
+   needs to be added exactly once per hub *use*, not once per connector
+   edge, or it will be double- or triple-counted.
+2. **Is there a direct road↔rail connection, or only via a shared
+   port/airport node?** The README states road, rail, and waterway "are
+   never merged directly with each other — they only meet transitively
+   through a shared port/airport hub node." If accurate, every
+   road→rail→road journey pays the mode-change transfer cost at rail
+   entry *and* exit even with no actual port/airport involved — confirm
+   this is intended before implementing, since it effectively means rail's
+   18h applies far more often than "port/airport crossings" alone would
+   suggest.
+
+---
+
+## 2. Parameters, with justification
+
+### 2.1 Mode: speed (km/h)
+
+One global value per mode — deliberately *not* EU-specific, since the
+journey model is international (e.g. crop imports from outside Europe).
+
+| Mode | Speed | Justification |
+|---|---|---|
+| Road | 65 km/h | EU HGVs are limiter-capped at 90 km/h with typical motorway limits 80–90 km/h ([DHL Freight speed guide](https://dhl-freight-connections.com/en/business/truck-speed-limits-europe/), [Marco Polo Mobile 2026 guide](https://marcopolo.net/blog/general/eu-speed-limits-trucks-country-guide-2026/)); US/Australian legal limits run higher (up to ~105–130 km/h on some highways); many networks outside the OECD are slower and less consistent. 65 km/h is a blended global effective average, deliberately lower than an EU-only figure to reflect this. Regulatory rest-break time (EU 561/2006, US Hours-of-Service, etc.) is **not** included in this speed — by explicit decision, since most legs in this model are short enough that rest time is negligible. |
+| Rail (freight) | 30 km/h | EU international commercial rail speed is only ~18–30 km/h ([European Court of Auditors 2016 special report](https://www.eca.europa.eu/Lists/ECADocuments/SR16_08/SR_RAIL_FREIGHT_EN.pdf)) — but this specifically reflects weak cross-border coordination between many small national networks, not a physical limit. US Class I railroads average 26.6 mph (~43 km/h) terminal-to-terminal system-wide ([Class I railroad performance metrics](https://www.traxtech.com/blog/current-class-i-railroad-performance-metrics)), with most US freight trains cruising 40–50 mph (~65–80 km/h) ([Train Conductor HQ](https://trainconductorhq.com/how-fast-do-freight-trains-go-really/)). 30 km/h blends the EU's fragmented-network case with better-performing single-operator networks (US, and by extension Russia/China/Australia unit-train corridors) that this international model routinely encounters. |
+| Sea | 26 km/h (~14 knots) | Covers both container and bulk cargo with one figure. Container-fleet average sailing speed has fallen under slow-steaming economics — 13.8 knots was the Q1 2023 fleet average ([Splash247](https://splash247.com/containerships-moving-at-all-time-low-speeds/)); bulk carriers run 11–16 knots loaded ([cargo-ship speed overview](https://www.quora.com/What-is-the-average-speed-of-a-cargo-ship-between-ports)). 14 knots sits inside both ranges. |
+| Air | 850 km/h | Standard freighter cruise speed — a physical constant, not region-dependent. `AIR_CIRCUITY_FACTOR` (already in `config.py`, 1.05) separately handles the great-circle-vs-real-route gap; this parameter is pure cruise speed. |
+| Inland waterway | 15 km/h | Barge cruising speed is governed by hull-speed physics and typical river-current conditions rather than regulatory regime, so — unlike rail — this figure travels reasonably well outside Europe. Directly sourced: "the average speed of inland vessels is around 15 km/h" ([REWWay, inland waterway logistics research/education body](https://www.rewway.at/en/are-inland-vessels-too-slow-be-competitive/)). |
+
+### 2.2 Mode: money_per_km (€/tonne-km)
+
+| Mode | €/tkm | Justification |
+|---|---|---|
+| Road | 0.10 | PLANCO Consulting / German Federal Waterways & Shipping Administration 2007 study ([EBU-UENF](https://www.ebu-uenf.org/fileupload/SummaryStudy_engl.pdf)): 8.8–14.3 c€/tkm across 200–1,000 km at typical net loads (~12.3t); midpoint ≈11 c€/tkm, rounded. |
+| Rail | 0.035 | Same study, **block-train** rates — the relevant rail operating mode for bulk/agri freight, not single-wagon consignments: 2.88–4.68 c€/tkm for 600–1,400t trains at 300 km. |
+| Sea | 0.004 | Bansal et al., *npj Sustainable Mobility and Transport* 2025, peer-reviewed cross-modal unit-cost study ([Nature](https://www.nature.com/articles/s44333-025-00028-6), [PMC](https://pmc.ncbi.nlm.nih.gov/articles/PMC11953041/)): ocean vessels, mean $0.004/tonne-km ($0.002–0.007, 10th–90th percentile), $(2021) — treating $≈€ for order-of-magnitude purposes. |
+| Air | 0.55 | Back-calculated from current market air-freight rates (~$3.50–6.50/kg on major intercontinental lanes — [FreightAmigo 2026](https://www.freightamigo.com/en/blog/logistics/air-freight-rates-and-costs/), [Suaid Global 2026](https://suaidglobal.com/insights/air-freight-cost-per-kg/)) over a representative long-haul distance (~8,500 km) → ≈$0.5–0.6/tkm. **Flagged tension**: the same Bansal et al. 2025 study gives aircraft at $0.844/tkm as a broader average across all route lengths — since this model's air legs are long-haul hub-and-spoke, the market-rate anchor was judged more representative, but this is a judgment call, not a clean single-source pull. |
+| Inland waterway | 0.022 | Same PLANCO/BAfG 2007 study, Rhine Big Motor Vessel: 1.95–2.73 c€/tkm across 200–1,000 km. |
+
+**Caveat carried forward for all three PLANCO/BAfG-sourced figures (road,
+rail, waterway):** this is a single 2007 German study. It's solid for
+*relative ordering between modes* (this project's stated priority), weaker
+as an absolute up-to-date €-figure — 18+ years of inflation, and
+fuel-exposed modes (road, air) have likely inflated faster than electrified
+rail. Since generalized cost only needs internally consistent ratios to
+drive routing correctly, this was judged acceptable rather than chasing a
+multi-country contemporary update, but it's a known limitation.
+
+**Caveat on geographic scope:** sea and air prices are genuinely global
+(bunker fuel and air-charter markets are worldwide), so one international
+figure is well-justified for those two. Road/rail costs vary far more by
+country (labor costs, fuel subsidies, tolls) — e.g. Indian road-freight
+cost structure is not German road-freight cost structure. A single global
+road/rail figure is a bigger approximation than for sea/air, mirroring the
+same EU-vs-global gap already flagged for rail's speed.
+
+### 2.3 Urgency: value of time (€/tonne-hour)
+
+Derived by first computing the VOT at which each mode's generalized cost
+per km crosses road's (using the §2.1–2.2 speeds and money_per_km above),
+then checked against independent literature:
+
+| Mode pair (vs. road) | VOT crossover |
+|---|---|
+| Waterway vs. road | 1.5 €/t·h |
+| Rail vs. road | 3.6 €/t·h |
+| Sea vs. road | 4.2 €/t·h |
+| Air vs. road | 31.7 €/t·h |
+
+Literature anchor: the Dutch national freight VOT studies (de Jong et al.,
+via Significance) — shipper VOT for road ≈ €1.10–1.5/tonne-hour, carrier
+VOT ≈ €7.23/tonne-hour, from a 2022 meta-analysis of 56 international
+studies ([Significance/Springer *Transportation*](https://significance.nl/wp-content/uploads/2023/02/2022-GDJ-The-value-of-travel-time-savings-in-freight-transport.pdf)).
+A separate US study ([Xia Jin, Georgia Tech](https://www.utc.gatech.edu/sites/default/files/u63/ExaminingtheValueofTravelTimeReliabilityforFreightTransportationtoSupportFreightPlanningandDecisionMaking_XiaJin.pdf))
+found VOT spanning $0.50–23/tonne-hour across shipper/carrier groups. Both
+bodies of work also note air is consistently associated with the *highest*
+VOT of any mode — matching the crossover logic above. Real "general cargo"
+VOT (€1.10–7.23/t·h) straddles the rail/sea crossover (3.6–4.2) but sits
+far below the air crossover (31.7) — this is a genuine finding, not just a
+sanity check: it's the data-grounded explanation for why ordinary freight
+defaults to road despite rail/sea being far cheaper per tkm (the time
+penalty from their lower speed already outweighs the cost advantage at
+realistic VOT), while air stays reserved for cargo with unusually high
+time-sensitivity.
+
+| Urgency | VOT (€/t·h) | Justification |
+|---|---|---|
+| Bulk | 0.5 | Near-zero. Literature explicitly notes a "minimum value for non-perishable goods without emergency shipments" (Roberts 1981, cited in de Jong's review, same source as above). |
+| Normal | 2.5 | Midpoint of the literature range for ordinary shippers/carriers (1.10–7.23 €/t·h) — empirically supported, not a guess. |
+| Fresh | 50 | **Not literature-sourced** — the freight-VOT surveys above are generic-commodity surveys and don't isolate high-spoilage niche goods. Derived instead from spoilage economics: value-loss-per-day × cargo value ÷ 24h. Worked example: cut flowers (~€8,000/tonne wholesale) losing ~15%/day of vase-life value → ≈€50/t·h, comfortably past the air crossover (31.7), consistent with cut flowers being a textbook air-freight commodity. **This is this project's own reasoned estimate**, flagged the same way `AIR_COST_FACTOR` is flagged in the current `config.py` — tunable, not derived from a cited average, and the single most judgment-heavy number in this document. |
+
+### 2.4 Temperature: reefer surcharge (multiplier on money_per_km)
+
+| Mode | Surcharge | Justification |
+|---|---|---|
+| Road | +30% | Sourced range was 15–35% (multiple 2026 US freight-market sources: [Truck Dispatch Experts](https://truckdispatchexperts.com/resources/reefer-vs-dry-van-profitability/), [IZY Logistics](https://izylogistics.com/blog-reefer-freight-rates-2026)); 30% chosen as a round, conservative (i.e. not understating cost) figure within that range. |
+| Rail | +30% | **Not independently sourced** — no comparable rail reefer-premium data found. Applied road's conservative figure as a cross-mode placeholder, per explicit decision, rather than leaving unweighted. |
+| Waterway | +30% | Same as rail — not independently sourced, road's figure applied as a conservative placeholder. |
+| Sea | +75% | Sourced: ocean reefer container slots run 50–100% above dry container rates on comparable lanes ([HZ Containers](https://hz-containers.com/en/news/reefer-container-vs-dry-container-the-ultimate-guide-to-their-differences/), [Xeneta market updates](https://www.xeneta.com/blog/weekly-container-rate-update-week-42-2022)), spiking to 2–3× in peak season. 75% is the non-peak baseline midpoint. |
+| Air | 0% | Explicit decision: many perishables fly without active refrigeration, relying on transit speed alone rather than a powered reefer unit, making a separate air reefer premium conceptually weaker than for road/sea. |
+
+### 2.5 Transfer time (hours, per mode-change hub use)
+
+| Hub type | Transfer time | Justification |
+|---|---|---|
+| Any mode-change hub except a sea port (rail yard, airport, road↔waterway) | 18 h | Rail: current AAR/Class I system-wide average terminal dwell time ([Class I railroad performance metrics](https://www.traxtech.com/blog/current-class-i-railroad-performance-metrics)), 21.4h — rounded to the same figure applied uniformly per the user's simplification. Air: midpoint of the documented 12–24h consolidation/screening/export-customs window before cargo is tendered to the airline ([CLIMB air freight guide](https://climbtheladder.com/how-long-does-air-freight-take-and-what-impacts-speed/)), separate from the aircraft's own 1–3h ground turnaround. |
+| Sea port (loading onto/off sea freight) | 96 h (4 days) | Average container dwell time in the terminal yard between discharge and pickup at *efficient* ports is 3–5 days, rising to 7–10+ days at congested ones ([Kpler port congestion guide](https://www.kpler.com/blog/port-congestion-guide-measurement-causes-impact)). 4 days (96h) is the efficient-port baseline. Chosen over the alternative, much smaller figure of ~18h average vessel-*berth* turnaround alone ([UNCTAD Review of Maritime Transport 2019](https://unctad.org/system/files/official-document/rmt2019ch3_en.pdf)), because the cargo's actual door-to-door experience — including customs and yard time before an onward road/rail leg can begin — is what the model should capture, not just crane-operation time. |
+
+---
+
+## 3. Summary table (all parameters)
+
+| Category | Values |
+|---|---|
+| Mode speed | Road 65, Rail 30, Sea 26, Air 850, Waterway 15 (km/h) |
+| Mode money_per_km | Road 0.10, Rail 0.035, Sea 0.004, Air 0.55, Waterway 0.022 (€/tkm) |
+| Urgency VOT | Bulk 0.5, Normal 2.5, Fresh 50 (€/t·h) |
+| Temperature surcharge | Road/Rail/Waterway +30%, Sea +75%, Air 0% |
+| Transfer time | Any hub 18h, except sea port 96h |
+
+## 4. Known limitations / open items for the coding pass
+
+- Rail/waterway reefer surcharges and rail/air/waterway's shared 18h
+  transfer time are placeholders/roundings, not independently sourced —
+  see §2.4–2.5.
+- Road speed excludes regulatory rest-break time by explicit decision
+  (most legs are short) — revisit if long single-leg road hauls turn out
+  to be common in practice.
+- Road/rail money_per_km is drawn from one 2007 German study; treat as
+  reliable for relative mode ordering, weaker as an absolute current-year
+  figure (see §2.2 caveat).
+- The two integration questions in §1.4 (connector-edge multiplicity;
+  road↔rail direct-merge status) need resolving against the actual
+  `network_graph.py`/`journey.py` source before implementation.
+- Fresh urgency's VOT=50 (§2.3) is the single most judgment-heavy number
+  in this document — worth revisiting first if real routing output looks
+  off for perishables.

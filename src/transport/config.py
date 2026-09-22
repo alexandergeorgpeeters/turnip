@@ -11,11 +11,17 @@ OUTPUT_DIR = DATA_DIR / "output"
 COUNTRY_LIST_CSV = RAW_DIR / "country_list.csv"
 RECONCILIATION_REPORT_JSON = RAW_DIR / "reconciliation_report.json"
 
-# Pickled {graph, nodes, mode_ranges, component_of} for build_combined_graph's
-# output - see journey.load_or_build_combined_graph. Unversioned, same as
-# JOURNEYS_PAIRS_JSONL below: delete manually after changing one of this
-# file's *_COST_FACTOR values or a scgraph dataset version, since neither is
-# auto-detected.
+# Pickled {graph, nodes, mode_ranges, component_of, hub_type_ranges} for
+# build_combined_graph's output, IN REAL KM (no cost-factor scaling baked
+# in) - see journey.load_or_build_combined_graph/scale_combined_graph.
+# Shared by every product class (config.PRODUCT_CLASSES): each class's cost
+# factors are applied in memory on top of this same cached graph, so this
+# file does NOT need deleting after changing a MODE_*/URGENCY_*/PRODUCT_CLASSES
+# value. Unversioned, same as JOURNEYS_PAIRS_JSONL below: delete manually
+# after changing which networks/ports/airports/inland ports go into the
+# graph, or a scgraph dataset version, since none of those are auto-detected.
+# A cache written before hub_type_ranges existed is missing that key and is
+# auto-detected as stale (treated as a cache miss, not a crash).
 COMBINED_GRAPH_CACHE_PKL = RAW_DIR / "combined_graph_cache.pkl"
 
 OUTPUT_WIDE_CSV = OUTPUT_DIR / "transport_distances.csv"
@@ -64,27 +70,90 @@ ARCTIC_EXCLUSION_LAT_MIN = 68.0
 ARCTIC_EXCLUSION_LON_MIN = 60.0  # deg E
 ARCTIC_EXCLUSION_LON_MAX = -170.0  # box wraps the antimeridian through to here
 
-# Relative cost-per-km factors (road = 1.0 baseline) used to bias the
-# combined-graph shortest-path search toward realistic mode preference,
-# not just minimum physical distance.
-ROAD_COST_FACTOR = 1.0
-# Derived exactly from the existing "prefer rail iff rail_km <= 1.5 * road_km"
-# rule: 0.667 * rail_km <= 1.0 * road_km  <=>  rail_km <= 1.5 * road_km.
-RAIL_COST_FACTOR = 1 / 1.5
-# Illustrative default within the user-specified 0.2-0.3 range, reflecting
-# sea freight's real-world cheap $/tonne-km economics. Tunable.
-SEA_COST_FACTOR = 0.25
-# This project's own proposal (not user-specified) reflecting air freight's
-# real-world cost premium, so the search only picks air when nothing
-# cheaper reaches the destination. Flagged for confirmation - see plan.
-AIR_COST_FACTOR = 4.0
-# Placement relative to the other modes: cheaper than rail (barge bulk-
-# freight economics are close to rail's, often better for genuinely bulky
-# cargo), not as cheap as deep-sea shipping (smaller vessels, lock delays,
-# less economy of scale). This project's own unconfirmed guess, flagged the
-# same way as AIR_COST_FACTOR above. Tunable alongside the other cost
-# factors. See waterway.py / network_graph.load_waterway_geograph.
-WATERWAY_COST_FACTOR = 0.4
+# --- generalized cost model (see generalized_cost_methodology.md) ---
+# Replaces the old flat *_COST_FACTOR multipliers: every mode's edge weight
+# is now a real EUR-per-tonne cost (money + time-value-of-money), not a
+# unitless "prefer this mode" ratio. Units: MODE_MONEY_PER_TKM and the
+# derived per-km cost are EUR/tonne-km; VOT is EUR/tonne-hour - so the
+# combined generalized cost is EUR PER TONNE (this pipeline has no
+# shipment-weight axis anywhere else), not an absolute shipment cost - see
+# journey.py's "total_cost_eur_per_tonne" field.
+
+# doc sec 2.1 - blended global averages, not EU-only (this is an
+# international model, not a single-region one).
+MODE_SPEED_KMH = {"road": 65, "rail": 30, "sea": 26, "air": 850, "waterway": 15}
+
+# doc sec 2.2, EUR/tonne-km. road/rail/waterway sourced from the 2007
+# PLANCO/BAfG study; sea/air this project's own placement within real-world
+# freight-rate ranges (sea ~10-15x cheaper than air per tonne-km).
+MODE_MONEY_PER_TKM = {"road": 0.10, "rail": 0.035, "sea": 0.004, "air": 0.55, "waterway": 0.022}
+
+# Multiplier added to MODE_MONEY_PER_TKM's money term when temperature ==
+# "refrigerated" (0.0 for "ambient"). doc sec 2.4: sea's reefer surcharge is
+# much higher than the others (mature reefer *containers* still cost more
+# per slot than dry cargo) - air already prices at a premium with no
+# separate reefer service tier, so 0.0.
+MODE_REEFER_SURCHARGE = {"road": 0.30, "rail": 0.30, "waterway": 0.30, "sea": 0.75, "air": 0.0}
+
+# EUR/tonne-hour value of time per urgency tier. doc sec 2.3: bulk's is
+# near-zero (a week's delay costs almost nothing per tonne); fresh's is the
+# single most judgment-heavy number in the whole model (a literature-
+# anchored estimate for highly perishable, high-value produce - see the doc
+# for the derivation and crossover-vs-road table).
+URGENCY_VOT_EUR_PER_TONNE_HOUR = {"bulk": 0.5, "normal": 2.5, "fresh": 50}
+
+# Hours a shipment is held at a mode-change hub before continuing. doc sec
+# 2.5: sea ports are far slower (customs, vessel dwell time) than any other
+# hub type. hub_type is derived from WHERE a hub physically is (a real
+# seaport vs not), not which two modes are transferring there - see
+# journey._compute_hub_type_ranges. This "any hub at a seaport pays the slow
+# rate regardless of which two modes cross there" simplification was a
+# deliberate choice (see the implementation plan): it's the only version
+# that can be baked into static graph edge weights, so the router can
+# actually route around expensive port transfers.
+TRANSFER_TIME_HOURS = {"sea_port": 96, "hub": 18}
+
+TEMPERATURES = ("ambient", "refrigerated")
+URGENCIES = ("bulk", "normal", "fresh")
+
+
+def _mode_cost_per_km(mode, urgency, temperature):
+    """EUR/tonne per real km for one mode under one (urgency, temperature) -
+    the per-km term of generalized_cost_methodology.md's formula. The km
+    factor itself is applied later, per-edge, in journey.scale_combined_graph."""
+    reefer_mult = 1.0 + MODE_REEFER_SURCHARGE[mode] if temperature == "refrigerated" else 1.0
+    money = MODE_MONEY_PER_TKM[mode] * reefer_mult
+    time_cost = URGENCY_VOT_EUR_PER_TONNE_HOUR[urgency] / MODE_SPEED_KMH[mode]
+    return money + time_cost
+
+
+def _build_product_class(urgency, temperature):
+    per_km = {mode: _mode_cost_per_km(mode, urgency, temperature) for mode in MODE_SPEED_KMH}
+    vot = URGENCY_VOT_EUR_PER_TONNE_HOUR[urgency]
+    # HALF the one-time transfer fee per hub type. journey.scale_combined_graph
+    # adds this to EVERY approach edge (the edge connecting a hub "connector"
+    # node to its own mode's real network) touching a hub of that type - so
+    # any single physical hub-crossing, which always consumes exactly two
+    # approach edges regardless of how many zero-weight connector<->connector
+    # edges lie topologically in between (see the implementation plan's "star
+    # topology" finding), collects exactly one full transfer_cost, not
+    # double/triple-counted. See journey._compute_hub_type_ranges.
+    half_transfer_cost = {ht: TRANSFER_TIME_HOURS[ht] * vot / 2 for ht in TRANSFER_TIME_HOURS}
+    return {**per_km, "half_transfer_cost": half_transfer_cost, "urgency": urgency, "temperature": temperature}
+
+
+# 6 classes - the full urgency x temperature cross product, e.g.
+# "bulk_ambient", "fresh_refrigerated". All 6 are peers: no class is a
+# privileged "default" written to its own untagged output file - every
+# run's output carries an explicit product_class column (see postprocess.py).
+PRODUCT_CLASSES = {
+    f"{urgency}_{temperature}": _build_product_class(urgency, temperature)
+    for urgency in URGENCIES for temperature in TEMPERATURES
+}
+# Used when cost_factors=None (role legs, which don't take a product-class
+# parameter yet, journey.COST_FACTORS, and the --product-class CLI default) -
+# ordinary urgency, no refrigeration: the natural "no class specified" case.
+DEFAULT_PRODUCT_CLASS = "normal_ambient"
 
 # Secondary hubs (Small ports, medium airports) are only added where no
 # primary hub (Major/Minor port, large airport) is nearby - or their country
@@ -235,6 +304,21 @@ ROLE_LEGS = (
 ROLE_JOURNEYS_PAIRS_JSONL = RAW_DIR / "journeys_role_pairs.jsonl"
 ROLE_JOURNEYS_RAW_JSON = RAW_DIR / "journeys_role_raw.json"
 OUTPUT_ROLE_CSV = OUTPUT_DIR / "transport_distances_by_role.csv"
+
+# No per-class graph cache: every class shares COMBINED_GRAPH_CACHE_PKL's
+# real-km graph and applies its own cost factors in memory on top of it
+# (journey.load_or_build_combined_graph/scale_combined_graph) - see the
+# implementation plan for why this is exactly equivalent to, and far cheaper
+# than, building a separate scaled graph per class from scratch.
+
+# Separate checkpoint/raw files per class - never mix keys across classes -
+# feeding one shared long-format output CSV. Mirrors ROLE_JOURNEYS_PAIRS_JSONL
+# / ROLE_JOURNEYS_RAW_JSON / OUTPUT_ROLE_CSV above exactly. All 6 classes are
+# peers here (including DEFAULT_PRODUCT_CLASS) - there is no separate
+# untagged top-level file for one privileged class.
+CLASS_JOURNEYS_PAIRS_JSONL = {c: RAW_DIR / f"journeys_pairs_{c}.jsonl" for c in PRODUCT_CLASSES}
+CLASS_JOURNEYS_RAW_JSON = {c: RAW_DIR / f"journeys_raw_{c}.json" for c in PRODUCT_CLASSES}
+OUTPUT_CLASS_CSV = OUTPUT_DIR / "transport_distances_by_class.csv"
 
 JOURNEYS_PAIRS_JSONL = RAW_DIR / "journeys_pairs.jsonl"
 JOURNEYS_RAW_JSON = RAW_DIR / "journeys_raw.json"

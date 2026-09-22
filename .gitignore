@@ -9,6 +9,8 @@ data/raw/distances_pairs.jsonl
 data/raw/journeys_pairs.jsonl
 data/raw/journeys_role_pairs.jsonl
 data/raw/journeys_role_raw.json
+data/raw/journeys_pairs_*.jsonl
+data/raw/journeys_raw_*.json
 data/raw/*.bak
 data/raw/combined_graph_cache.pkl
 
