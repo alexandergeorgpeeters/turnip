@@ -19,6 +19,7 @@ data/raw/failed_journey_pairs.log
 # Large third-party raw data mirrors (regeneratable by re-fetching - see README)
 data/external/ourairports_airports.csv
 data/external/world_port_index.json
+data/external/un-locode-code-list.csv
 
 # Raster inputs for the role-specific representative points (CROPGRIDS,
 # GHS-POP, EMC/GHS-BUILT-S NRES, country boundaries) - ~1.3 GB, re-fetch per README

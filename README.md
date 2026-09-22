@@ -4,14 +4,14 @@ For every pair of ISO 3166-1 countries, decides one realistic multi-modal
 **journey** — e.g. "France→Brazil: 42km road + 8,400km sea + 15km road" —
 for use in Foodture's food-LCA transport-emission calculations. Built by
 running a single cheapest-*cost* search over a unified graph combining real
-road, rail, sea, and air networks, rather than leaving mode selection to a
-downstream consumer.
+road, rail, sea, waterway, and air networks, rather than leaving mode
+selection to a downstream consumer.
 
 ## Journey: a unified multi-modal graph
 
 One decided route per country pair, found by building a single weighted
-graph combining real road, rail, sea, and air networks and running one
-shortest-*cost* search — rather than hand-coding "if same landmass, do X,
+graph combining real road, rail, sea, waterway, and air networks and running
+one shortest-*cost* search — rather than hand-coding "if same landmass, do X,
 else build a 3-leg route via a curated port." This also means port/airport
 selection **emerges from the search itself** (e.g. USA→China naturally
 routes via a Pacific port, USA→Germany via an Atlantic one) instead of
@@ -35,26 +35,73 @@ requiring a curated "representative port per country" table.
   4,107), each linked to its `AIR_SPOKE_LINKS` (3) nearest hubs only. A
   complete graph over all ~5,280 airports would be ~27.9M edges and made a
   single per-origin shortest-path tree take ~67 s instead of ~3 s.
-- These four networks are merged into one `GeoGraph` via `scgraph`'s
+- **Inland waterway**: built locally (unlike the other three, which are
+  fetched pre-built) from HydroRIVERS v1.0, filtered to a global
+  discharge-based size class (`ORD_FLOW`, `WATERWAY_MAX_ORD_FLOW`, currently
+  ≤4 = discharge ≥100 m³/s) as a proxy for "plausibly barge-navigable for
+  freight" — this project's own choice over curating specific named river
+  systems. (Not `ORD_CLAS`, despite the name: that field is a topological
+  "which branch of the basin" indicator, not a size class — see `config.py`'s
+  comment.) An accepted imperfect proxy: also keeps some non-navigable
+  stretches (rapids, waterfalls), since HydroRIVERS has no navigability flag.
+- These five networks are merged into one `GeoGraph` via `scgraph`'s
   `merge_with_other_geograph`, connected **only** at real hub coordinates:
-  812 World Port Index ports (all Major/Minor plus ~290 Small ports that
-  have no Major/Minor port within `PORT_SECONDARY_MIN_KM`, 200 km, or whose
-  country has none) bridge road↔sea and rail↔sea; 2,024 airports (hubs +
-  spokes) bridge road↔air and rail↔air. Road and rail are never merged
-  directly with each other — they only meet transitively through a shared
-  port/airport hub node (an intentional, realistic proxy for an intermodal
-  terminal).
+  710 World Port Index ports (all Major, Minor ports not deduped away by a
+  nearby Major, plus Small ports that have no Major/Minor port within
+  `PORT_SECONDARY_MIN_KM`, 200 km, or whose country has none) bridge
+  road↔sea and rail↔sea; waterway↔sea uses those same ports **plus** a set of
+  inland (river/canal) ports from UN/LOCODE (`inland_ports.py`) — see
+  "Inland ports" below; 2,024 airports (hubs + spokes) bridge road↔air and
+  rail↔air. Road, rail and waterway are never merged directly with each
+  other — they only meet transitively through a shared port/airport hub
+  node (an intentional, realistic proxy for an intermodal terminal).
+  - **Inland ports**: the World Port Index is a maritime navigational index
+    that structurally excludes real inland river ports (confirmed: Basel,
+    Duisburg, Mannheim, Strasbourg, Cologne, Vienna, Budapest, Belgrade are
+    absent from it entirely) — without a fix, the waterway mode above was
+    never actually usable (empirically confirmed: even the textbook Rhine
+    Basel→Rotterdam corridor routed 100% road, 0 km waterway). Fixed with
+    UN/LOCODE (UNECE's global, public-domain trade-location registry, which
+    carries a "port" function flag WPI doesn't have any equivalent of): a
+    UN/LOCODE port-flagged location counts as an inland connection point if
+    it snaps within `INLAND_PORT_SNAP_KM` (15 km) of the already-filtered
+    waterway network — that proximity check is what turns "any UN/LOCODE
+    port" into "specifically a river/canal-connected one," since the
+    function flag alone doesn't distinguish sea from river ports. Real
+    result: Duisburg, Cologne, Mannheim, Ludwigshafen, Strasbourg and
+    Vienna's actual river harbour (Freudenau, not the generic "Vienna" city
+    code) all resolve correctly; Basel itself is a known miss — every
+    Basel-area UN/LOCODE entry is either missing coordinates entirely or
+    missing the port flag, a genuine UN/LOCODE data gap (about a third of
+    its port-flagged locations worldwide have no coordinates at all), not
+    something this project patches by hand.
+  - **Port dedup**: a Minor port is dropped if a Major port — anywhere, not
+    just its own country, since real port clusters straddle borders — is
+    within `PORT_MINOR_DEDUP_RADIUS_KM` (100 km): before this rule, e.g.
+    Rotterdam (Major, NL) and Dordrecht (Minor, NL, 14.7 km away) were both
+    candidate hub nodes with nothing to prefer the bigger one, so the router
+    picked between them on a marginal road-km difference. A country is never
+    left with zero Major/Minor ports by this rule (its best candidate is
+    kept if every Minor port would otherwise be dropped by a foreign Major).
 - Each network's edges are pre-scaled by a **relative cost factor**
   (`config.py`: `ROAD_COST_FACTOR=1.0`, `RAIL_COST_FACTOR=1/1.5≈0.667`,
-  `SEA_COST_FACTOR=0.25`, `AIR_COST_FACTOR=4.0`) before merging, so the
-  search minimizes *cost*, not raw distance — this is what makes it prefer
-  rail over a marginally shorter road route, and cheap sea legs over
-  expensive long-haul road/air, matching real-world modal-choice economics.
-  `RAIL_COST_FACTOR` is an exact derivation (not a guess): it reproduces
-  "prefer rail iff `rail_km ≤ 1.5 × road_km`". `SEA_COST_FACTOR` and
-  `AIR_COST_FACTOR` are illustrative defaults reflecting real freight-cost
-  ordering (sea cheapest per km, air most expensive) — tune them in
+  `SEA_COST_FACTOR=0.25`, `AIR_COST_FACTOR=4.0`, `WATERWAY_COST_FACTOR=0.4`)
+  before merging, so the search minimizes *cost*, not raw distance — this is
+  what makes it prefer rail over a marginally shorter road route, and cheap
+  sea legs over expensive long-haul road/air, matching real-world
+  modal-choice economics. `RAIL_COST_FACTOR` is an exact derivation (not a
+  guess): it reproduces "prefer rail iff `rail_km ≤ 1.5 × road_km`".
+  `SEA_COST_FACTOR`, `AIR_COST_FACTOR` and `WATERWAY_COST_FACTOR` are
+  illustrative defaults reflecting real freight-cost ordering (sea cheapest
+  per km, air most expensive, waterway between rail and sea) — tune them in
   `config.py` if better figures become available.
+- **No ice model on most of the sea network** — `marnet` still has no
+  seasonal/ice restriction in general, but a static (non-seasonal — nothing
+  else in this pipeline models seasonality) exclusion box removes the
+  Russian Arctic seas specifically (Kara, Laptev, East Siberian, Chukchi, the
+  Bering Strait approach — roughly east of 60°E and north of 68°N), so the
+  search can no longer route via the Northern Sea Route. The genuinely
+  ice-free Norwegian/Barents Sea (Tromsø, Murmansk, Nordkapp) stays open.
 - The graph's raw edge weights are costs, not km, once scaled — real km per
   mode is recovered afterward (`journey.decompose_path_km`) by tracking
   which original sub-network each traversed edge came from and dividing
@@ -164,13 +211,26 @@ processing and consumption points do not align - India, Brazil and Nigeria
 (harvested-area rank 1, 4 and 6) - with the other two roles' points as small
 grey dots.*
 
+**The method end to end, for one product at a time.** Each figure follows a product
+through three countries: a raster point per stop (the insets), joined by the route
+the pipeline decides for each leg. The cultivation point uses the crop-specific
+CROPGRIDS layer (a per-crop preview; the committed `--legs roles` run uses all
+crops, shown as the grey dot in inset 1). Regenerate one with
+`python scripts/plot_product_journey_figure.py --journey coffee|chocolate|orange_juice|cotton`
+(or `--journey all`).
+
 ![Journey of a coffee: grown in Brazil, processed in Italy, consumed in Canada](docs/figures/coffee_journey_br_it_ca.png)
 
-*The method end to end for one product: a raster point per stop (insets), joined
-by the route the pipeline decides for each leg. The Brazil point uses the
-CROPGRIDS coffee layer (a per-crop preview; the committed `--legs roles` run
-uses all crops, the grey dot in inset 1). Regenerate with
-`python scripts/plot_coffee_journey_figure.py`.*
+Chocolate (Ivory Coast, Belgium, China), orange juice (Brazil, Netherlands, UAE)
+and cotton (USA, Vietnam, Spain) show what else the search decides:
+[chocolate](docs/figures/chocolate_journey_ci_be_cn.png) goes by rail from Antwerpen to
+Genova, then by sea through Suez to Guangzhou, then rail/road on to Hankow (Wuhan) - the
+Arctic route this leg used to take is now excluded (see "no ice model" above);
+[orange juice](docs/figures/orange_juice_journey_br_nl_ae.png) goes by rail
+from Rotterdam to Genoa before shipping through Suez;
+[cotton](docs/figures/cotton_journey_us_vn_es.png) crosses the Pacific from San Diego
+after a 1,800 km road leg from West Texas. The rail-beats-a-short-sea-leg pattern is still
+the untuned cost factors at work, which is what the cost-tuning item in `ROADMAP.md` is for.
 
 **Between countries** - the representative point is the **weighted medoid**:
 3,000 cells drawn in proportion to the role's weight, and the drawn cell with
@@ -290,6 +350,15 @@ pip install -r requirements-lock.txt
 pip install -e .
 ```
 
+The `journey` stage itself needs four more gitignored files in `data/external/`
+(road/rail/sea come pre-built from `scgraph`, fetched and cached automatically -
+no manual download for those):
+
+- `world_port_index.json` - NGA Publication 150, World Port Index, 2019 edition, via a GitHub mirror (the official NGA site and HDX were both script-hostile when this was fetched)
+- `ourairports_airports.csv` - [OurAirports](https://ourairports.com/data/) full airport list, via the [davidmegginson/ourairports-data](https://github.com/davidmegginson/ourairports-data) mirror
+- `HydroRIVERS_v10_shp.zip` (~1.3 GB) - [HydroRIVERS v1.0](https://www.hydrosheds.org/products/hydrorivers) global river network (WWF/HydroSHEDS), extracted on first use into `data/external/extracted/`
+- `un-locode-code-list.csv` - [UN/LOCODE](https://unece.org/trade/cefact/UNLOCODE-Download) (UNECE), via the maintained [datasets/un-locode](https://github.com/datasets/un-locode) CSV mirror, PDDL/public domain - drives inland (river/canal) port connectivity for the waterway mode (`inland_ports.py`)
+
 The role-specific legs need nothing more to *run* (they read the committed
 `country_role_points.csv` / `within_country_distances.csv`). To *regenerate*
 those two files, install the raster stack (`pip install -r
@@ -328,7 +397,7 @@ python scripts/run_pipeline.py --stage journey --legs roles --workers 2  # 180,8
 python scripts/run_pipeline.py --stage postprocess --legs roles          # -> data/output/transport_distances_by_role.csv
 python scripts/check_journey_progress.py --legs roles                    # progress from a second terminal
 python scripts/plot_role_points_figure.py [--preset in_br_ng]            # docs/figures/role_points_*.png (+ .svg)
-python scripts/plot_coffee_journey_figure.py                             # docs/figures/coffee_journey_br_it_ca.png (+ .svg)
+python scripts/plot_product_journey_figure.py --journey all             # docs/figures/*_journey_*.png (+ .svg)
 ```
 
 `journey` is resumable — it checkpoints every pair to

@@ -36,6 +36,18 @@ def load_rail_geograph():
     return _rail_geograph
 
 
+def load_waterway_geograph(use_cache=True):
+    """Inland waterway network built locally from HydroRIVERS (unlike
+    road/rail/sea, which are pre-built and just fetched from scgraph) - see
+    waterway.build_waterway_geograph. Kept as a thin wrapper so
+    load_{sea,road,rail,waterway}_geograph stay symmetric; the heavy
+    geopandas import lives in waterway.py, not at this module's import time
+    (requirements.txt doesn't include it - see requirements-raster.txt)."""
+    from transport import waterway
+
+    return waterway.build_waterway_geograph(use_cache=use_cache)
+
+
 def scale_geograph_weights(geograph, factor):
     """Return a NEW GeoGraph with every edge weight multiplied by factor -
     encodes relative mode cost before merging into the combined graph.
@@ -47,6 +59,30 @@ def scale_geograph_weights(geograph, factor):
         for edges in geograph.graph_object.graph
     ]
     return GeoGraph(graph=scaled_graph, nodes=copy.deepcopy(geograph.nodes))
+
+
+def in_arctic_exclusion_box(lat, lon):
+    """True if (lat, lon) is in the static Russian Arctic exclusion box -
+    see config.ARCTIC_EXCLUSION_* and exclude_arctic_edges."""
+    if lat <= config.ARCTIC_EXCLUSION_LAT_MIN:
+        return False
+    return lon >= config.ARCTIC_EXCLUSION_LON_MIN or lon <= config.ARCTIC_EXCLUSION_LON_MAX
+
+
+def exclude_arctic_edges(geograph):
+    """Return a NEW GeoGraph with every edge touching the Arctic exclusion
+    box HARD REMOVED (not penalized) - a genuinely ice-bound route should
+    never be "just expensive but still technically chosen". Nodes stay at
+    their original indices (only adjacency is emptied), so an excluded node
+    is simply permanently unreachable - routing-equivalent to deletion,
+    without renumbering (mode_ranges/component_of key off fixed index
+    ranges set right after this call)."""
+    excluded = [in_arctic_exclusion_box(lat, lon) for lat, lon in geograph.nodes]
+    new_graph = [
+        {} if excluded[i] else {j: w for j, w in edges.items() if not excluded[j]}
+        for i, edges in enumerate(geograph.graph_object.graph)
+    ]
+    return GeoGraph(graph=new_graph, nodes=copy.deepcopy(geograph.nodes))
 
 
 def build_air_geograph(airports, spoke_links=None):

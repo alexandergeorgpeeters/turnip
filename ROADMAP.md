@@ -121,6 +121,47 @@ neighbours can pick up a sea leg from the untuned `SEA_COST_FACTOR` (Germany
 → France cultivation→processing came out 1,416 km via `rail,sea,road` against
 920 km centroid-to-centroid) - the cost-factor item below matters more now.
 
+**Graph realism: no Arctic route, and no arbitrary small-port choice.**
+
+- **No Northern Sea Route.** `marnet` has real, connected edges tracing the
+  Russian Arctic coast (Kara → Laptev → East Siberian → Chukchi → Bering
+  Strait, peaking ~78°N) - with no ice model, the search happily routed e.g.
+  Belgium → China straight over the pole (see `plot_product_journey_figure.py`'s
+  chocolate journey, which surfaced this). Fixed with a static (this pipeline
+  models no seasonality anywhere, so this is a permanent exclusion, not a
+  summer-only allowance) bounding-box exclusion of that route
+  (`network_graph.exclude_arctic_edges`, `config.ARCTIC_EXCLUSION_*`) -
+  deliberately leaves the genuinely ice-free Norwegian/Barents Sea (Tromsø,
+  Murmansk, Nordkapp) open. A judgment-call box, not sourced from an ice
+  chart - retune the three constants if a specific route still looks wrong.
+- **Minor ports no longer beat a nearby Major port arbitrarily.** Every
+  Major/Minor port used to be an unconditional candidate hub node, so e.g.
+  Dordrecht (Minor, NL, 14.7 km from Rotterdam) and Terneuzen (Minor, BE,
+  43.0 km from Antwerpen) competed with their much bigger neighbour on a
+  marginal road-km difference. Fixed with `ports._dedup_minor_ports_near_major`:
+  a Minor port is dropped if a Major port - anywhere, not just its own
+  country, since real port clusters straddle borders - is within
+  `PORT_MINOR_DEDUP_RADIUS_KM` (100 km), with an escape hatch so no country
+  is ever pruned to zero Major/Minor ports. 812 → 710 ports.
+- **Inland waterway mode, and making it actually usable.** Added a fifth
+  mode (`waterway.py`, HydroRIVERS v1.0, filtered by `ORD_FLOW` - see
+  `config.py`'s comment for why not the similarly-named `ORD_CLAS`, and for
+  how the threshold was chosen by cross-checking real European river
+  discharges) - but it shipped inert: it only bridged into the graph via
+  World Port Index ports, and WPI is a maritime index that structurally
+  excludes real inland ports (confirmed: Basel, Duisburg, Mannheim,
+  Strasbourg, Cologne, Vienna, Budapest, Belgrade all absent). Empirically,
+  every tested river corridor (including Rhine Basel->Rotterdam) routed
+  100% road, 0 km waterway. Fixed with `inland_ports.py`: UN/LOCODE
+  (UNECE's global, public-domain trade-location registry) port-flagged
+  locations, kept only where they snap within `INLAND_PORT_SNAP_KM` (15 km)
+  of the waterway network - since UN/LOCODE's port flag alone doesn't
+  distinguish sea from river ports. Real result: Duisburg, Cologne,
+  Mannheim, Ludwigshafen, Strasbourg and Vienna's actual river port
+  (Freudenau) all resolve correctly. Basel itself is a known miss - a
+  genuine UN/LOCODE data gap (no Basel-area entry has both a port flag and
+  coordinates), not something patched by hand.
+
 ## Next up
 
 **Finetune the cost factors.** `config.py`'s `SEA_COST_FACTOR`,
@@ -136,8 +177,11 @@ statistics or tune exploratorily by eye — either is now practical given the
 **Follow-ups to the role-specific legs.**
 
 - **Per-crop cultivation points** (other CROPGRIDS layers). A one-off preview exists:
-  `scripts/plot_coffee_journey_figure.py` computes Brazil's coffee point (Minas Gerais,
-  547 km from the all-crops point) and routes a Brazil -> Italy -> Canada coffee journey. 173 crops × 246
+  `scripts/plot_product_journey_figure.py` computes the crop-specific cultivation point
+  (coffee: Minas Gerais, 547 km from the all-crops point; also cocoa, orange, cotton) and
+  routes four example journeys. One finding from there still feeds the cost-tuning item
+  above: rail can beat a short sea leg (Rotterdam -> Genoa) - the other finding, the
+  Arctic route, is fixed (see "Graph realism" above). 173 crops × 246
   countries = ~42k points, ~35 h of shortest-path trees: cannot be precomputed
   as a matrix. Needs an on-demand path (the webapp below) or a handful of crop
   groups.

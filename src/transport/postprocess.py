@@ -24,6 +24,7 @@ WIDE_COLUMNS = ID_COLUMNS + [
     "journey_rail_km",
     "journey_sea_km",
     "journey_air_km",
+    "journey_waterway_km",
     "journey_transfer_km",
     "journey_total_km",
     "journey_undecidable_reason",
@@ -35,6 +36,7 @@ JOURNEY_UNDECIDABLE_FIELDS = {
     "rail_km": None,
     "sea_km": None,
     "air_km": None,
+    "waterway_km": None,
     "transfer_km": None,
     "total_km": None,
 }
@@ -103,6 +105,7 @@ def build_expanded_rows(countries_lookup, journeys_nested=None):
                     "rail_km": 0.0,
                     "sea_km": 0.0,
                     "air_km": 0.0,
+                    "waterway_km": 0.0,
                     "transfer_km": 0.0,
                     "total_km": d["road"],
                 }
@@ -127,6 +130,7 @@ def build_expanded_rows(countries_lookup, journeys_nested=None):
                     "journey_rail_km": j["rail_km"],
                     "journey_sea_km": j["sea_km"],
                     "journey_air_km": j["air_km"],
+                    "journey_waterway_km": j["waterway_km"],
                     "journey_transfer_km": j["transfer_km"],
                     "journey_total_km": j["total_km"],
                     "journey_undecidable_reason": j.get("undecidable_reason"),
@@ -158,7 +162,7 @@ def within_country_journey(alpha_2, role_a, role_b, within, area_km2):
         km, source = compute_self_distance(area_km2)["road"], "within_disk_fallback"
     return (
         {"mode_sequence": "road", "road_km": km, "rail_km": 0.0, "sea_km": 0.0, "air_km": 0.0,
-         "transfer_km": 0.0, "total_km": km},
+         "waterway_km": 0.0, "transfer_km": 0.0, "total_km": km},
         source,
     )
 
@@ -197,6 +201,7 @@ def build_role_rows(countries_lookup, journeys_nested, within):
                         "journey_rail_km": j["rail_km"],
                         "journey_sea_km": j["sea_km"],
                         "journey_air_km": j["air_km"],
+                        "journey_waterway_km": j["waterway_km"],
                         "journey_transfer_km": j["transfer_km"],
                         "journey_total_km": j["total_km"],
                         "journey_undecidable_reason": j.get("undecidable_reason"),

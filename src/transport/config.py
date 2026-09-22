@@ -23,6 +23,16 @@ OUTPUT_WIDE_CSV = OUTPUT_DIR / "transport_distances.csv"
 WORLD_PORT_INDEX_JSON = EXTERNAL_DIR / "world_port_index.json"
 OURAIRPORTS_CSV = EXTERNAL_DIR / "ourairports_airports.csv"
 
+# UN/LOCODE (UNECE), the source for INLAND port connection points (see
+# inland_ports.py) - unlike WORLD_PORT_INDEX_JSON (a maritime navigational
+# index that structurally excludes real inland river ports: confirmed
+# Basel/Duisburg/Mannheim/Strasbourg/Cologne/Vienna/Budapest/Belgrade are
+# absent from it entirely), UN/LOCODE assigns codes to trade locations
+# generally and has an explicit per-location "port" function flag. Public
+# domain (PDDL). Re-fetch per README:
+# https://raw.githubusercontent.com/datasets/un-locode/master/data/code-list.csv
+UNLOCODE_CSV = EXTERNAL_DIR / "un-locode-code-list.csv"
+
 # scgraph's bundled world_railways geograph (OSM-derived). Validated via
 # scripts/spike_rail_graph.py: 787 real connected components (not one
 # over-connected blob), zero false positives across known-impossible pairs
@@ -39,6 +49,21 @@ RAIL_DATASET_NAME = "world_railways"
 ROAD_JOURNEY_DATASET_NAME = "world_highways"
 SEA_JOURNEY_DATASET_NAME = "marnet"
 
+# marnet contains real, connected edges tracing the Russian Arctic coast
+# (Kara -> Laptev -> East Siberian -> Chukchi -> Bering Strait, peaking
+# ~78N) - with no ice model, the cheapest-path search happily routes e.g.
+# Belgium -> China over the Northern Sea Route. This is a static (non-
+# seasonal - nothing else in this pipeline models seasonality) exclusion of
+# that route from the sea graph: longitude 60E..180/-180..-170W (wraps the
+# antimeridian) and latitude > 68N. Deliberately leaves the Norwegian/
+# Barents Sea (lon < 60E - Tromso, Murmansk, Nordkapp) open: the Gulf
+# Stream keeps those ice-free year-round in reality even at high latitude.
+# This project's own bounding-box judgment call, not sourced from an ice
+# chart. See network_graph.exclude_arctic_edges.
+ARCTIC_EXCLUSION_LAT_MIN = 68.0
+ARCTIC_EXCLUSION_LON_MIN = 60.0  # deg E
+ARCTIC_EXCLUSION_LON_MAX = -170.0  # box wraps the antimeridian through to here
+
 # Relative cost-per-km factors (road = 1.0 baseline) used to bias the
 # combined-graph shortest-path search toward realistic mode preference,
 # not just minimum physical distance.
@@ -53,6 +78,13 @@ SEA_COST_FACTOR = 0.25
 # real-world cost premium, so the search only picks air when nothing
 # cheaper reaches the destination. Flagged for confirmation - see plan.
 AIR_COST_FACTOR = 4.0
+# Placement relative to the other modes: cheaper than rail (barge bulk-
+# freight economics are close to rail's, often better for genuinely bulky
+# cargo), not as cheap as deep-sea shipping (smaller vessels, lock delays,
+# less economy of scale). This project's own unconfirmed guess, flagged the
+# same way as AIR_COST_FACTOR above. Tunable alongside the other cost
+# factors. See waterway.py / network_graph.load_waterway_geograph.
+WATERWAY_COST_FACTOR = 0.4
 
 # Secondary hubs (Small ports, medium airports) are only added where no
 # primary hub (Major/Minor port, large airport) is nearby - or their country
@@ -60,6 +92,28 @@ AIR_COST_FACTOR = 4.0
 # data: ~290 of 977 Small ports and ~851 of 4,107 medium airports qualify.
 PORT_SECONDARY_MIN_KM = 200
 AIRPORT_SECONDARY_MIN_KM = 300
+
+# Drop a Minor port if a Major port ANYWHERE (not scoped to the same
+# country - ports cluster around shared estuaries/coastlines that straddle
+# borders) is within this radius (Rotterdam NL Major vs Dordrecht NL Minor,
+# 14.7 km; Antwerpen BE Major vs Terneuzen BE Minor, 43.0 km - both kept
+# unconditionally before this rule, so the router picked between them on a
+# marginal road-km difference, essentially arbitrarily). Deliberately
+# SMALLER than PORT_SECONDARY_MIN_KM (200 km, the Small-near-primary rule):
+# a Minor port is itself a real second-tier hub, so pruning it should be
+# conservative. NOT unified with PORT_SECONDARY_MIN_KM - kept as its own
+# constant/rule. See ports._dedup_minor_ports_near_major.
+PORT_MINOR_DEDUP_RADIUS_KM = 100
+
+# How close a UN/LOCODE port-flagged location must be to a node of the
+# (already ORD_FLOW-filtered) waterway network to count as river/canal-
+# connected, not just "has a port function" (UN/LOCODE's Function flag
+# alone doesn't distinguish sea vs. river ports - confirmed on real data).
+# Deliberately tight (cities are localized, unlike PORT_MINOR_DEDUP_RADIUS_KM's
+# 100km for coastal clusters) - UN/LOCODE coordinates are only ~1-2km
+# precise (minute-level: "4230N 00131E"), so this also has to absorb that
+# imprecision. Starting value - see inland_ports.py / ROADMAP.md.
+INLAND_PORT_SNAP_KM = 15
 
 # Air is hub-and-spoke: large airports form a complete graph (the hubs); each
 # added medium airport (spoke) links only to its nearest AIR_SPOKE_LINKS hubs.
@@ -94,6 +148,57 @@ EXTRACTED_DIR = EXTERNAL_DIR / "extracted"
 # Bha, croparea 1.389 Bha, both consistent with FAOSTAT.
 CROPGRIDS_VARIABLE = "harvarea"
 ROLE_GRIDS_NPZ = EXTRACTED_DIR / "role_grids_0p05.npz"
+
+# --- inland waterway mode (see waterway.py) ---
+# HydroRIVERS v1.0 (WWF/HydroSHEDS) global river network - drives the
+# inland waterway mode. Raw zip already in data/external/ (gitignored,
+# ~1.3 GB): https://www.hydrosheds.org/products/hydrorivers
+HYDRORIVERS_ZIP = EXTERNAL_DIR / "HydroRIVERS_v10_shp.zip"
+HYDRORIVERS_SHP = EXTRACTED_DIR / "HydroRIVERS_v10_shp" / "HydroRIVERS_v10.shp"
+# Cached filtered GeoJSON - the expensive step (reading the global
+# shapefile) done ONCE. Unversioned, like COMBINED_GRAPH_CACHE_PKL: delete
+# manually after changing WATERWAY_MAX_ORD_FLOW.
+WATERWAY_FILTERED_GEOJSON = EXTRACTED_DIR / "hydrorivers_filtered.geojson"
+# ORD_FLOW (HydroRIVERS' logarithmic discharge-based size class, 1 =
+# discharge >= 100,000 m3/s down to 10 = <0.001 m3/s) threshold for
+# "plausibly barge-navigable for freight" - a global stream-order proxy
+# (this project's explicit choice over curating specific named river
+# systems), not a curated navigable-river list.
+#
+# NOT ORD_CLAS: despite the name, ORD_CLAS is NOT a size class - per
+# HydroRIVERS' own tech doc, it is a topological "which branch" indicator
+# (class 1 = the single main-stem path of a basin from mouth all the way to
+# its source, however small that source stream is; class 2 = tributaries of
+# a class-1 river; etc.), confirmed by inspecting the real data: class 1 has
+# 695k reaches with discharge from 0 to 2630 m3/s (the whole Amazon main
+# stem, headwaters included, is "class 1"). An earlier version of this
+# threshold used ORD_CLAS<=3 and mistakenly kept 4.4M of 8.48M reaches
+# (over half the planet's rivers) before this was caught. ORD_FLOW is the
+# actual per-reach discharge class and behaves as expected: 360 reaches at
+# ORD_FLOW=1 (>=100,000 m3/s - Amazon/Congo-mouth scale) growing to millions
+# at ORD_FLOW=9-10 (headwater trickles).
+#
+# Threshold chosen by checking real discharge stats per ORD_FLOW class
+# against known navigable rivers: ORD_FLOW<=4 (discharge >= 100 m3/s) keeps
+# 273,191 of 8,477,883 reaches and comfortably covers the Rhine (~1,000-2,300
+# m3/s, class 3), Danube (~1,900-6,500 m3/s, class 3), Mississippi
+# (~5,000-17,000 m3/s, class 2-3) and Amazon (~171,000 m3/s, class 1) at
+# their commercially-navigable stretches, while excluding minor streams.
+# Still a proxy, not a curated navigable-river list - keeps some
+# non-navigable stretches (rapids, waterfalls) since HydroRIVERS has no
+# navigability flag, and the 100 m3/s cutoff is this project's own judgment
+# call, not derived from an authoritative navigability source. Spot-check
+# with scripts/spike_waterway_graph.py before relying on it further.
+WATERWAY_MAX_ORD_FLOW = 4
+# GeoGraph.load_from_geojson's own coordinate-rounding / simplification
+# knobs, passed explicitly rather than relying on scgraph's defaults.
+# precision=4 (~11m); pct_to_keep=30 aggressively simplifies each reach's
+# interior points - fine for a km-level routing proxy, and bounds graph
+# build time/size (filter/simplify BEFORE the expensive step - see
+# rasters.py's tif_alignment/block_sum for the same lesson learned once
+# already on the raster inputs).
+WATERWAY_GEOJSON_PRECISION = 4
+WATERWAY_GEOJSON_PCT_TO_KEEP = 30
 
 # Derived, committed outputs of the "points" stage (country_points.py).
 COUNTRY_ROLE_POINTS_CSV = RAW_DIR / "country_role_points.csv"

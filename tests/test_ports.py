@@ -112,3 +112,63 @@ def test_very_small_ports_are_never_added(tmp_path):
     ]
     result = ports.load_ports(path=_write_fixture(tmp_path, records), countries=FAKE_COUNTRIES, secondary_min_km=200)
     assert {p["name"] for p in result} == {"Big Port"}
+
+
+def test_minor_port_dropped_when_close_to_a_major_port_real_example_rotterdam(tmp_path):
+    records = [
+        _port(1, "Rotterdam", "France", 51.9225, 4.4792, "Major"),  # country reused, only distance matters here
+        _port(2, "Dordrecht", "France", 51.8133, 4.6901, "Minor"),  # ~14.7 km away
+    ]
+    result = ports.load_ports(path=_write_fixture(tmp_path, records), countries=FAKE_COUNTRIES)
+    assert {p["name"] for p in result} == {"Rotterdam"}
+
+
+def test_minor_port_dropped_when_close_to_a_major_port_real_example_antwerpen(tmp_path):
+    records = [
+        _port(1, "Antwerpen", "France", 51.2194, 4.4025, "Major"),
+        _port(2, "Terneuzen", "France", 51.3358, 3.8306, "Minor"),  # ~43 km away
+    ]
+    result = ports.load_ports(path=_write_fixture(tmp_path, records), countries=FAKE_COUNTRIES)
+    assert {p["name"] for p in result} == {"Antwerpen"}
+
+
+def test_minor_port_kept_when_far_from_every_major_port(tmp_path):
+    records = [
+        _port(1, "Big Port", "France", 46.0, 2.0, "Major"),
+        _port(2, "Far Minor", "France", 43.0, 8.0, "Minor"),  # ~500+ km away
+    ]
+    result = ports.load_ports(path=_write_fixture(tmp_path, records), countries=FAKE_COUNTRIES)
+    assert {p["name"] for p in result} == {"Big Port", "Far Minor"}
+
+
+def test_minor_port_dropped_by_a_different_countrys_major_when_its_own_country_has_a_major(tmp_path):
+    records = [
+        _port(1, "France Major", "France", 46.0, 2.0, "Major"),
+        _port(2, "France Minor Near Aruba Major", "France", 12.55, -69.97, "Minor"),  # ~5 km from Aruba Major
+        _port(3, "Aruba Major", "Aruba", 12.5, -69.97, "Major"),
+    ]
+    result = ports.load_ports(path=_write_fixture(tmp_path, records), countries=FAKE_COUNTRIES)
+    # France keeps its own Major, so it's safe to lose the Minor near Aruba's Major
+    assert {p["name"] for p in result} == {"France Major", "Aruba Major"}
+
+
+def test_minor_port_escape_hatch_keeps_best_candidate_when_only_a_foreign_major_is_nearby(tmp_path):
+    records = [
+        _port(1, "Aruba Major", "Aruba", 12.5, -69.97, "Major"),
+        _port(2, "Curacao Minor Close", "Curacao", 12.17, -68.99, "Minor"),  # Curacao has no Major of its own
+    ]
+    result = ports.load_ports(path=_write_fixture(tmp_path, records), countries=FAKE_COUNTRIES, secondary_min_km=200)
+    # Curacao would end up with zero primary-tier ports otherwise - its only Minor is kept
+    assert {p["name"] for p in result} == {"Aruba Major", "Curacao Minor Close"}
+
+
+def test_small_port_pruning_runs_against_the_deduped_primary_set(tmp_path):
+    records = [
+        _port(1, "Rotterdam", "France", 51.9225, 4.4792, "Major"),
+        _port(2, "Dordrecht", "France", 51.8133, 4.6901, "Minor"),  # deduped away by Rotterdam
+        # ~35 km from Dordrecht (would have been kept if Dordrecht survived) but
+        # ~14 km from Rotterdam once the Major/Minor dedup runs first -> still dropped
+        _port(3, "Near Small", "France", 51.85, 4.3, "Small"),
+    ]
+    result = ports.load_ports(path=_write_fixture(tmp_path, records), countries=FAKE_COUNTRIES, secondary_min_km=200)
+    assert {p["name"] for p in result} == {"Rotterdam"}

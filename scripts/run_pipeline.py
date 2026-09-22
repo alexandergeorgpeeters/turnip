@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
-from transport import airports, config, country_list, country_points, journey, ports, postprocess  # noqa: E402
+from transport import airports, config, country_list, country_points, inland_ports, journey, ports, postprocess  # noqa: E402
 
 
 def run_country_list():
@@ -54,23 +54,26 @@ def run_journey(resume, use_graph_cache, workers, legs="centroid"):
     countries = country_list.load_countries()
     ports_list = ports.load_ports(countries=countries)
     airports_list = airports.load_airports()
-    print(f"{len(countries)} countries, {len(ports_list)} ports, {len(airports_list)} airports")
+    inland_port_list = inland_ports.load_inland_ports(existing_ports=ports_list)
+    print(f"{len(countries)} countries, {len(ports_list)} ports, {len(inland_port_list)} inland ports, "
+          f"{len(airports_list)} airports")
     if legs == "roles":
         role_points = country_points.load_role_points()
         points, pairs, replaced = journey.prepare_role_run(
-            countries, role_points, ports_list, airports_list, use_graph_cache=use_graph_cache
+            countries, role_points, ports_list, airports_list, inland_port_list, use_graph_cache=use_graph_cache
         )
         print(f"{len(points)} role points, {len(pairs)} between-country role journeys "
               f"({len(replaced)} points replaced by their centroid, unreachable from the network: {replaced})")
         journey.compute_all_journeys(
-            points, ports_list, airports_list, resume=resume, use_graph_cache=use_graph_cache,
+            points, ports_list, airports_list, inland_port_list, resume=resume, use_graph_cache=use_graph_cache,
             workers=workers, pairs=pairs, jsonl_path=config.ROLE_JOURNEYS_PAIRS_JSONL,
         )
         nested = journey.fold_journeys_to_nested(config.ROLE_JOURNEYS_PAIRS_JSONL)
         journey.write_journeys_raw(nested, config.ROLE_JOURNEYS_RAW_JSON)
         return
     journey.compute_all_journeys(
-        countries, ports_list, airports_list, resume=resume, use_graph_cache=use_graph_cache, workers=workers
+        countries, ports_list, airports_list, inland_port_list,
+        resume=resume, use_graph_cache=use_graph_cache, workers=workers,
     )
     nested = journey.fold_journeys_to_nested()
     journey.write_journeys_raw(nested)

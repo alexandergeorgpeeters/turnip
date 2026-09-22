@@ -24,3 +24,19 @@ def nearest_km(candidates, base):
     if len(base) == 0:
         return np.full(len(candidates), np.inf)
     return haversine_km_matrix(candidates, base).min(axis=1)
+
+
+def haversine_km_pairs(points_a, points_b):
+    """Great-circle km between each CORRESPONDING pair in points_a/points_b
+    (same length, elementwise) - unlike haversine_km_matrix's full cross
+    product (len(a) x len(b), which can be too large to materialize - e.g.
+    inland_ports.py's ~12k UN/LOCODE candidates against a 500k+-node
+    waterway network is a 48 GiB matrix), this is O(n). Used where the
+    nearest match per point was already found some other way (e.g. a
+    GeoKDTree query) and only the corresponding distance is needed."""
+    a = np.radians(np.asarray(points_a, dtype=float).reshape(-1, 2))
+    b = np.radians(np.asarray(points_b, dtype=float).reshape(-1, 2))
+    dlat = a[:, 0] - b[:, 0]
+    dlon = a[:, 1] - b[:, 1]
+    h = np.sin(dlat / 2) ** 2 + np.cos(a[:, 0]) * np.cos(b[:, 0]) * np.sin(dlon / 2) ** 2
+    return EARTH_RADIUS_KM * 2 * np.arcsin(np.sqrt(np.clip(h, 0, 1)))

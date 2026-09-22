@@ -1,6 +1,8 @@
 """Scale + connectivity check for the combined journey graph - run this after
-ANY change to which ports/airports go into the graph (ports.py, airports.py,
-network_graph.build_air_geograph) BEFORE starting a full run.
+ANY change to which ports/airports/inland ports go into the graph (ports.py,
+airports.py, inland_ports.py, network_graph.build_air_geograph), the sea
+graph's edges (network_graph.exclude_arctic_edges) or the waterway graph
+(waterway.py) - BEFORE starting a full run.
 
 Why it exists: adding all Small ports + medium airports as one complete air
 graph looked fine on build time and memory, but made every per-origin
@@ -26,7 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
-from transport import airports, config, country_list, journey, ports  # noqa: E402
+from transport import airports, config, country_list, inland_ports, journey, ports  # noqa: E402
 
 
 def rss_mb():
@@ -59,10 +61,14 @@ def main():
     by_code = {c["alpha_2"]: c for c in countries}
     port_list = ports.load_ports(countries=countries)
     airport_list = airports.load_airports()
+    inland_port_list = inland_ports.load_inland_ports(existing_ports=port_list)
     n_hub = sum(1 for a in airport_list if a["role"] == "hub")
-    print(f"{len(port_list)} ports; {len(airport_list)} airports ({n_hub} hubs + {len(airport_list) - n_hub} spokes)")
+    print(f"{len(port_list)} ports; {len(inland_port_list)} inland ports; "
+          f"{len(airport_list)} airports ({n_hub} hubs + {len(airport_list) - n_hub} spokes)")
 
-    combined, mode_ranges, component_of = journey.load_or_build_combined_graph(port_list, airport_list)
+    combined, mode_ranges, component_of = journey.load_or_build_combined_graph(
+        port_list, airport_list, inland_port_list
+    )
     cache = config.COMBINED_GRAPH_CACHE_PKL
     print(f"graph ready in {time.time() - t0:.0f}s: {len(combined.nodes)} nodes, "
           f"cache {cache.stat().st_size / 1e6:.0f} MB, RSS {rss_mb():.0f} MB")

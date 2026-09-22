@@ -1,12 +1,13 @@
 """Per-pair journey computation over the unified multi-modal graph.
 
 build_combined_graph() does the one-time, expensive construction: loads
-scaled copies of the road/rail/sea/air networks and merges them into one
-GeoGraph, connected only at real port coordinates (bridging road<->sea and
-rail<->sea) and airport coordinates (bridging road<->air and rail<->air) -
-see the implementation plan for the full topology rationale. Road and rail
-are never merged with each other directly; they only meet transitively
-through a shared port/airport hub node.
+scaled copies of the road/rail/sea/waterway/air networks and merges them
+into one GeoGraph, connected only at real port coordinates (bridging
+road<->sea, rail<->sea and waterway<->sea) and airport coordinates
+(bridging road<->air and rail<->air) - see the implementation plan for the
+full topology rationale. Road, rail and waterway are never merged with each
+other directly; they only meet transitively through a shared port/airport
+hub node.
 
 journey_for_pair() then runs a single cheapest-path search for any two
 coordinates and decomposes the result back into real km per mode (the
@@ -42,6 +43,7 @@ COST_FACTORS = {
     "rail": config.RAIL_COST_FACTOR,
     "sea": config.SEA_COST_FACTOR,
     "air": config.AIR_COST_FACTOR,
+    "waterway": config.WATERWAY_COST_FACTOR,
 }
 
 _UNDECIDABLE_FIELDS = {
@@ -50,6 +52,7 @@ _UNDECIDABLE_FIELDS = {
     "rail_km": None,
     "sea_km": None,
     "air_km": None,
+    "waterway_km": None,
     "transfer_km": None,
     "total_km": None,
 }
@@ -59,7 +62,7 @@ _UNDECIDABLE_FIELDS = {
 class ModeRange:
     start: int  # inclusive
     end: int  # exclusive
-    mode: str  # "sea" | "road" | "rail" | "air" | "connector"
+    mode: str  # "sea" | "road" | "rail" | "air" | "waterway" | "connector"
 
 
 def _do_merge(combined, other, connection_nodes, other_mode, ranges, **kwargs):
@@ -78,7 +81,7 @@ def _do_merge(combined, other, connection_nodes, other_mode, ranges, **kwargs):
     return ranges
 
 
-def build_combined_graph(ports_list, airports_list):
+def build_combined_graph(ports_list, airports_list, inland_port_coords=()):
     """One-time, expensive construction. Returns (combined_geograph,
     mode_ranges, component_of) - component_of is a list mapping each node
     index to a connected-component id, precomputed once so journey_for_pair
@@ -88,30 +91,47 @@ def build_combined_graph(ports_list, airports_list):
     real scgraph bug).
 
     Seeded with sea (smallest network); road and rail merged in via the
-    same port coordinates (so they join the same physical port hub); air
+    same port coordinates (a river-mouth port is a real sea/river transfer
+    point); waterway merged in via port_coords PLUS inland_port_coords
+    (e.g. inland_ports.load_inland_ports() - real river/canal ports the
+    World Port Index doesn't cover, like Duisburg/Strasbourg/Mannheim/
+    Vienna's Freudenau harbour) concatenated into ONE connection-node list
+    for a single merge - merging the same waterway graph twice (once per
+    list) would duplicate its nodes/edges in combined, since each
+    merge_with_other_geograph call appends its own copy. inland_port_coords
+    defaults to empty so existing callers keep working unmodified; air
     merged in via airport coordinates (disjoint from ports - air never
     bridges directly to sea)."""
-    sea = network_graph.scale_geograph_weights(network_graph.load_sea_geograph(), config.SEA_COST_FACTOR)
+    sea = network_graph.scale_geograph_weights(
+        network_graph.exclude_arctic_edges(network_graph.load_sea_geograph()), config.SEA_COST_FACTOR
+    )
     road = network_graph.scale_geograph_weights(network_graph.load_road_geograph(), config.ROAD_COST_FACTOR)
     rail = network_graph.scale_geograph_weights(network_graph.load_rail_geograph(), config.RAIL_COST_FACTOR)
+    waterway = network_graph.scale_geograph_weights(
+        network_graph.load_waterway_geograph(), config.WATERWAY_COST_FACTOR
+    )
     air = network_graph.scale_geograph_weights(
         network_graph.build_air_geograph(airports_list), config.AIR_COST_FACTOR
     )
 
     port_coords = [[p["lat"], p["lon"]] for p in ports_list]
     airport_coords = [[a["lat"], a["lon"]] for a in airports_list]
+    waterway_coords = port_coords + [[p["lat"], p["lon"]] for p in inland_port_coords]
 
     mode_ranges = [ModeRange(0, len(sea.nodes), "sea")]
     combined = sea
     _do_merge(combined, road, port_coords, "road", mode_ranges)
     _do_merge(combined, rail, port_coords, "rail", mode_ranges)
+    _do_merge(combined, waterway, waterway_coords, "waterway", mode_ranges)
     _do_merge(combined, air, airport_coords, "air", mode_ranges)
 
     component_of = compute_components(combined.graph_object.graph)
     return combined, mode_ranges, component_of
 
 
-def load_or_build_combined_graph(ports_list, airports_list, cache_path=config.COMBINED_GRAPH_CACHE_PKL, use_cache=True):
+def load_or_build_combined_graph(
+    ports_list, airports_list, inland_port_coords=(), cache_path=config.COMBINED_GRAPH_CACHE_PKL, use_cache=True
+):
     """Like build_combined_graph, but reads/writes a pickle cache of its
     result at cache_path - turns the ~400s cold build into ~3s on every
     later invocation (measured in scripts/spike_journey_efficiency.py).
@@ -124,15 +144,15 @@ def load_or_build_combined_graph(ports_list, airports_list, cache_path=config.CO
 
     The cache is unversioned, same as JOURNEYS_PAIRS_JSONL - delete
     cache_path manually (or pass use_cache=False) after changing a
-    *_COST_FACTOR in config.py or a scgraph dataset version, since neither
-    is auto-detected."""
+    *_COST_FACTOR in config.py, a scgraph dataset version, or inland_port_coords,
+    since none of those are auto-detected."""
     if use_cache and cache_path.exists():
         with open(cache_path, "rb") as f:
             cached = pickle.load(f)
         combined = GeoGraph(graph=cached["graph"], nodes=cached["nodes"])
         return combined, cached["mode_ranges"], cached["component_of"]
 
-    combined, mode_ranges, component_of = build_combined_graph(ports_list, airports_list)
+    combined, mode_ranges, component_of = build_combined_graph(ports_list, airports_list, inland_port_coords)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     with open(cache_path, "wb") as f:
         pickle.dump(
@@ -216,7 +236,7 @@ def _edge_modes_and_km(combined, path, mode_ranges):
 
 
 def decompose_path_km(combined, path, mode_ranges):
-    totals = {"road": 0.0, "rail": 0.0, "sea": 0.0, "air": 0.0, "transfer": 0.0}
+    totals = {"road": 0.0, "rail": 0.0, "sea": 0.0, "air": 0.0, "waterway": 0.0, "transfer": 0.0}
     for mode, km in _edge_modes_and_km(combined, path, mode_ranges):
         totals[mode] += km
     return totals
@@ -284,6 +304,7 @@ def _journey_for_indices(
         "rail_km": round(totals["rail"], 1),
         "sea_km": round(totals["sea"], 1),
         "air_km": round(totals["air"], 1),
+        "waterway_km": round(totals["waterway"], 1),
         "transfer_km": round(totals["transfer"], 1),
         "total_km": round(sum(totals.values()), 1),
         "undecidable_reason": None,
@@ -292,7 +313,7 @@ def _journey_for_indices(
 
 def journey_for_pair(combined, mode_ranges, component_of, lat_a, lon_a, lat_b, lon_b):
     """Cheapest multi-modal route between two coordinates. Returns a dict
-    with mode_sequence, {road,rail,sea,air,transfer,total}_km, and
+    with mode_sequence, {road,rail,sea,air,waterway,transfer,total}_km, and
     undecidable_reason (None on success).
 
     Checks origin/destination component membership BEFORE calling
@@ -515,12 +536,12 @@ def replace_unroutable_points(points, countries, combined, road_kdtree, componen
     return out, replaced
 
 
-def prepare_role_run(countries, role_points, ports_list, airports_list, use_graph_cache=True):
+def prepare_role_run(countries, role_points, ports_list, airports_list, inland_port_coords=(), use_graph_cache=True):
     """(points, pairs, replaced_keys) for a role-legs run: builds the role
     points, replaces any that cannot reach the network (replace_unroutable_points,
     needs the graph, ~10 s from the cache), and generates the ordered leg pairs."""
     combined, mode_ranges, component_of = load_or_build_combined_graph(
-        ports_list, airports_list, use_cache=use_graph_cache
+        ports_list, airports_list, inland_port_coords, use_cache=use_graph_cache
     )
     road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
     points = build_role_points(countries, role_points)
@@ -596,7 +617,7 @@ def _build_country_node_index(combined, road_kdtree, countries):
 _worker_state = {}
 
 
-def _init_worker(ports_list, airports_list, countries):
+def _init_worker(ports_list, airports_list, countries, inland_port_coords=()):
     """Pool(initializer=...) target - runs ONCE per worker process, not per
     task, and populates module-level _worker_state so _compute_journeys_for_origin
     doesn't need to re-load anything per call. Always reads the on-disk
@@ -607,7 +628,7 @@ def _init_worker(ports_list, airports_list, countries):
     ~400s cold build (and risking several processes writing the same
     cache file at once)."""
     combined, mode_ranges, component_of = load_or_build_combined_graph(
-        ports_list, airports_list, use_cache=True
+        ports_list, airports_list, inland_port_coords, use_cache=True
     )
     road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
     node_index = _build_country_node_index(combined, road_kdtree, countries)
@@ -694,7 +715,7 @@ def _group_pairs_by_origin(pairs):
     return list(groups.values())
 
 
-def _run_journeys_parallel(pairs, ports_list, airports_list, countries_sorted, workers, jsonl_path):
+def _run_journeys_parallel(pairs, ports_list, airports_list, countries_sorted, workers, jsonl_path, inland_port_coords=()):
     """The workers>1 path for compute_all_journeys - see that function's
     docstring for the overall contract. Returns the list of failed
     (non-"no_path") records, same as the sequential path.
@@ -708,7 +729,9 @@ def _run_journeys_parallel(pairs, ports_list, airports_list, countries_sorted, w
     failed = []
     with (
         multiprocessing.Pool(
-            processes=workers, initializer=_init_worker, initargs=(ports_list, airports_list, countries_sorted)
+            processes=workers,
+            initializer=_init_worker,
+            initargs=(ports_list, airports_list, countries_sorted, inland_port_coords),
         ) as pool,
         _BatchedJsonlWriter(jsonl_path) as out,
         tqdm(total=len(pairs)) as pbar,
@@ -723,16 +746,17 @@ def _run_journeys_parallel(pairs, ports_list, airports_list, countries_sorted, w
 
 
 def compute_all_journeys(
-    countries, ports_list, airports_list, resume=True, use_graph_cache=True, workers=1, pairs=None, jsonl_path=None
+    countries, ports_list, airports_list, inland_port_coords=(), resume=True, use_graph_cache=True,
+    workers=1, pairs=None, jsonl_path=None
 ):
     """Compute journeys for all UNORDERED country pairs, checkpointing each
     result to journeys_pairs.jsonl as it's produced (resumable). Only one
     direction is stored per unordered pair - the combined graph is
     undirected/symmetric (confirmed empirically: A->B and
-    B->A give identical road/rail/sea/air/total km, differing only in
-    mode_sequence's traversal order, which postprocess.py's lookup reverses
-    for the flipped direction), so computing both directions would be
-    wasted work.
+    B->A give identical road/rail/sea/air/waterway/total km, differing only
+    in mode_sequence's traversal order, which postprocess.py's lookup
+    reverses for the flipped direction), so computing both directions would
+    be wasted work.
 
     workers=1 (default) runs sequentially in this process, exactly as
     before. workers>1 dispatches to a multiprocessing.Pool, one task per
@@ -768,7 +792,7 @@ def compute_all_journeys(
     if workers <= 1:
         print("building combined multi-modal graph (loads world_highways, world_railways, marnet - may take a few minutes)...")
         combined, mode_ranges, component_of = load_or_build_combined_graph(
-            ports_list, airports_list, use_cache=use_graph_cache
+            ports_list, airports_list, inland_port_coords, use_cache=use_graph_cache
         )
         print(f"combined graph built: {len(combined.nodes)} nodes")
         road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
@@ -804,12 +828,14 @@ def compute_all_journeys(
     else:
         print(f"warming the combined-graph cache in the main process before spawning {workers} workers...")
         combined, _mode_ranges, _component_of = load_or_build_combined_graph(
-            ports_list, airports_list, use_cache=use_graph_cache
+            ports_list, airports_list, inland_port_coords, use_cache=use_graph_cache
         )
         print(f"combined graph ready: {len(combined.nodes)} nodes")
         del combined  # only needed here to guarantee the on-disk cache is warm; each worker loads its own copy
         print(f"dispatching {len(pairs)} pairs across {workers} workers, grouped by origin country...")
-        failed = _run_journeys_parallel(pairs, ports_list, airports_list, countries_sorted, workers, jsonl_path)
+        failed = _run_journeys_parallel(
+            pairs, ports_list, airports_list, countries_sorted, workers, jsonl_path, inland_port_coords
+        )
 
     if failed:
         with open(config.FAILED_JOURNEY_PAIRS_LOG, "a", encoding="utf-8") as log:
@@ -846,7 +872,8 @@ def _write_run_stats(jsonl_path, elapsed_seconds, pairs_computed_this_run, worke
 
 
 def retry_undecidable_journeys(
-    countries, ports_list, airports_list, jsonl_path=config.JOURNEYS_PAIRS_JSONL, use_graph_cache=True
+    countries, ports_list, airports_list, inland_port_coords=(),
+    jsonl_path=config.JOURNEYS_PAIRS_JSONL, use_graph_cache=True
 ):
     """Re-process only the pairs already checkpointed as undecidable with
     "no_path", using the road-fallback retry - for retrofitting an existing
@@ -872,7 +899,7 @@ def retry_undecidable_journeys(
 
     print("building combined multi-modal graph...")
     combined, mode_ranges, component_of = load_or_build_combined_graph(
-        ports_list, airports_list, use_cache=use_graph_cache
+        ports_list, airports_list, inland_port_coords, use_cache=use_graph_cache
     )
     print(f"combined graph built: {len(combined.nodes)} nodes")
     road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
@@ -900,8 +927,8 @@ def retry_undecidable_journeys(
 
 def fold_journeys_to_nested(jsonl_path=config.JOURNEYS_PAIRS_JSONL):
     """{from: {to: {mode_sequence, road_km, rail_km, sea_km, air_km,
-    transfer_km, total_km, undecidable_reason}}} - one direction stored per
-    unordered pair (see compute_all_journeys)."""
+    waterway_km, transfer_km, total_km, undecidable_reason}}} - one
+    direction stored per unordered pair (see compute_all_journeys)."""
     nested = {}
     with open(jsonl_path, encoding="utf-8") as f:
         for line in f:

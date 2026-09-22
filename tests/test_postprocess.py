@@ -39,6 +39,7 @@ def test_journey_bidirectional_lookup_reverses_mode_sequence():
                 "rail_km": 20.0,
                 "sea_km": 300.0,
                 "air_km": 0.0,
+                "waterway_km": 0.0,
                 "transfer_km": 0.0,
                 "total_km": 330.0,
                 "undecidable_reason": None,
@@ -71,7 +72,7 @@ def test_role_rows_cover_all_legs_transpose_p_to_c_and_use_within_country_table(
         "AA": {"alpha_3": "AAA", "name": "A", "area_km2": 10000.0},
         "BB": {"alpha_3": "BBB", "name": "B", "area_km2": 10000.0},
     }
-    ok = {"mode_sequence": "road,sea", "road_km": 10.0, "rail_km": 0.0, "sea_km": 90.0, "air_km": 0.0, "transfer_km": 0.0, "total_km": 100.0, "undecidable_reason": None}
+    ok = {"mode_sequence": "road,sea", "road_km": 10.0, "rail_km": 0.0, "sea_km": 90.0, "air_km": 0.0, "waterway_km": 0.0, "transfer_km": 0.0, "total_km": 100.0, "undecidable_reason": None}
     nested = {"AA|cultivation": {"BB|processing": ok, "BB|consumption": ok}, "AA|processing": {"BB|consumption": ok},
               "BB|cultivation": {"AA|processing": ok, "AA|consumption": ok}, "BB|processing": {"AA|consumption": ok}}
     within = {("AA", "cultivation", "processing"): {"mean_gc_km": 100.0, "source": "raster"},

@@ -48,3 +48,40 @@ def test_airports_without_a_role_default_to_hubs_and_weights_use_air_circuity():
     expected = 111.19 * config.AIR_CIRCUITY_FACTOR  # 1 degree of longitude at the equator, km
     assert abs(graph[0][1] - expected) < 0.5
     assert graph[0][1] == graph[1][0]
+
+
+def test_arctic_exclusion_box_covers_the_northern_sea_route():
+    assert network_graph.in_arctic_exclusion_box(77.7, 104.3)  # Cape Chelyuskin area (Kara/Laptev)
+    assert network_graph.in_arctic_exclusion_box(68.5, -175.0)  # Bering Strait approach, across the antimeridian
+
+
+def test_arctic_exclusion_box_leaves_the_ice_free_norwegian_coast_open():
+    assert not network_graph.in_arctic_exclusion_box(69.65, 18.96)  # Tromso
+    assert not network_graph.in_arctic_exclusion_box(68.97, 33.08)  # Murmansk
+    assert not network_graph.in_arctic_exclusion_box(71.17, 25.78)  # Nordkapp
+
+
+def test_arctic_exclusion_box_leaves_lower_latitudes_open_everywhere():
+    assert not network_graph.in_arctic_exclusion_box(60.0, 100.0)
+    assert not network_graph.in_arctic_exclusion_box(-10.0, 100.0)
+
+
+def test_exclude_arctic_edges_removes_only_edges_touching_the_box():
+    from scgraph.geograph import GeoGraph
+
+    nsr = [77.7, 104.3]  # excluded
+    tromso = [69.65, 18.96]  # kept
+    atlantic = [40.0, -30.0]  # kept
+    nodes = [nsr, tromso, atlantic]
+    graph = [
+        {1: 500.0, 2: 4000.0},
+        {0: 500.0, 2: 3000.0},
+        {0: 4000.0, 1: 3000.0},
+    ]
+    result = network_graph.exclude_arctic_edges(GeoGraph(graph=graph, nodes=nodes))
+
+    assert result.graph_object.graph[0] == {}  # excluded node has no outgoing edges
+    assert 0 not in result.graph_object.graph[1]  # and no incoming edges from the others
+    assert 0 not in result.graph_object.graph[2]
+    assert result.graph_object.graph[1] == {2: 3000.0}  # untouched edge between the two kept nodes
+    assert result.nodes == nodes  # no reindexing

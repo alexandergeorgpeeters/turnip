@@ -7,7 +7,7 @@ import pytest
 
 _SCRIPTS = Path(__file__).parents[1] / "scripts"
 sys.path.insert(0, str(_SCRIPTS))  # the figure script imports plot_role_points_figure from its own folder
-_SPEC = importlib.util.spec_from_file_location("plot_coffee_journey_figure", _SCRIPTS / "plot_coffee_journey_figure.py")
+_SPEC = importlib.util.spec_from_file_location("plot_product_journey_figure", _SCRIPTS / "plot_product_journey_figure.py")
 fig = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(fig)  # matplotlib is imported lazily inside main()
 
@@ -65,3 +65,48 @@ def test_polyline_midpoint_is_at_half_the_arc_length():
     xy = np.array([[0.0, 0.0], [10.0, 0.0], [10.0, 30.0]])  # total length 40 -> the middle is 20 along
     point, direction = fig.polyline_midpoint(xy)
     assert point == pytest.approx([10.0, 10.0]) and direction == pytest.approx([0.0, 1.0])
+
+
+def test_seam_boxes_leave_a_gap_at_the_far_meridian_of_the_projection():
+    (east, west) = fig.seam_boxes(160.0)  # far meridian of a lon_0=160 map: -20
+    assert east[0] == pytest.approx(-19.9) and east[2] == 180.0
+    assert west[0] == -180.0 and west[2] == pytest.approx(-20.1)
+    east, west = fig.seam_boxes(-32.0)  # seam at 148: still two boxes that leave a gap there
+    assert east[0] == pytest.approx(148.1) and west[2] == pytest.approx(147.9)
+
+
+def _leg(modes_coords, start, end):
+    return {
+        "segments": [{"mode": m, "km": 1.0, "coords": c} for m, c in modes_coords],
+        "approach_start": [start, modes_coords[0][1][0]],
+        "approach_end": [modes_coords[-1][1][-1], end],
+    }
+
+
+def test_stop_geometry_picks_the_road_next_to_each_stop_and_dedupes_the_shared_port():
+    leg1 = _leg([("road", [[0, 0], [0, 1]]), ("sea", [[0, 1], [5, 5]]), ("rail", [[5, 5], [5, 6]])], (0, -0.1), (5, 6.1))
+    leg2 = _leg([("rail", [[5, 6], [5, 5]]), ("sea", [[5, 5], [9, 9]]), ("road", [[9, 9], [9, 10]])], (5, 6.1), (9, 10.1))
+    legs = [leg1, leg2]
+
+    first = fig.stop_geometry(legs, 0)
+    assert [s["mode"] for s in first["segments"]] == ["road"] and first["ports"] == [[0, 1]]
+
+    middle = fig.stop_geometry(legs, 1)
+    assert [s["mode"] for s in middle["segments"]] == ["rail", "rail"]  # arrival by rail, departure by rail
+    assert middle["ports"] == [[5, 5]]  # both legs use the same port node: listed once
+    assert len(middle["approaches"]) == 2
+
+    last = fig.stop_geometry(legs, 2)
+    assert [s["mode"] for s in last["segments"]] == ["road"] and last["ports"] == [[9, 9]]
+
+
+def test_stop_geometry_without_a_mode_change_has_no_port():
+    leg = _leg([("road", [[0, 0], [0, 1]])], (0, 0), (0, 1))
+    assert fig.stop_geometry([leg, leg], 0)["ports"] == []
+
+
+def test_every_preset_has_windows_for_its_countries_and_valid_layout():
+    for name, preset in fig.JOURNEYS.items():
+        assert len(preset["stops"]) == 3 and preset["layout"] in ("right", "bottom"), name
+        for code, _ in preset["stops"]:
+            assert code in fig.COUNTRY_WINDOWS, (name, code)
