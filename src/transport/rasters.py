@@ -67,24 +67,53 @@ def ensure_extracted():
             z.extractall(config.EXTRACTED_DIR)
 
 
-def load_cropland_ha():
-    """Sum of config.CROPGRIDS_VARIABLE over every crop file, as a north-up
-    (N_LAT, N_LON) float64 array in hectares. CROPGRIDS marks missing cells
-    with -1 (unmasked in the netCDF), so anything <= 0 counts as no crop."""
+def _crop_name_from_path(path):
+    """"CROPGRIDSv1.08_coffee.nc" -> "coffee"."""
+    return path.stem.removeprefix("CROPGRIDSv1.08_")
+
+
+def _load_one_crop_file(path):
+    """One CROPGRIDS crop layer as a north-up (N_LAT, N_LON) float64 array in
+    hectares. CROPGRIDS marks missing cells with -1 (unmasked in the
+    netCDF), so anything <= 0 counts as no crop; the netCDF stores latitude
+    south-to-north, so it's flipped to north-up."""
     import netCDF4
 
-    total = np.zeros((N_LAT, N_LON), dtype="float64")
+    with netCDF4.Dataset(path) as d:
+        lat = d["lat"][:]
+        if not lat[0] < lat[-1]:
+            raise ValueError(f"{path.name}: expected south-to-north latitudes")
+        values = np.ma.filled(d[config.CROPGRIDS_VARIABLE][:], 0).astype("float64")
+    return np.flipud(np.where(values > 0, values, 0.0))
+
+
+def _crop_files():
     files = sorted(_cropgrids_dir().glob("CROPGRIDSv1.08_*.nc"))
     if not files:
         raise FileNotFoundError(f"no CROPGRIDS crop files under {_cropgrids_dir()}")
-    for path in files:
-        with netCDF4.Dataset(path) as d:
-            lat = d["lat"][:]
-            if not lat[0] < lat[-1]:
-                raise ValueError(f"{path.name}: expected south-to-north latitudes")
-            values = np.ma.filled(d[config.CROPGRIDS_VARIABLE][:], 0).astype("float64")
-        total += np.where(values > 0, values, 0.0)
-    return np.flipud(total)
+    return files
+
+
+def load_cropland_ha():
+    """Sum of config.CROPGRIDS_VARIABLE over every crop file, as a north-up
+    (N_LAT, N_LON) float64 array in hectares."""
+    total = np.zeros((N_LAT, N_LON), dtype="float64")
+    for path in _crop_files():
+        total += _load_one_crop_file(path)
+    return total
+
+
+def iter_cropland_by_crop():
+    """Yields (crop_name, north-up (N_LAT, N_LON) float64 array in hectares),
+    one CROPGRIDS crop file (174 today) at a time - for per-crop cultivation
+    points (see country_points.compute_cultivation_by_crop_table). A
+    GENERATOR, deliberately not a {crop_name: array} dict of all of them at
+    once: 174 arrays at (3600, 7200) float64 would be ~36 GB held
+    simultaneously. Reuses _load_one_crop_file, the exact same read/
+    validate/flip logic load_cropland_ha's summed loader uses, so the two
+    can never silently drift apart."""
+    for path in _crop_files():
+        yield _crop_name_from_path(path), _load_one_crop_file(path)
 
 
 def tif_alignment(transform, factor):

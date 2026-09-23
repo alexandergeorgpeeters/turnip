@@ -111,6 +111,92 @@ def test_compute_role_tables_is_reproducible():
     assert first == second
 
 
+def _synthetic_crop_tables(**kwargs):
+    countries = [
+        {"alpha_2": "AA", "lat": 89.0, "lon": 0.0},
+        {"alpha_2": "BB", "lat": 89.5, "lon": 30.0},
+    ]
+    country = np.zeros((ROWS, rasters.N_LON), dtype="int16")
+    country[0:20, 3500:3700] = 1  # country AA: a 20 x 200 cell block
+    country[30, 4000:4002] = 2  # country BB: two cells
+    processing = _grid()
+    processing[0:20, 3650:3700] = 1.0  # east end of AA
+    consumption = _grid()
+    consumption[0:20, 3500:3700] = 1.0  # all of AA
+    grids = {"country": country, "processing": processing, "consumption": consumption}
+
+    coffee = _grid()
+    coffee[0:20, 3500:3550] = 1.0  # AA has plenty of coffee (west end); BB has none
+    wheat = _grid()
+    wheat[30, 4000:4002] = 1.0  # BB has only 2 weighted cells (< min_cells); AA has none
+    crop_grids = [("coffee", coffee), ("wheat", wheat)]
+
+    return countries, grids, country_points.compute_cultivation_by_crop_table(
+        countries, grids, crop_grids, sample_size=400, candidate_size=200, seed=7, min_cells=5, **kwargs
+    )
+
+
+def test_compute_cultivation_by_crop_table_points_and_fallbacks():
+    countries, grids, (points, within) = _synthetic_crop_tables()
+    by_key = {(r["alpha_2"], r["crop"]): r for r in points}
+    assert len(points) == 4  # 2 countries x 2 crops
+
+    coffee_aa = by_key[("AA", "coffee")]
+    assert coffee_aa["source"] == "raster_medoid"
+    assert -180 + 0.05 * 3500 <= coffee_aa["lon"] <= -180 + 0.05 * 3550  # medoid inside the weighted block
+
+    # BB's wheat has 2 weighted cells (< min_cells) -> centroid fallback
+    wheat_bb = by_key[("BB", "wheat")]
+    assert wheat_bb["source"] == "centroid_fallback" and wheat_bb["lat"] == 89.5 and wheat_bb["n_cells"] == 2
+    # AA has zero weighted wheat cells at all -> also a fallback, with n_cells=0
+    wheat_aa = by_key[("AA", "wheat")]
+    assert wheat_aa["source"] == "centroid_fallback" and wheat_aa["n_cells"] == 0
+    coffee_bb = by_key[("BB", "coffee")]
+    assert coffee_bb["source"] == "centroid_fallback" and coffee_bb["n_cells"] == 0
+
+    within_by_key = {(r["alpha_2"], r["crop"], r["role_b"]): r for r in within}
+    assert len(within) == 8  # 2 countries x 2 crops x 2 roles (processing, consumption)
+    cp = within_by_key[("AA", "coffee", "processing")]
+    assert cp["source"] == "raster" and cp["mean_gc_km"] > 0
+    # BB's wheat cultivation is a centroid fallback -> its within-country rows fall back too
+    assert within_by_key[("BB", "wheat", "processing")]["source"] == "disk_fallback"
+    assert within_by_key[("BB", "wheat", "processing")]["mean_gc_km"] is None
+
+
+def test_compute_cultivation_by_crop_table_is_reproducible():
+    _, _, first = _synthetic_crop_tables()
+    _, _, second = _synthetic_crop_tables()
+    assert first == second
+
+
+def test_compute_cultivation_by_crop_table_gives_different_crops_independent_samples():
+    # two crops sharing the EXACT same weighted cells must still land on
+    # different medoid draws (a shared crop-index seed component would make
+    # them numerically identical, silently duplicating "independent" crops).
+    countries = [{"alpha_2": "AA", "lat": 89.0, "lon": 0.0}]
+    country = np.zeros((ROWS, rasters.N_LON), dtype="int16")
+    country[0:5, 3500:3520] = 1
+    grids = {"country": country, "processing": _grid(), "consumption": _grid()}
+    same_shape = _grid()
+    same_shape[0:5, 3500:3520] = 1.0
+    crop_grids = [("crop_a", same_shape), ("crop_b", same_shape.copy())]
+
+    points, _ = country_points.compute_cultivation_by_crop_table(
+        countries, grids, crop_grids, sample_size=400, candidate_size=200, seed=7, min_cells=5
+    )
+    by_crop = {r["crop"]: r for r in points}
+    assert (by_crop["crop_a"]["lat"], by_crop["crop_a"]["lon"]) != (by_crop["crop_b"]["lat"], by_crop["crop_b"]["lon"])
+
+
+def test_cultivation_by_crop_tables_round_trip_through_csv(tmp_path):
+    _, _, (points, within) = _synthetic_crop_tables()
+    p, w = tmp_path / "cultivation_by_crop.csv", tmp_path / "within_by_crop.csv"
+    country_points.write_cultivation_by_crop_tables(points, within, p, w)
+    loaded_points = country_points.load_cultivation_by_crop_points(p)
+    assert loaded_points[("AA", "coffee")]["source"] == "raster_medoid"
+    assert loaded_points[("BB", "wheat")]["source"] == "centroid_fallback"
+
+
 def test_tables_round_trip_through_csv(tmp_path):
     _, _, (points, within) = _synthetic_tables()
     p, w = tmp_path / "points.csv", tmp_path / "within.csv"

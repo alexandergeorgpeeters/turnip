@@ -36,3 +36,10 @@ def test_block_sum_preserves_mass_and_zeroes_nodata():
     assert out.shape == (2, 2)
     assert out.sum() == pytest.approx(np.arange(1, 36).sum())
     assert out[0, 0] == pytest.approx(a[0:3, 0:3].clip(0).sum())
+
+
+def test_crop_name_from_path_strips_the_cropgrids_prefix():
+    from pathlib import Path
+
+    assert rasters._crop_name_from_path(Path("CROPGRIDSv1.08_coffee.nc")) == "coffee"
+    assert rasters._crop_name_from_path(Path("/some/dir/CROPGRIDSv1.08_sugarbeet.nc")) == "sugarbeet"

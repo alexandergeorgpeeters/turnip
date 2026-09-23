@@ -345,6 +345,25 @@ giving `config.PRODUCT_CLASSES`'s 6 urgency×temperature classes, all peers
   graph size in the installed `scgraph`, see the same section). Still needs
   either an on-demand path (the webapp below), a handful of crop groups
   instead of all ~174, or a genuinely faster shortest-path implementation.
+  **Phase 1 of a full implementation plan is now built but deliberately NOT
+  run** (the points layer only - no journey-stage/CLI/output wiring yet):
+  `country_points.compute_cultivation_by_crop_table` computes one weighted
+  medoid per (country, crop) plus per-crop within-country distances,
+  reusing `compute_role_tables`' exact sampler/seeding building blocks (with
+  a real per-crop seed offset - the figure script's ad hoc preview hardcodes
+  one placeholder, which would silently duplicate draws across crops if
+  reused for more than one at a time); `rasters.iter_cropland_by_crop`
+  yields the 174 CROPGRIDS layers one at a time (a generator, not a dict -
+  all 174 held at once would be ~36 GB). Runnable scripts, both untried
+  against real data: `scripts/compute_cultivation_by_crop.py` writes
+  `cultivation_points_by_crop.csv` and `within_country_distances_by_crop.csv`;
+  `scripts/spike_cultivation_by_crop_diagnostic.py` is a cheap
+  (minutes, no sampling) tally of how many (country, crop) pairs actually
+  clear `POINT_MIN_WEIGHTED_CELLS` versus falling back to the centroid - the
+  one number that turns the ~12-15h/~35h serial runtime estimate for the
+  journey stage into a real one. Still to build: journey-engine keys
+  (`"XX|cultivation|crop"`), `build_role_points`/`prepare_role_run`
+  changes, the by-crop output CSV and CLI mode.
 - **More than one representative point per country and role (K>1).** Spike
   first: K=1 vs K=5 on the ~20 largest countries, adopt only where the
   distances move.

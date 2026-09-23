@@ -237,12 +237,8 @@ def polyline_midpoint(xy):
 
 def crop_grid(crop):
     """CROPGRIDS harvested area (ha) of one crop on the north-up 0.05 deg grid."""
-    import netCDF4
-
     path = config.EXTRACTED_DIR / "CROPGRIDSv1.08_NC_maps" / f"CROPGRIDSv1.08_{crop}.nc"
-    with netCDF4.Dataset(path) as d:
-        values = np.ma.filled(d[config.CROPGRIDS_VARIABLE][:], 0).astype("float64")
-    return np.flipud(np.where(values > 0, values, 0.0))
+    return rasters._load_one_crop_file(path)
 
 
 def crop_point(country_grid, crop, country_idx):
