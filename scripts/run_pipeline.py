@@ -13,6 +13,12 @@ Usage:
     python scripts/run_pipeline.py --stage journey --product-class all --workers 8            # all 6 classes
     python scripts/run_pipeline.py --stage postprocess --product-class all                    # -> transport_distances_by_class.csv
     (--product-class is centroid-legs only for now - not yet supported with --legs roles)
+
+Per-crop cultivation (one cultivation point per country AND crop instead of one all-crops point; needs
+`python scripts/compute_cultivation_by_crop.py` first, a big one-off computation):
+    python scripts/run_pipeline.py --stage journey --legs roles --cultivation by-crop --crops coffee --workers 4   # smoke test, one crop
+    python scripts/run_pipeline.py --stage journey --legs roles --cultivation by-crop --workers 8                  # all crops - hours
+    python scripts/run_pipeline.py --stage postprocess --legs roles --cultivation by-crop                          # -> data/output/transport_distances_by_role_crop/<crop>.csv
 """
 
 import argparse
@@ -54,8 +60,70 @@ def run_points(use_cache):
           f"within-country rows in {time.time() - t:.0f}s")
 
 
-def run_journey(resume, use_graph_cache, workers, legs="centroid", product_class=None):
+def _parse_crops(crops):
+    """"coffee,cocoa" -> ["coffee", "cocoa"]; None stays None (every crop)."""
+    return [c.strip() for c in crops.split(",") if c.strip()] if crops else None
+
+
+def _check_by_crop_args(legs, cultivation, crops):
+    if cultivation == "by-crop" and legs != "roles":
+        raise ValueError("--cultivation by-crop only applies to --legs roles")
+    if crops and cultivation != "by-crop":
+        raise ValueError("--crops only applies to --cultivation by-crop")
+
+
+def run_journey_by_crop(countries, ports_list, airports_list, inland_port_list, resume, use_graph_cache, workers, crops):
+    """Per-crop role legs: cultivation points per (country, crop) from
+    data/raw/cultivation_points_by_crop.csv (scripts/compute_cultivation_by_crop.py).
+    Sharded by origin country - see journey.compute_all_journeys' sharded
+    mode for why (~21M pairs can't be one list / one checkpoint)."""
+    if not config.CULTIVATION_POINTS_BY_CROP_CSV.exists():
+        raise FileNotFoundError(
+            f"{config.CULTIVATION_POINTS_BY_CROP_CSV} not found - run scripts/compute_cultivation_by_crop.py first"
+        )
+    role_points = country_points.load_role_points()
+    cultivation_by_crop = country_points.load_cultivation_by_crop_points()
+    origins, destinations, alias, replaced = journey.prepare_role_crop_run(
+        countries, role_points, cultivation_by_crop, ports_list, airports_list, inland_port_list,
+        use_graph_cache=use_graph_cache, crops=crops,
+    )
+    shard_dir = config.CROP_ROLE_JOURNEYS_DIR
+    journey.write_point_aliases(shard_dir, alias, replaced)
+    shards, total_pairs = journey.crop_role_shards(origins, destinations, shard_dir)
+    print(f"{len(origins)} distinct cultivation origins ({len(alias)} crop points collapsed onto a coordinate-identical "
+          f"one), {len(destinations)} destinations, {len(shards)} shards, {total_pairs} between-country journeys "
+          f"({len(replaced)} points replaced by their centroid, unreachable from the network)")
+    journey.compute_all_journeys(
+        origins + destinations, ports_list, airports_list, inland_port_list, resume=resume,
+        use_graph_cache=use_graph_cache, workers=workers, shards=shards,
+        shard_path_for=lambda record: journey.crop_shard_path(shard_dir, record), total_pairs=total_pairs,
+    )
+
+
+def run_postprocess_by_crop(crops):
+    """One CSV per crop in config.OUTPUT_ROLE_CROP_DIR, streamed shard by shard."""
+    if not config.CULTIVATION_POINTS_BY_CROP_CSV.exists() or not config.CROP_ROLE_JOURNEYS_DIR.exists():
+        print("no per-crop journeys found. Run --stage journey --legs roles --cultivation by-crop first.")
+        return
+    alias, _replaced = journey.load_point_aliases(config.CROP_ROLE_JOURNEYS_DIR)
+    within_by_crop = (
+        country_points.load_within_by_crop() if config.WITHIN_COUNTRY_BY_CROP_CSV.exists() else {}
+    )
+    if not within_by_crop:
+        print("WARNING: no within-country-by-crop table - same-country legs fall back to the disk formula")
+    summary = postprocess.write_role_crop_outputs(
+        postprocess.load_countries_lookup(), country_points.load_cultivation_by_crop_points(), alias, within_by_crop,
+        config.CROP_ROLE_JOURNEYS_DIR, config.OUTPUT_ROLE_CROP_DIR, crops,
+    )
+    if summary["missing"]:
+        print(f"WARNING: {summary['missing']} journeys missing from the checkpoint (e.g. {summary['missing_examples'][:3]}) "
+              f"- journey stage may not have finished; those rows have undecidable_reason 'not_computed'")
+    print(f"wrote {summary['rows']} rows for {summary['crops']} crops to {config.OUTPUT_ROLE_CROP_DIR}")
+
+
+def run_journey(resume, use_graph_cache, workers, legs="centroid", product_class=None, cultivation="all-crops", crops=None):
     product_class = product_class or config.DEFAULT_PRODUCT_CLASS
+    _check_by_crop_args(legs, cultivation, crops)
     # Product classes are scoped to the centroid run for now: 3 role legs x
     # 6 classes would be 18 separate journey computations, a combinatorial
     # jump not worth taking before the single-dimension version is proven
@@ -69,6 +137,10 @@ def run_journey(resume, use_graph_cache, workers, legs="centroid", product_class
     inland_port_list = inland_ports.load_inland_ports(existing_ports=ports_list)
     print(f"{len(countries)} countries, {len(ports_list)} ports, {len(inland_port_list)} inland ports, "
           f"{len(airports_list)} airports")
+    if legs == "roles" and cultivation == "by-crop":
+        run_journey_by_crop(countries, ports_list, airports_list, inland_port_list, resume, use_graph_cache, workers,
+                            _parse_crops(crops))
+        return
     if legs == "roles":
         role_points = country_points.load_role_points()
         points, pairs, replaced = journey.prepare_role_run(
@@ -102,10 +174,15 @@ def run_journey(resume, use_graph_cache, workers, legs="centroid", product_class
         journey.write_journeys_raw(nested, raw_path)
 
 
-def run_postprocess(legs="centroid", product_class=None):
+def run_postprocess(legs="centroid", product_class=None, cultivation="all-crops", crops=None):
     product_class = product_class or config.DEFAULT_PRODUCT_CLASS
+    _check_by_crop_args(legs, cultivation, crops)
     if legs == "roles" and product_class != config.DEFAULT_PRODUCT_CLASS:
         raise ValueError("--product-class is not supported with --legs roles yet - see ROADMAP.md")
+
+    if legs == "roles" and cultivation == "by-crop":
+        run_postprocess_by_crop(_parse_crops(crops))
+        return
 
     countries_lookup = postprocess.load_countries_lookup()
     if legs == "roles":
@@ -164,6 +241,18 @@ if __name__ == "__main__":
         "applied on top of the same shared real-km graph. all: every class in one invocation. Centroid legs only "
         "for now.",
     )
+    parser.add_argument(
+        "--cultivation", choices=["all-crops", "by-crop"], default="all-crops",
+        help="Only with --legs roles. all-crops (default): one cultivation point per country from the summed crop "
+        "layer. by-crop: one point per country AND crop (data/raw/cultivation_points_by_crop.csv, from "
+        "scripts/compute_cultivation_by_crop.py); sharded checkpoints in data/raw/journeys_role_crop/ and one output "
+        "CSV per crop in data/output/transport_distances_by_role_crop/. Hours of compute at full size.",
+    )
+    parser.add_argument(
+        "--crops", default=None,
+        help="Only with --cultivation by-crop: comma-separated crop names (CROPGRIDS file names, e.g. coffee,cocoa) "
+        "to restrict the run to - the way to smoke-test before committing to all ~174.",
+    )
     args = parser.parse_args()
 
     if args.stage in ("country_list", "all"):
@@ -173,7 +262,7 @@ if __name__ == "__main__":
     if args.stage in ("journey", "all"):
         run_journey(
             resume=not args.no_resume, use_graph_cache=not args.no_graph_cache, workers=args.workers,
-            legs=args.legs, product_class=args.product_class,
+            legs=args.legs, product_class=args.product_class, cultivation=args.cultivation, crops=args.crops,
         )
     if args.stage in ("postprocess", "all"):
-        run_postprocess(legs=args.legs, product_class=args.product_class)
+        run_postprocess(legs=args.legs, product_class=args.product_class, cultivation=args.cultivation, crops=args.crops)

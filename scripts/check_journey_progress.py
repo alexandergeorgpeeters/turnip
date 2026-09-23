@@ -10,6 +10,7 @@ Read-only - safe to run repeatedly from a second terminal while
 Usage: python scripts/check_journey_progress.py                              # config.DEFAULT_PRODUCT_CLASS
        python scripts/check_journey_progress.py --product-class bulk_ambient
        python scripts/check_journey_progress.py --legs roles                 # cultivation/processing/consumption run
+       python scripts/check_journey_progress.py --legs roles --cultivation by-crop   # per-crop run (sharded)
 """
 
 import argparse
@@ -20,6 +21,26 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
 from transport import config, country_list  # noqa: E402
+
+
+def main_by_crop():
+    """Per-crop role run: one checkpoint shard per origin country. The analytic
+    total isn't known without loading the points, so this reports what is
+    checkpointed (a line count per shard - no JSON parse, ~21M lines at full
+    size) rather than a percentage."""
+    shard_dir = config.CROP_ROLE_JOURNEYS_DIR
+    shards = sorted(shard_dir.glob("*.jsonl")) if shard_dir.exists() else []
+    if not shards:
+        print(f"no shards in {shard_dir} - no per-crop run has started (or the folder was moved/deleted).")
+        return
+    total = 0
+    for shard in shards:
+        with open(shard, "rb") as f:
+            total += sum(1 for line in f if line.strip())
+    print(f"{total} pairs checkpointed across {len(shards)} shards (origin countries) in {shard_dir}")
+    if config.JOURNEY_RUN_STATS_JSON.exists():
+        with open(config.JOURNEY_RUN_STATS_JSON, encoding="utf-8") as f:
+            print(f"last completed run: {json.dumps(json.load(f), indent=2)}")
 
 
 def main(legs="centroid", product_class=None):
@@ -60,5 +81,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--legs", choices=["centroid", "roles"], default="centroid")
     parser.add_argument("--product-class", choices=list(config.PRODUCT_CLASSES), default=None)
+    parser.add_argument("--cultivation", choices=["all-crops", "by-crop"], default="all-crops")
     args = parser.parse_args()
-    main(args.legs, args.product_class)
+    if args.legs == "roles" and args.cultivation == "by-crop":
+        main_by_crop()
+    else:
+        main(args.legs, args.product_class)

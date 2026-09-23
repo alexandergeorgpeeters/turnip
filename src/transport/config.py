@@ -337,6 +337,18 @@ ROLE_JOURNEYS_PAIRS_JSONL = RAW_DIR / "journeys_role_pairs.jsonl"
 ROLE_JOURNEYS_RAW_JSON = RAW_DIR / "journeys_role_raw.json"
 OUTPUT_ROLE_CSV = OUTPUT_DIR / "transport_distances_by_role.csv"
 
+# Per-crop role run (--legs roles --cultivation by-crop): only the legs that
+# ORIGINATE at a crop-specific cultivation point are routed - processing ->
+# consumption doesn't involve a crop (it's in OUTPUT_ROLE_CSV already) and
+# P->C is C->P read backwards. Checkpoints are one JSONL per ORIGIN COUNTRY
+# in CROP_ROLE_JOURNEYS_DIR (the whole run is ~21M pairs, far too big for one
+# checkpoint/resume-key set - see journey.compute_all_journeys' sharded mode),
+# and the output is one CSV per crop in OUTPUT_ROLE_CROP_DIR (~181k rows each).
+# Both are gitignored: multi-GB, regenerable.
+CROP_ROLE_LEGS = (("cultivation", "processing"), ("cultivation", "consumption"))
+CROP_ROLE_JOURNEYS_DIR = RAW_DIR / "journeys_role_crop"
+OUTPUT_ROLE_CROP_DIR = OUTPUT_DIR / "transport_distances_by_role_crop"
+
 # No per-class graph cache: every class shares COMBINED_GRAPH_CACHE_PKL's
 # real-km graph and applies its own cost factors in memory on top of it
 # (journey.load_or_build_combined_graph/scale_combined_graph) - see the

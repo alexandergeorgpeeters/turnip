@@ -450,6 +450,19 @@ python scripts/plot_role_points_figure.py [--preset in_br_ng]            # docs/
 python scripts/plot_product_journey_figure.py --journey all             # docs/figures/*_journey_*.png (+ .svg)
 ```
 
+Per-crop cultivation (optional, big - see `ROADMAP.md` for the sizes and the
+estimate; one cultivation point per country **and crop** instead of one
+all-crops point, so every cultivation-origin leg is routed per crop):
+
+```
+python scripts/spike_cultivation_by_crop_diagnostic.py                   # minutes: how many (country, crop) pairs are real vs centroid fallback
+python scripts/compute_cultivation_by_crop.py                            # hours: 174 crops x 246 countries -> cultivation_points_by_crop.csv (+ within-country table)
+python scripts/run_pipeline.py --stage journey --legs roles --cultivation by-crop --crops coffee --workers 4   # smoke test, one crop
+python scripts/run_pipeline.py --stage journey --legs roles --cultivation by-crop --workers 8                  # all crops - sharded per origin country, resumable
+python scripts/run_pipeline.py --stage postprocess --legs roles --cultivation by-crop   # -> data/output/transport_distances_by_role_crop/<crop>.csv
+python scripts/check_journey_progress.py --legs roles --cultivation by-crop            # checkpointed pairs per run, from a second terminal
+```
+
 Product classes (see the section above) — all 6 `PRODUCT_CLASSES` share the
 SAME real-km combined graph; each class's generalized cost factors are
 applied to it in memory (seconds), so there's no extra multi-minute build

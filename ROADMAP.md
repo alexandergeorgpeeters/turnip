@@ -384,8 +384,35 @@ giving `config.PRODUCT_CLASSES`'s 6 urgency×temperature classes, all peers
   resume-key set (`_load_existing_keys`), the JSONL checkpoint (~5 GB) and
   `fold_journeys_to_nested` (a ~21M-record dict) would each need
   redesigning - that is the Phase 3 output/scale work, not just a CSV
-  column. Still to build: the by-crop output CSV and CLI mode, plus that
-  scale redesign.
+  column.
+  **Phase 3 (scale-safe compute and output) is built, also not yet run**
+  (`--legs roles --cultivation by-crop [--crops coffee,cocoa]`, needs
+  `scripts/compute_cultivation_by_crop.py` first):
+  - *Coordinate dedup* (`journey.dedupe_points_by_coordinates`): points with
+    the same (country, role, lat, lon) collapse onto the first one; the
+    alias map is stored in `data/raw/journeys_role_crop/_point_aliases.json`
+    (merged across runs). Crops that fell back to a country's centroid are
+    routed and checkpointed once - this removes their duplicate lookups,
+    which node clustering alone could not.
+  - *Sharded compute* (`compute_all_journeys(..., shards=, shard_path_for=,
+    total_pairs=)`): one checkpoint per origin country, one graph load and
+    one Pool for all shards, resume keys and pair lists only ever held for
+    one shard. Only cultivation-origin legs are routed (`config.CROP_ROLE_LEGS`);
+    processing -> consumption stays in the classic role output and P->C is C->P
+    reversed. No raw-JSON step: nothing folds ~21M records into one dict.
+  - *Streaming output* (`postprocess.write_role_crop_outputs`): one CSV per
+    crop in `data/output/transport_distances_by_role_crop/` (~181k rows each),
+    written while reading one shard at a time; same-country legs use each
+    crop's own within-country entry, journeys missing from the checkpoint
+    become `not_computed` rows (distinct from `no_path`).
+  - Both new folders are gitignored (multi-GB, regenerable).
+  Refined estimate, once `scripts/spike_cultivation_by_crop_diagnostic.py`
+  gives R (the real, non-fallback (country, crop) pairs): distinct origins
+  ~R + 246; ~13 h serial / ~1.7 h at 8 workers for R = 10k, ~26 h / ~3.3 h
+  for R = 20k, ~54 h / ~7 h if all 42k are real, plus ~1-6 h for the points
+  computation and ~15-25 min to write the CSVs. Combining with the 6 product
+  classes would multiply the journey part by 6 (role legs still take no
+  `cost_factors`).
 - **More than one representative point per country and role (K>1).** Spike
   first: K=1 vs K=5 on the ~20 largest countries, adopt only where the
   distances move.

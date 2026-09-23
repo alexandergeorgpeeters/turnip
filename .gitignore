@@ -11,7 +11,11 @@ data/raw/journeys_role_pairs.jsonl
 data/raw/journeys_role_raw.json
 data/raw/journeys_pairs_*.jsonl
 data/raw/journeys_raw_*.json
+data/raw/journeys_role_crop/
 data/raw/*.bak
+
+# Per-crop role output: one CSV per crop, ~4 GB in total - regenerable
+data/output/transport_distances_by_role_crop/
 data/raw/combined_graph_cache.pkl
 
 # Per-run diagnostics (regenerated every run, not meaningful to track in git)

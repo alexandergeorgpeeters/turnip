@@ -1,3 +1,6 @@
+import csv
+import json
+
 from transport import config, postprocess
 
 
@@ -148,3 +151,111 @@ def test_class_rows_cover_every_product_class_and_country_pair():
     expected_km = postprocess.compute_self_distance(10000.0)["road"]
     assert all(r["journey_road_km"] == expected_km for r in self_rows.values())
     assert self_rows["bulk_ambient"]["journey_total_cost_eur_per_tonne"] != self_rows["fresh_refrigerated"]["journey_total_cost_eur_per_tonne"]
+
+
+def _journey(mode_sequence, total_km, **modes):
+    base = {"road_km": 0.0, "rail_km": 0.0, "sea_km": 0.0, "air_km": 0.0, "waterway_km": 0.0, "transfer_km": 0.0}
+    return {"mode_sequence": mode_sequence, **{**base, **modes}, "total_km": total_km,
+            "total_cost_eur_per_tonne": total_km / 10, "undecidable_reason": None}
+
+
+def _write_shard(path, records):
+    path.write_text("".join(json.dumps(r) + chr(10) for r in records), encoding="utf-8")
+
+
+def _crop_output_fixture(tmp_path):
+    lookup = {
+        "AA": {"alpha_3": "AAA", "name": "A", "area_km2": 10000.0},
+        "BB": {"alpha_3": "BBB", "name": "B", "area_km2": 10000.0},
+    }
+    by_crop = {
+        ("AA", "coffee"): {"lat": 0.0, "lon": 0.0, "source": "raster_medoid"},
+        ("AA", "wheat"): {"lat": 0.0, "lon": 0.0, "source": "centroid_fallback"},
+        ("BB", "coffee"): {"lat": 0.0, "lon": 3.0, "source": "raster_medoid"},
+    }
+    alias = {"AA|cultivation|wheat": "AA|cultivation|coffee"}  # wheat was routed as coffee's coordinate
+    within = {("AA", "coffee", "processing"): {"mean_gc_km": 100.0, "source": "raster"}}
+    shards = tmp_path / "shards"
+    shards.mkdir()
+    _write_shard(shards / "AA.jsonl", [
+        {"from": "AA|cultivation|coffee", "to": "BB|processing", **_journey("road,sea", 100.0, road_km=10.0, sea_km=90.0)},
+        {"from": "AA|cultivation|coffee", "to": "BB|consumption", **_journey("road", 5.0, road_km=5.0)},
+    ])
+    # BB coffee -> AA consumption is deliberately absent from the checkpoint
+    _write_shard(shards / "BB.jsonl", [
+        {"from": "BB|cultivation|coffee", "to": "AA|processing", **_journey("sea,road", 80.0, sea_km=70.0, road_km=10.0)},
+    ])
+    return lookup, by_crop, alias, within, shards
+
+
+def _read_crop_csv(path):
+    with open(path, newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def test_role_crop_outputs_write_one_csv_per_crop_with_all_three_legs(tmp_path):
+    lookup, by_crop, alias, within, shards = _crop_output_fixture(tmp_path)
+    out_dir = tmp_path / "out"
+
+    summary = postprocess.write_role_crop_outputs(lookup, by_crop, alias, within, shards, out_dir)
+
+    assert sorted(p.name for p in out_dir.glob("*.csv")) == ["coffee.csv", "wheat.csv"]
+    coffee, wheat = _read_crop_csv(out_dir / "coffee.csv"), _read_crop_csv(out_dir / "wheat.csv")
+    # per (origin country, crop): C->P and C->U to both countries + P->C from both = 6 rows
+    assert len(coffee) == 2 * 6 and len(wheat) == 1 * 6
+    assert summary["rows"] == 18 and summary["crops"] == 2
+    assert list(coffee[0]) == postprocess.ROLE_CROP_WIDE_COLUMNS
+
+    def row(rows, o, o_role, d, d_role):
+        return next(r for r in rows if (r["origin_iso2"], r["origin_role"], r["destination_iso2"], r["destination_role"]) == (o, o_role, d, d_role))
+
+    c_to_p = row(coffee, "AA", "cultivation", "BB", "processing")
+    assert c_to_p["journey_mode_sequence"] == "road,sea" and c_to_p["distance_source"] == "network"
+    assert c_to_p["crop"] == "coffee" and c_to_p["cultivation_point_source"] == "raster_medoid"
+    # P->C is the same journey read backwards
+    p_to_c = row(coffee, "BB", "processing", "AA", "cultivation")
+    assert p_to_c["journey_mode_sequence"] == "sea,road" and p_to_c["journey_total_km"] == c_to_p["journey_total_km"]
+
+
+def test_role_crop_outputs_reuse_the_canonical_journey_for_an_aliased_crop(tmp_path):
+    lookup, by_crop, alias, within, shards = _crop_output_fixture(tmp_path)
+    out_dir = tmp_path / "out"
+    postprocess.write_role_crop_outputs(lookup, by_crop, alias, within, shards, out_dir)
+    coffee, wheat = _read_crop_csv(out_dir / "coffee.csv"), _read_crop_csv(out_dir / "wheat.csv")
+
+    key = lambda r: (r["origin_iso2"], r["origin_role"], r["destination_iso2"], r["destination_role"])  # noqa: E731
+    coffee_aa = {key(r): r for r in coffee if r["origin_iso2"] == "AA" or r["destination_iso2"] == "AA"}
+    between = [r for r in wheat if r["origin_iso2"] != r["destination_iso2"]]
+    assert len(between) == 3  # AA wheat -> BB: C->P and C->U, plus the P->C mirror
+    for r in wheat:
+        assert r["crop"] == "wheat" and r["cultivation_point_source"] == "centroid_fallback"
+    for r in between:  # network journeys are shared with the canonical (coffee) point ...
+        assert r["journey_total_km"] == coffee_aa[key(r)]["journey_total_km"]
+        assert r["journey_mode_sequence"] == coffee_aa[key(r)]["journey_mode_sequence"]
+    # ... but same-country legs are per crop: wheat has no within-country entry, so it takes the disk formula
+    wheat_same = next(r for r in wheat if r["origin_iso2"] == r["destination_iso2"] and r["destination_role"] == "processing"
+                      and r["origin_role"] == "cultivation")
+    assert wheat_same["distance_source"] == "within_disk_fallback"
+
+
+def test_role_crop_outputs_same_country_missing_and_filter(tmp_path):
+    lookup, by_crop, alias, within, shards = _crop_output_fixture(tmp_path)
+    out_dir = tmp_path / "out"
+    summary = postprocess.write_role_crop_outputs(lookup, by_crop, alias, within, shards, out_dir)
+
+    coffee = _read_crop_csv(out_dir / "coffee.csv")
+    same = {r["destination_role"]: r for r in coffee
+            if r["origin_iso2"] == r["destination_iso2"] == "AA" and r["origin_role"] == "cultivation"}
+    assert same["processing"]["distance_source"] == "within_raster"
+    assert float(same["processing"]["journey_total_km"]) == round(100.0 * config.ROAD_CIRCUITY)
+    assert same["consumption"]["distance_source"] == "within_disk_fallback"  # no within-by-crop entry for it
+    assert float(same["consumption"]["journey_total_km"]) == postprocess.compute_self_distance(10000.0)["road"]
+
+    # BB coffee -> AA consumption never made it into the checkpoint: reported, and marked distinctly from "no_path"
+    assert summary["missing"] == 1 and summary["missing_examples"] == [("BB", "coffee", "AA", "consumption")]
+    missing_row = next(r for r in coffee if (r["origin_iso2"], r["origin_role"], r["destination_iso2"], r["destination_role"])
+                       == ("BB", "cultivation", "AA", "consumption"))
+    assert missing_row["journey_undecidable_reason"] == "not_computed" and missing_row["journey_total_km"] == ""
+
+    only_wheat = postprocess.write_role_crop_outputs(lookup, by_crop, alias, within, shards, tmp_path / "out2", crops=["wheat"])
+    assert [p.name for p in (tmp_path / "out2").glob("*.csv")] == ["wheat.csv"] and only_wheat["crops"] == 1

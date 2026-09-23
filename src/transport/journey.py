@@ -29,6 +29,7 @@ import pickle
 import time
 from collections import Counter, deque
 from dataclasses import dataclass
+from pathlib import Path
 
 import geopy.distance
 from geokdtree import GeoKDTree
@@ -774,6 +775,129 @@ def prepare_role_run(
     return points, role_leg_pairs(points), replaced
 
 
+def dedupe_points_by_coordinates(points):
+    """(unique_points, alias): points with the same (country, role, lat, lon)
+    - rounded to 6 decimals, ~0.1 m - collapse onto the FIRST one seen.
+    alias = {point_key: canonical_key} for every collapsed point (canonical
+    ones are not in it: look up with alias.get(key, key)).
+
+    A journey depends only on the origin COORDINATE (snapped to a graph
+    node), never on which crop it stands for, so crops that fell back to
+    their country's centroid (config.POINT_MIN_WEIGHTED_CELLS) have
+    identical results and only need routing and checkpointing once. Run it
+    AFTER replace_unroutable_points, so points replaced by their centroid
+    collapse too. Country and role are part of the identity: two countries
+    (or a cultivation and a processing point) that happen to share a
+    coordinate must stay separate, since shards and pair exclusion are
+    per-country. Real crop medoids are all distinct, so this removes
+    exactly the fallback share, nothing more."""
+    seen, unique, alias = {}, [], {}
+    for p in points:
+        ident = (p["country"], p["role"], round(p["lat"], 6), round(p["lon"], 6))
+        canonical = seen.get(ident)
+        if canonical is None:
+            seen[ident] = p["alpha_2"]
+            unique.append(p)
+        else:
+            alias[p["alpha_2"]] = canonical
+    return unique, alias
+
+
+def prepare_role_crop_run(
+    countries, role_points, cultivation_by_crop, ports_list, airports_list, inland_port_coords=(),
+    use_graph_cache=True, crops=None,
+):
+    """(cultivation_origins, destinations, alias, replaced_keys) for the
+    per-crop role run - deliberately NO pair list (see crop_role_shards):
+    ~21M pairs must never exist as one list. cultivation_origins are the
+    deduplicated crop-specific cultivation points (dedupe_points_by_coordinates);
+    destinations are every processing and consumption point. Only the
+    cultivation-origin legs (config.CROP_ROLE_LEGS) are routed: processing ->
+    consumption doesn't involve a crop and is already covered by the classic
+    role run, and P->C is C->P read backwards.
+
+    crops: optional list of crop names to restrict the run to (smoke-test one
+    crop); an unknown name raises rather than silently routing nothing."""
+    if crops is not None:
+        wanted = set(crops)
+        unknown = wanted - {crop for (_, crop) in cultivation_by_crop}
+        if unknown:
+            raise ValueError(f"unknown crop(s) {sorted(unknown)} - not in the cultivation-by-crop table")
+        cultivation_by_crop = {k: v for k, v in cultivation_by_crop.items() if k[1] in wanted}
+
+    combined, mode_ranges, component_of, _hub_type_ranges = load_or_build_combined_graph(
+        ports_list, airports_list, inland_port_coords, use_cache=use_graph_cache
+    )
+    road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
+    points = build_role_points(countries, role_points, cultivation_by_crop)
+    points, replaced = replace_unroutable_points(points, countries, combined, road_kdtree, component_of)
+    origins, alias = dedupe_points_by_coordinates([p for p in points if p["role"] == "cultivation"])
+    destinations = [p for p in points if p["role"] in ("processing", "consumption")]
+    return origins, destinations, alias, replaced
+
+
+def crop_role_shards(origins, destinations, shard_dir):
+    """(shards, total_pairs) for compute_all_journeys's sharded mode: one
+    shard per ORIGIN COUNTRY, each a (checkpoint_path, pairs_fn) whose
+    pairs_fn builds only that country's pairs (role_leg_pairs restricted to
+    config.CROP_ROLE_LEGS) when called - a shard is ~174 origins x ~490
+    destinations, never the whole run. total_pairs is the analytic pair
+    count (each origin against every destination in OTHER countries)."""
+    by_country = {}
+    for p in origins:
+        by_country.setdefault(p["country"], []).append(p)
+    dests_per_country = Counter(d["country"] for d in destinations)
+
+    shards, total = [], 0
+    for country in sorted(by_country):
+        shard_origins = by_country[country]
+        total += len(shard_origins) * (len(destinations) - dests_per_country[country])
+        shards.append((
+            Path(shard_dir) / f"{country}.jsonl",
+            lambda o=shard_origins: role_leg_pairs(o + destinations, legs=config.CROP_ROLE_LEGS),
+        ))
+    return shards, total
+
+
+def crop_shard_path(shard_dir, record):
+    """Checkpoint file of a journey record of the per-crop run: the ORIGIN
+    country's shard ("BR|cultivation|coffee" -> BR.jsonl)."""
+    return Path(shard_dir) / f"{split_role_key(record['from'])[0]}.jsonl"
+
+
+ALIASES_FILENAME = "_point_aliases.json"
+
+
+def write_point_aliases(shard_dir, alias, replaced):
+    """Persists dedupe_points_by_coordinates' alias map (and the points
+    replace_unroutable_points swapped for their centroid) next to the
+    shards: postprocess cannot recompute either - replacing unroutable
+    points needs the graph. MERGES into any existing file (this run's
+    entries win), so a later run over a different --crops subset doesn't
+    erase the aliases an earlier one wrote."""
+    path = Path(shard_dir) / ALIASES_FILENAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    merged = {"alias": {}, "replaced": []}
+    if path.exists():
+        with open(path, encoding="utf-8") as f:
+            merged = json.load(f)
+    merged["alias"].update(alias)
+    merged["replaced"] = sorted(set(merged["replaced"]) | set(replaced))
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(merged, f)
+
+
+def load_point_aliases(shard_dir):
+    """(alias, replaced) written by write_point_aliases; empty if the file
+    doesn't exist yet."""
+    path = Path(shard_dir) / ALIASES_FILENAME
+    if not path.exists():
+        return {}, []
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    return data["alias"], data["replaced"]
+
+
 class _BatchedJsonlWriter:
     """Buffers records and writes+flushes them config.CHECKPOINT_BATCH_SIZE
     at a time instead of once per record - this repo lives in a OneDrive-
@@ -788,9 +912,11 @@ class _BatchedJsonlWriter:
         self._file = open(path, "a", encoding="utf-8")
         self._batch_size = batch_size or config.CHECKPOINT_BATCH_SIZE
         self._buffer = []
+        self.n_written = 0
 
     def write(self, record):
         self._buffer.append(json.dumps(record) + "\n")
+        self.n_written += 1
         if len(self._buffer) >= self._batch_size:
             self._flush()
 
@@ -809,6 +935,40 @@ class _BatchedJsonlWriter:
         return False
 
 
+class _ShardedJsonlWriter:
+    """Same interface as _BatchedJsonlWriter, but routes every record to its
+    own checkpoint file via path_for_record(record) -> Path (one file per
+    origin country for the per-crop role run, so no single checkpoint - and
+    no single resume-key set - ever has to hold the whole run). Files are
+    opened lazily on first use and each keeps its own batch buffer, so up to
+    one open handle per shard (~246) - well under Windows' 512-handle
+    limit. Everything is flushed and closed on exit, including a crashing
+    one."""
+
+    def __init__(self, path_for_record, batch_size=None):
+        self._path_for_record = path_for_record
+        self._batch_size = batch_size
+        self._writers = {}
+        self.n_written = 0
+
+    def write(self, record):
+        path = self._path_for_record(record)
+        writer = self._writers.get(path)
+        if writer is None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            writer = self._writers[path] = _BatchedJsonlWriter(path, self._batch_size)
+        writer.write(record)
+        self.n_written += 1
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        for writer in self._writers.values():
+            writer.__exit__(exc_type, exc, tb)
+        return False
+
+
 def _load_existing_keys(path):
     keys = set()
     if path.exists():
@@ -818,6 +978,40 @@ def _load_existing_keys(path):
                     rec = json.loads(line)
                     keys.add((rec["from"], rec["to"]))
     return keys
+
+
+def _count_lines(path):
+    """Non-empty lines in a checkpoint file - a cheap stand-in for "pairs
+    already done" (no JSON parse), used for progress bars over many shards."""
+    if not path.exists():
+        return 0
+    with open(path, "rb") as f:
+        return sum(1 for line in f if line.strip())
+
+
+def _shard_remaining(path, pairs_fn, resume):
+    """(n_already_done, remaining_pairs) for ONE shard: loads only this
+    shard's resume keys (never the whole run's) and materialises only this
+    shard's pairs - the two structures that don't survive ~21M pairs when
+    held for the whole run at once."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    existing = _load_existing_keys(path) if resume else set()
+    remaining = [(a, b) for a, b in pairs_fn() if (a["alpha_2"], b["alpha_2"]) not in existing]
+    return len(existing), remaining
+
+
+def _shard_task_stream(shards, node_index, resume, counters):
+    """Lazily yields node-cluster tasks (see _cluster_origin_groups_by_node)
+    for every shard in turn, shard by shard - each shard's pairs and resume
+    keys exist only while that shard's tasks are being produced. With a
+    multiprocessing.Pool this generator is consumed by the pool's task
+    handler as workers free up (the task pipe blocks when full), so the
+    number of pending tasks stays small too."""
+    for path, pairs_fn in shards:
+        n_existing, remaining = _shard_remaining(path, pairs_fn, resume)
+        counters["existing"] += n_existing
+        counters["remaining"] += len(remaining)
+        yield from _cluster_origin_groups_by_node(_group_pairs_by_origin(remaining), node_index)
 
 
 def _build_country_node_index(combined, road_kdtree, countries):
@@ -997,12 +1191,18 @@ def _cluster_origin_groups_by_node(origin_groups, node_index):
 
 
 def _run_journeys_parallel(
-    pairs, ports_list, airports_list, countries_sorted, workers, jsonl_path,
-    inland_port_coords=(), cost_factors=None, cache_path=None, node_index=None,
+    tasks, out, n_pairs, ports_list, airports_list, countries_sorted, workers,
+    inland_port_coords=(), cost_factors=None, cache_path=None, initial=0,
 ):
     """The workers>1 path for compute_all_journeys - see that function's
     docstring for the overall contract. Returns the list of failed
     (non-"no_path") records, same as the sequential path.
+
+    tasks: an iterable of node-cluster tasks (see
+    _cluster_origin_groups_by_node) - a plain list for the classic
+    single-checkpoint run, a lazy per-shard generator (_shard_task_stream)
+    for the sharded one. out: an already-open writer (_BatchedJsonlWriter or
+    _ShardedJsonlWriter) the caller owns and closes.
 
     The progress bar tracks PAIRS completed (not cluster-tasks completed) -
     task sizes are wildly uneven (the first, alphabetically-earliest origin
@@ -1010,15 +1210,14 @@ def _run_journeys_parallel(
     clusters merging several origins into one task), so a task-count bar
     would jump in a confusing, non-proportional way. Updating by
     len(records) per completed task keeps the percentage/ETA meaningful.
+    n_pairs/initial: bar total and pairs already checkpointed by an earlier
+    run (0 for the classic path, which only counts what it still has to do).
 
-    node_index (required - the caller already builds this to warm the
-    graph cache) resolves each origin point's graph node BEFORE dispatch,
-    so _cluster_origin_groups_by_node can merge same-node origins into a
-    single task here - imap_unordered's task-to-worker assignment is
-    unordered and can span multiple worker processes with entirely separate
-    tree caches, so this merging has to happen at task-construction time,
-    not left to iteration order within a worker."""
-    tasks = _cluster_origin_groups_by_node(_group_pairs_by_origin(pairs), node_index)
+    Clustering same-node origins into ONE task has to happen at
+    task-construction time (the caller's job, with a resolved node_index):
+    imap_unordered's task-to-worker assignment is unordered and can span
+    multiple worker processes with entirely separate tree caches, so it
+    can't be left to iteration order within a worker."""
     failed = []
     with (
         multiprocessing.Pool(
@@ -1026,8 +1225,7 @@ def _run_journeys_parallel(
             initializer=_init_worker,
             initargs=(ports_list, airports_list, countries_sorted, inland_port_coords, cost_factors, cache_path),
         ) as pool,
-        _BatchedJsonlWriter(jsonl_path) as out,
-        tqdm(total=len(pairs)) as pbar,
+        tqdm(total=n_pairs, initial=initial) as pbar,
     ):
         for records in pool.imap_unordered(_compute_journeys_for_node_cluster, tasks):
             for record in records:
@@ -1041,6 +1239,7 @@ def _run_journeys_parallel(
 def compute_all_journeys(
     countries, ports_list, airports_list, inland_port_coords=(), resume=True, use_graph_cache=True,
     workers=1, pairs=None, jsonl_path=None, cost_factors=None, cache_path=None,
+    shards=None, shard_path_for=None, total_pairs=None,
 ):
     """Compute journeys for all UNORDERED country pairs, checkpointing each
     result to journeys_pairs.jsonl as it's produced (resumable). Only one
@@ -1079,18 +1278,53 @@ def compute_all_journeys(
     every class shares config.COMBINED_GRAPH_CACHE_PKL's real-km graph and
     applies its own cost_factors in memory on top of it (see
     load_or_build_combined_graph) - so cache_path is left at its default
-    for every class, not selected per class."""
+    for every class, not selected per class.
+
+    SHARDED MODE (shards=[(jsonl_path, pairs_fn), ...], a LIST): for runs too
+    big to hold as one pair list / one resume-key set / one checkpoint
+    (the per-crop role run, ~21M pairs - see the "Per-crop cultivation
+    legs" plan). Each shard has its own checkpoint file and a zero-argument
+    pairs_fn() that builds only that shard's pairs; shards are worked
+    through one after another (see _shard_task_stream) inside ONE graph load
+    and, for workers>1, ONE Pool, so nothing is reloaded per shard. Records
+    are routed to their shard's file by shard_path_for(record) -> Path (the
+    two must agree: every pair of a shard has its origin in that shard).
+    total_pairs is the analytic pair count for the progress bar; pairs
+    already checkpointed are counted from file line counts. `pairs` and
+    `jsonl_path` are ignored in this mode. The default (shards=None) is the
+    unchanged single-checkpoint run."""
     run_start = time.time()
-    jsonl_path = jsonl_path or config.JOURNEYS_PAIRS_JSONL
-    jsonl_path.parent.mkdir(parents=True, exist_ok=True)
-
-    existing_keys = _load_existing_keys(jsonl_path) if resume else set()
-
     countries_sorted = sorted(countries, key=lambda c: c["alpha_2"])
-    if pairs is None:
-        pairs = [(a, b) for i, a in enumerate(countries_sorted) for b in countries_sorted[i + 1 :]]
-    pairs = [(a, b) for a, b in pairs if (a["alpha_2"], b["alpha_2"]) not in existing_keys]
-    print(f"{len(existing_keys)} pairs already computed, {len(pairs)} remaining")
+    sharded = shards is not None
+
+    if sharded:
+        if shard_path_for is None:
+            raise ValueError("shards requires shard_path_for")
+        shards = list(shards)
+        initial = sum(_count_lines(path) for path, _ in shards) if resume else 0
+        n_pairs = total_pairs
+        print(f"sharded run: {len(shards)} shards, {initial} pairs already checkpointed"
+              + (f" of ~{total_pairs}" if total_pairs else ""))
+    else:
+        jsonl_path = jsonl_path or config.JOURNEYS_PAIRS_JSONL
+        jsonl_path.parent.mkdir(parents=True, exist_ok=True)
+        existing_keys = _load_existing_keys(jsonl_path) if resume else set()
+        if pairs is None:
+            pairs = [(a, b) for i, a in enumerate(countries_sorted) for b in countries_sorted[i + 1 :]]
+        pairs = [(a, b) for a, b in pairs if (a["alpha_2"], b["alpha_2"]) not in existing_keys]
+        print(f"{len(existing_keys)} pairs already computed, {len(pairs)} remaining")
+        initial, n_pairs = 0, len(pairs)
+
+    def make_tasks(node_index):
+        if sharded:
+            return _shard_task_stream(shards, node_index, resume, shard_counters)
+
+        return _cluster_origin_groups_by_node(_group_pairs_by_origin(pairs), node_index)
+
+    def make_writer():
+        return _ShardedJsonlWriter(shard_path_for) if sharded else _BatchedJsonlWriter(jsonl_path)
+
+    shard_counters = {"existing": 0, "remaining": 0}
 
     graph_kwargs = {"use_cache": use_graph_cache}
     if cache_path is not None:
@@ -1116,10 +1350,8 @@ def compute_all_journeys(
         # bound over the whole run (~33MB/origin x up to ~245 origins - see
         # _evict_origin_cache's docstring for the real full-run failure this
         # caused).
-        with _BatchedJsonlWriter(jsonl_path) as out, tqdm(total=len(pairs)) as pbar:
-            for origin_node_idx, origin_subgroups in _cluster_origin_groups_by_node(
-                _group_pairs_by_origin(pairs), node_index
-            ):
+        with make_writer() as out, tqdm(total=n_pairs, initial=initial) as pbar:
+            for origin_node_idx, origin_subgroups in make_tasks(node_index):
                 for origin, destinations in origin_subgroups:
                     origin_idx, road_origin_idx = node_index[origin["alpha_2"]]
                     for dest in destinations:
@@ -1157,12 +1389,15 @@ def compute_all_journeys(
         road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
         node_index = _build_country_node_index(combined, road_kdtree, countries_sorted)
         del combined, road_kdtree  # only needed here to warm the cache and resolve node_index; each worker loads its own copy
-        print(f"dispatching {len(pairs)} pairs across {workers} workers, clustered by shared graph node...")
-        failed = _run_journeys_parallel(
-            pairs, ports_list, airports_list, countries_sorted, workers, jsonl_path,
-            inland_port_coords, cost_factors, cache_path, node_index,
-        )
+        print(f"dispatching {n_pairs if n_pairs is not None else '?'} pairs across {workers} workers, "
+              f"clustered by shared graph node...")
+        with make_writer() as out:
+            failed = _run_journeys_parallel(
+                make_tasks(node_index), out, n_pairs, ports_list, airports_list, countries_sorted, workers,
+                inland_port_coords, cost_factors, cache_path, initial,
+            )
 
+    n_computed = out.n_written
     if failed:
         with open(config.FAILED_JOURNEY_PAIRS_LOG, "a", encoding="utf-8") as log:
             for r in failed:
@@ -1170,22 +1405,28 @@ def compute_all_journeys(
     print(f"{len(failed)} journey failures this run (see {config.FAILED_JOURNEY_PAIRS_LOG})")
 
     elapsed = time.time() - run_start
-    if pairs:
-        print(f"journey stage: {len(pairs)} pairs computed in {elapsed/60:.1f} min ({elapsed/len(pairs):.2f}s/pair avg)")
+    if n_computed:
+        print(f"journey stage: {n_computed} pairs computed in {elapsed/60:.1f} min ({elapsed/n_computed:.2f}s/pair avg)")
     else:
         print(f"journey stage: nothing to compute ({elapsed:.1f}s)")
-    _write_run_stats(jsonl_path, elapsed, len(pairs), workers)
+    if sharded:
+        _write_run_stats(None, elapsed, n_computed, workers, sum(_count_lines(path) for path, _ in shards))
+    else:
+        _write_run_stats(jsonl_path, elapsed, n_computed, workers)
 
 
-def _write_run_stats(jsonl_path, elapsed_seconds, pairs_computed_this_run, workers):
+def _write_run_stats(jsonl_path, elapsed_seconds, pairs_computed_this_run, workers, total_pairs_in_checkpoint=None):
     """Overwrites config.JOURNEY_RUN_STATS_JSON with this run's timing - lets
     you check "how long did the last run take" after the fact (from a
     closed terminal, or scripts/check_journey_progress.py) without having
     watched it live. total_pairs_in_checkpoint is a de-duplicated count
     (same convention as fold_journeys_to_nested - retry_undecidable_journeys
     can leave more than one record for the same (from, to) key, last one
-    wins), so it reflects real coverage, not raw line count."""
-    total_pairs_in_checkpoint = len(_load_existing_keys(jsonl_path))
+    wins), so it reflects real coverage, not raw line count. A sharded run
+    passes it in itself (a summed line count - loading ~21M keys just to
+    count them would defeat the point of sharding)."""
+    if total_pairs_in_checkpoint is None:
+        total_pairs_in_checkpoint = len(_load_existing_keys(jsonl_path))
     stats = {
         "completed_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "elapsed_seconds": round(elapsed_seconds, 1),

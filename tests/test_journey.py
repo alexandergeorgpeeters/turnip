@@ -883,6 +883,147 @@ def test_cluster_eviction_does_not_leak_into_a_later_unrelated_cluster():
     assert result_b["road_km"] == result_a["road_km"] == 100.0  # both a 100km edge into node 0, symmetric graph
 
 
+def _pt(alpha_2, country, role, lat, lon, crop=None, source="raster_medoid"):
+    return {"alpha_2": alpha_2, "country": country, "role": role, "crop": crop, "lat": lat, "lon": lon, "source": source}
+
+
+def test_dedupe_points_by_coordinates_collapses_fallbacks_and_keeps_distinct_points():
+    points = [
+        _pt("AA|cultivation|coffee", "AA", "cultivation", 1.0, 2.0, "coffee", "centroid_fallback"),
+        _pt("AA|cultivation|rice", "AA", "cultivation", 5.0, 6.0, "rice"),  # a real, distinct medoid
+        _pt("AA|cultivation|wheat", "AA", "cultivation", 1.0, 2.0, "wheat", "centroid_fallback"),
+        _pt("AA|cultivation|yam", "AA", "cultivation", 1.0000000001, 2.0, "yam", "centroid_fallback"),  # < 6 decimals apart
+    ]
+    unique, alias = journey.dedupe_points_by_coordinates(points)
+    assert [p["alpha_2"] for p in unique] == ["AA|cultivation|coffee", "AA|cultivation|rice"]
+    assert alias == {"AA|cultivation|wheat": "AA|cultivation|coffee", "AA|cultivation|yam": "AA|cultivation|coffee"}
+    # deterministic: the same input always picks the same canonical point
+    assert journey.dedupe_points_by_coordinates(points) == (unique, alias)
+
+
+def test_dedupe_keeps_same_coordinate_points_of_different_country_or_role_apart():
+    points = [
+        _pt("AA|cultivation|coffee", "AA", "cultivation", 1.0, 2.0, "coffee"),
+        _pt("BB|cultivation|coffee", "BB", "cultivation", 1.0, 2.0, "coffee"),  # same spot, other country
+        _pt("AA|processing", "AA", "processing", 1.0, 2.0),  # same spot, other role
+    ]
+    unique, alias = journey.dedupe_points_by_coordinates(points)
+    assert len(unique) == 3 and alias == {}
+
+
+def test_sharded_writer_routes_each_record_to_its_own_file(tmp_path):
+    with journey._ShardedJsonlWriter(lambda r: tmp_path / f"{r['from'][:2]}.jsonl", batch_size=2) as out:
+        out.write({"from": "AA|cultivation|coffee", "to": "BB|processing"})
+        out.write({"from": "BB|cultivation|coffee", "to": "AA|processing"})
+        out.write({"from": "AA|cultivation|rice", "to": "BB|processing"})
+    assert out.n_written == 3
+    aa = [json.loads(line) for line in (tmp_path / "AA.jsonl").read_text().splitlines()]
+    bb = [json.loads(line) for line in (tmp_path / "BB.jsonl").read_text().splitlines()]
+    assert [r["from"] for r in aa] == ["AA|cultivation|coffee", "AA|cultivation|rice"]
+    assert [r["from"] for r in bb] == ["BB|cultivation|coffee"]
+
+
+def test_point_aliases_round_trip_and_merge_across_runs(tmp_path):
+    assert journey.load_point_aliases(tmp_path) == ({}, [])
+    journey.write_point_aliases(tmp_path, {"AA|cultivation|wheat": "AA|cultivation|coffee"}, ["AA|cultivation|rice"])
+    # a later run over a different crop subset must not erase what the first one wrote
+    journey.write_point_aliases(tmp_path, {"BB|cultivation|yam": "BB|cultivation|oat"}, ["BB|cultivation|rice"])
+    alias, replaced = journey.load_point_aliases(tmp_path)
+    assert alias == {"AA|cultivation|wheat": "AA|cultivation|coffee", "BB|cultivation|yam": "BB|cultivation|oat"}
+    assert replaced == ["AA|cultivation|rice", "BB|cultivation|rice"]
+
+
+def _crop_run_fixture():
+    """Road line n0..n3 at lon 0..3. AA: coffee (real) + wheat (fallback, same coordinate as coffee)."""
+    combined = GeoGraph(
+        graph=[{1: 100.0}, {0: 100.0, 2: 100.0}, {1: 100.0, 3: 100.0}, {2: 100.0}],
+        nodes=[[0.0, 0.0], [0.0, 1.0], [0.0, 2.0], [0.0, 3.0]],
+    )
+    ranges = [journey.ModeRange(0, 4, "road")]
+    component_of = journey.compute_components(combined.graph_object.graph)
+    countries = [{"alpha_2": "AA", "lat": 0.0, "lon": 0.0}, {"alpha_2": "BB", "lat": 0.0, "lon": 3.0}]
+    table = {
+        ("AA", "cultivation"): {"lat": 0.0, "lon": 0.0, "source": "raster_medoid"},
+        ("BB", "cultivation"): {"lat": 0.0, "lon": 3.0, "source": "raster_medoid"},
+        ("AA", "processing"): {"lat": 0.0, "lon": 1.0, "source": "raster_medoid"},
+        ("BB", "processing"): {"lat": 0.0, "lon": 2.0, "source": "raster_medoid"},
+        ("AA", "consumption"): {"lat": 0.0, "lon": 1.0, "source": "raster_medoid"},
+        ("BB", "consumption"): {"lat": 0.0, "lon": 3.0, "source": "raster_medoid"},
+    }
+    by_crop = {
+        ("AA", "coffee"): {"lat": 0.0, "lon": 0.0, "source": "raster_medoid"},
+        ("AA", "wheat"): {"lat": 0.0, "lon": 0.0, "source": "centroid_fallback"},
+        ("BB", "coffee"): {"lat": 0.0, "lon": 3.0, "source": "raster_medoid"},
+    }
+    return combined, ranges, component_of, countries, table, by_crop
+
+
+def test_prepare_role_crop_run_dedupes_fallbacks_and_can_restrict_to_crops(monkeypatch):
+    combined, ranges, component_of, countries, table, by_crop = _crop_run_fixture()
+    monkeypatch.setattr(journey, "load_or_build_combined_graph", lambda *a, **k: (combined, ranges, component_of, []))
+
+    origins, destinations, alias, replaced = journey.prepare_role_crop_run(countries, table, by_crop, [], [])
+    assert sorted(p["alpha_2"] for p in origins) == ["AA|cultivation|coffee", "BB|cultivation|coffee"]
+    assert alias == {"AA|cultivation|wheat": "AA|cultivation|coffee"}  # wheat fell back onto coffee's coordinate
+    assert sorted(p["alpha_2"] for p in destinations) == ["AA|consumption", "AA|processing", "BB|consumption", "BB|processing"]
+    assert replaced == []
+
+    origins, _, alias, _ = journey.prepare_role_crop_run(countries, table, by_crop, [], [], crops=["wheat"])
+    assert [p["alpha_2"] for p in origins] == ["AA|cultivation|wheat"] and alias == {}
+
+    with pytest.raises(ValueError, match="unknown crop"):
+        journey.prepare_role_crop_run(countries, table, by_crop, [], [], crops=["quinoa"])
+
+
+def test_crop_role_shards_build_one_shard_per_origin_country_with_only_its_pairs(tmp_path):
+    _, _, _, countries, table, by_crop = _crop_run_fixture()
+    points = journey.build_role_points(countries, table, by_crop)
+    origins = [p for p in points if p["role"] == "cultivation"]
+    destinations = [p for p in points if p["role"] in ("processing", "consumption")]
+
+    shards, total = journey.crop_role_shards(origins, destinations, tmp_path)
+
+    assert [path.name for path, _ in shards] == ["AA.jsonl", "BB.jsonl"]
+    # AA has 2 crop origins x the 2 destinations in BB; BB has 1 origin x the 2 destinations in AA
+    assert total == 2 * 2 + 1 * 2
+    aa_pairs = shards[0][1]()
+    assert len(aa_pairs) == 4 and all(a["country"] == "AA" and b["country"] == "BB" for a, b in aa_pairs)
+    assert {(a["role"], b["role"]) for a, b in aa_pairs} == set(config.CROP_ROLE_LEGS)
+
+
+def test_compute_all_journeys_sharded_writes_per_country_checkpoints_and_resumes(tmp_path, monkeypatch):
+    combined, ranges, component_of, countries, table, by_crop = _crop_run_fixture()
+    monkeypatch.setattr(journey, "load_or_build_combined_graph", lambda *a, **k: (combined, ranges, component_of, []))
+    origins, destinations, alias, _ = journey.prepare_role_crop_run(countries, table, by_crop, [], [])
+    shards, total = journey.crop_role_shards(origins, destinations, tmp_path)
+
+    def run(resume):
+        journey.compute_all_journeys(
+            origins + destinations, [], [], resume=resume, use_graph_cache=False, workers=1, shards=shards,
+            shard_path_for=lambda record: journey.crop_shard_path(tmp_path, record), total_pairs=total,
+            cost_factors=_IDENTITY_COST_FACTORS,
+        )
+
+    run(resume=False)
+
+    def records(name):
+        return [json.loads(line) for line in (tmp_path / name).read_text().splitlines()]
+
+    aa, bb = records("AA.jsonl"), records("BB.jsonl")
+    assert sorted((r["from"], r["to"]) for r in aa) == [
+        ("AA|cultivation|coffee", "BB|consumption"), ("AA|cultivation|coffee", "BB|processing"),
+    ]
+    assert {r["from"] for r in bb} == {"BB|cultivation|coffee"}
+    # AA coffee at lon 0 -> BB processing at lon 2: two 100 km road edges, and every record sits in its origin's shard
+    assert next(r for r in aa if r["to"] == "BB|processing")["road_km"] == 200.0
+    assert all(r["from"].startswith("AA") for r in aa) and all(r["from"].startswith("BB") for r in bb)
+    assert "AA|cultivation|wheat" not in {r["from"] for r in aa}  # aliased fallback crop is never routed on its own
+
+    # resume: everything is already checkpointed, so nothing is recomputed or duplicated
+    run(resume=True)
+    assert len(records("AA.jsonl")) == 2 and len(records("BB.jsonl")) == 2
+
+
 def test_replace_unroutable_points_swaps_only_remote_raster_points_for_the_centroid():
     # main network: nodes 0-1 near (0.5, 10); a fragment far away at (0, 0)
     combined = GeoGraph(

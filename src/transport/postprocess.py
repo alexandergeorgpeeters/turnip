@@ -4,6 +4,7 @@
 
 import csv
 import json
+from pathlib import Path
 
 import pandas as pd
 
@@ -237,6 +238,146 @@ def write_role_outputs(rows):
     df = pd.DataFrame(rows, columns=ROLE_WIDE_COLUMNS)
     df.to_csv(config.OUTPUT_ROLE_CSV, index=False)
     return df
+
+
+# --- per-crop role legs (--legs roles --cultivation by-crop) ---
+
+# Same columns as the classic role output, plus which crop the cultivation end
+# is, and whether that crop's cultivation point was a real raster medoid or a
+# centroid fallback (most crops occupy too few cells in most countries).
+ROLE_CROP_WIDE_COLUMNS = (
+    ROLE_ID_COLUMNS + ["crop"] + WIDE_COLUMNS[len(ID_COLUMNS):] + ["distance_source", "cultivation_point_source"]
+)
+
+
+def _reverse_mode_sequence(mode_sequence):
+    return ",".join(reversed(mode_sequence.split(","))) if mode_sequence else mode_sequence
+
+
+def _read_shard(path):
+    """{from: {to: journey record}} of ONE per-origin-country checkpoint
+    shard (~85k records at most) - the only journey data ever held in memory
+    at a time by write_role_crop_outputs. Later records win, as in
+    journey.fold_journeys_to_nested."""
+    nested = {}
+    if path.exists():
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    rec = json.loads(line)
+                    nested.setdefault(rec["from"], {})[rec["to"]] = rec
+    return nested
+
+
+def _role_crop_row(countries_lookup, origin, origin_role, destination, destination_role, crop, j, source, point_source,
+                   mode_sequence):
+    return {
+        "origin_iso2": origin,
+        "origin_iso3": countries_lookup[origin]["alpha_3"],
+        "origin_role": origin_role,
+        "destination_iso2": destination,
+        "destination_iso3": countries_lookup[destination]["alpha_3"],
+        "destination_role": destination_role,
+        "crop": crop,
+        "journey_mode_sequence": mode_sequence,
+        "journey_road_km": j["road_km"],
+        "journey_rail_km": j["rail_km"],
+        "journey_sea_km": j["sea_km"],
+        "journey_air_km": j["air_km"],
+        "journey_waterway_km": j["waterway_km"],
+        "journey_transfer_km": j["transfer_km"],
+        "journey_total_km": j["total_km"],
+        "journey_total_cost_eur_per_tonne": j.get("total_cost_eur_per_tonne"),
+        "journey_undecidable_reason": j.get("undecidable_reason"),
+        "distance_source": source,
+        "cultivation_point_source": point_source,
+    }
+
+
+_NOT_COMPUTED = {**JOURNEY_UNDECIDABLE_FIELDS, "undecidable_reason": "not_computed"}
+
+
+def write_role_crop_outputs(countries_lookup, cultivation_by_crop, alias, within_by_crop, shard_dir, out_dir, crops=None):
+    """Streams the per-crop role output to one CSV per crop
+    (out_dir/<crop>.csv, ~181k rows each: C->P, C->U and P->C for every
+    ordered country pair) without ever holding more than ONE origin
+    country's checkpoint shard in memory - the full output is ~31M rows.
+
+    Loops origin-country shards (journey.crop_role_shards); for every crop
+    point of that country it emits, per destination country: C->P and C->U
+    from the shard's journeys (looked up under alias.get(key, key), because a
+    crop whose point collapsed onto a coordinate-identical one was only routed
+    once - journey.dedupe_points_by_coordinates), P->C as that C->P journey
+    reversed, and same-country legs from the within-country-by-crop table
+    exactly as within_country_journey does for the classic role output.
+    Rows land in origin-country order, deterministic. A journey missing from
+    the checkpoint becomes an undecidable row with reason "not_computed"
+    (distinct from a routed-but-unreachable "no_path") and is counted.
+
+    Returns {"rows", "crops", "missing", "missing_examples"}."""
+    from transport import journey  # lazy: keeps this module free of the scgraph stack until a per-crop write
+
+    codes = sorted(countries_lookup)
+    wanted = None if crops is None else set(crops)
+    crops_by_country = {}
+    for alpha_2, crop in sorted(cultivation_by_crop):
+        if alpha_2 in countries_lookup and (wanted is None or crop in wanted):
+            crops_by_country.setdefault(alpha_2, []).append(crop)
+    all_crops = sorted({crop for cs in crops_by_country.values() for crop in cs})
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    handles, writers = {}, {}
+    n_rows, n_missing, missing_examples = 0, 0, []
+    try:
+        for crop in all_crops:
+            handle = open(out_dir / f"{crop}.csv", "w", newline="", encoding="utf-8")
+            handles[crop] = handle
+            writers[crop] = csv.DictWriter(handle, fieldnames=ROLE_CROP_WIDE_COLUMNS)
+            writers[crop].writeheader()
+
+        for origin in codes:
+            origin_crops = crops_by_country.get(origin)
+            if not origin_crops:
+                continue
+            shard = _read_shard(Path(shard_dir) / f"{origin}.jsonl")
+            for crop in origin_crops:
+                key = journey.role_point_key(origin, "cultivation", crop)
+                journeys = shard.get(alias.get(key, key), {})
+                point_source = cultivation_by_crop[(origin, crop)]["source"]
+                writer = writers[crop]
+                for destination in codes:
+                    for role_b in ("processing", "consumption"):
+                        if origin == destination:
+                            entry = within_by_crop.get((origin, crop, role_b))
+                            j, source = within_country_journey(
+                                origin, "cultivation", role_b,
+                                {(origin, "cultivation", role_b): entry} if entry else {},
+                                countries_lookup[origin]["area_km2"],
+                            )
+                        else:
+                            j = journeys.get(journey.role_point_key(destination, role_b))
+                            source = "network"
+                            if j is None:
+                                n_missing += 1
+                                if len(missing_examples) < 20:
+                                    missing_examples.append((origin, crop, destination, role_b))
+                                j = _NOT_COMPUTED
+                        writer.writerow(_role_crop_row(
+                            countries_lookup, origin, "cultivation", destination, role_b, crop, j, source, point_source,
+                            j["mode_sequence"],
+                        ))
+                        n_rows += 1
+                        if role_b == "processing":  # P->C: this same journey, read backwards
+                            writer.writerow(_role_crop_row(
+                                countries_lookup, destination, "processing", origin, "cultivation", crop, j, source,
+                                point_source, _reverse_mode_sequence(j["mode_sequence"]),
+                            ))
+                            n_rows += 1
+    finally:
+        for handle in handles.values():
+            handle.close()
+    return {"rows": n_rows, "crops": len(all_crops), "missing": n_missing, "missing_examples": missing_examples}
 
 
 # --- product classes (bulk / fresh / refrigerated - see config.PRODUCT_CLASSES) ---

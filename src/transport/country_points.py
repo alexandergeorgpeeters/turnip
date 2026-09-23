@@ -269,6 +269,21 @@ def load_cultivation_by_crop_points(path=None):
         }
 
 
+def load_within_by_crop(path=None):
+    """{(alpha_2, crop, role_b): {"mean_gc_km": float | None, "source"}} from
+    within_country_distances_by_crop.csv - role_a is always "cultivation"
+    (see compute_cultivation_by_crop_table), so it isn't part of the key."""
+    path = path or config.WITHIN_COUNTRY_BY_CROP_CSV
+    with open(path, newline="", encoding="utf-8") as f:
+        return {
+            (row["alpha_2"], row["crop"], row["role_b"]): {
+                "mean_gc_km": float(row["mean_gc_km"]) if row["mean_gc_km"] else None,
+                "source": row["source"],
+            }
+            for row in csv.DictReader(f)
+        }
+
+
 def write_tables(points_rows, within_rows, points_path=None, within_path=None):
     points_path = points_path or config.COUNTRY_ROLE_POINTS_CSV
     within_path = within_path or config.WITHIN_COUNTRY_DISTANCES_CSV

@@ -195,6 +195,10 @@ def test_cultivation_by_crop_tables_round_trip_through_csv(tmp_path):
     loaded_points = country_points.load_cultivation_by_crop_points(p)
     assert loaded_points[("AA", "coffee")]["source"] == "raster_medoid"
     assert loaded_points[("BB", "wheat")]["source"] == "centroid_fallback"
+    loaded_within = country_points.load_within_by_crop(w)
+    assert loaded_within[("AA", "coffee", "processing")]["source"] == "raster"
+    assert loaded_within[("AA", "coffee", "processing")]["mean_gc_km"] > 0
+    assert loaded_within[("BB", "wheat", "processing")]["mean_gc_km"] is None  # centroid-fallback crop: disk fallback
 
 
 def test_tables_round_trip_through_csv(tmp_path):
