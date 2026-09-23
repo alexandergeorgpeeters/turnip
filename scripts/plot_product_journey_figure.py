@@ -257,12 +257,13 @@ def crop_point(country_grid, crop, country_idx):
     return float(best[0]), float(best[1])
 
 
-def route_leg(combined, mode_ranges, component_of, a, b, hub_type_ranges=()):
+def route_leg(combined, mode_ranges, component_of, a, b, hub_type_ranges=(), cost_factors=None):
     """The pipeline's route between two points: numbers from journey.journey_for_pair
     (the primary routing attempt the journey stage makes), geometry from the same
     get_shortest_path call. Raises if the leg is undecidable or needs the road fallback."""
     result = journey.journey_for_pair(
-        combined, mode_ranges, component_of, a[0], a[1], b[0], b[1], hub_type_ranges=hub_type_ranges
+        combined, mode_ranges, component_of, a[0], a[1], b[0], b[1],
+        cost_factors=cost_factors, hub_type_ranges=hub_type_ranges,
     )
     if result["undecidable_reason"]:
         raise RuntimeError(f"leg {a} -> {b} is not routable by the primary attempt: {result['undecidable_reason']}")
@@ -272,7 +273,12 @@ def route_leg(combined, mode_ranges, component_of, a, b, hub_type_ranges=()):
     )
     path, coordinate_path = found["path"], found["coordinate_path"]
     node_coords = [combined.nodes[i] for i in path]
-    segments = mode_segments(journey._edge_modes_and_km(combined, path, mode_ranges), node_coords)
+    # cost_factors/hub_type_ranges must match journey_for_pair's own decomposition
+    # above exactly - otherwise the consistency check below compares a segment
+    # split computed under one cost regime against a result computed under another.
+    segments = mode_segments(
+        journey._edge_modes_and_km(combined, path, mode_ranges, cost_factors, hub_type_ranges), node_coords
+    )
     for mode in ("road", "rail", "sea", "air", "waterway"):
         km = sum(s["km"] for s in segments if s["mode"] == mode)
         if abs(km - (result[f"{mode}_km"] or 0.0)) > 0.5:
@@ -359,22 +365,21 @@ def _colourbar(fig, ax, norm, cmap, label, plt):
 
 
 def load_context():
-    """Everything the presets share: country data, role grids, boundaries, ports and the routing graph."""
+    """Everything the presets share: country data, role grids, boundaries and
+    ports. Each preset builds its OWN routing graph in render() (see below),
+    since different crops now route under different product classes."""
     import geopandas as gpd
 
     countries = country_list.load_countries()
     codes = [c["alpha_2"] for c in countries]
     port_list = ports.load_ports(countries=countries)
+    airport_list = airports.load_airports()
     inland_port_list = inland_ports.load_inland_ports(existing_ports=port_list)
-    combined, mode_ranges, component_of, hub_type_ranges = journey.load_or_build_combined_graph(
-        port_list, airports.load_airports(), inland_port_list
-    )
     return {
         "countries": countries, "codes": codes, "by_code": {c["alpha_2"]: c for c in countries},
         "role_points": country_points.load_role_points(), "grids": rasters.build_role_grids(codes),
-        "units": gpd.read_file(f"zip://{config.COUNTRY_BOUNDARIES_ZIP}"), "port_list": port_list,
-        "combined": combined, "mode_ranges": mode_ranges, "component_of": component_of,
-        "hub_type_ranges": hub_type_ranges,
+        "units": gpd.read_file(f"zip://{config.COUNTRY_BOUNDARIES_ZIP}"),
+        "port_list": port_list, "airport_list": airport_list, "inland_port_list": inland_port_list,
     }
 
 
@@ -399,6 +404,16 @@ def render(name, ctx):
     crop = crop_grid(preset["crop"])
     grids_crop = {**grids, "cultivation": crop}  # the crop layer replaces the all-crops grid for the origin country
 
+    # this crop's own product class - config.CROP_PRODUCT_CLASSES.
+    # load_or_build_combined_graph reuses the shared, disk-cached real-km
+    # graph and only pays for a fast in-memory rescale per class, so doing
+    # this per preset (rather than once, shared, in load_context) is cheap.
+    class_name = config.CROP_PRODUCT_CLASSES[preset["crop"]]
+    cost_factors = config.PRODUCT_CLASSES[class_name]
+    combined, mode_ranges, component_of, hub_type_ranges = journey.load_or_build_combined_graph(
+        ctx["port_list"], ctx["airport_list"], ctx["inland_port_list"], cost_factors=cost_factors
+    )
+
     # --- the three stops: crop-specific cultivation point, then the committed processing / consumption points ---
     origin, processing, consumption = stop_codes
     stop_ll = {
@@ -410,16 +425,16 @@ def render(name, ctx):
     ghost_km = float(geo.haversine_km_matrix([stop_ll[origin]], [all_crops])[0, 0])
 
     # --- the two routed legs, exactly as the journey stage computes them ---
-    combined, mode_ranges, component_of = ctx["combined"], ctx["mode_ranges"], ctx["component_of"]
-    hub_type_ranges = ctx["hub_type_ranges"]
     legs = [
-        route_leg(combined, mode_ranges, component_of, stop_ll[origin], stop_ll[processing], hub_type_ranges),
-        route_leg(combined, mode_ranges, component_of, stop_ll[processing], stop_ll[consumption], hub_type_ranges),
+        route_leg(combined, mode_ranges, component_of, stop_ll[origin], stop_ll[processing], hub_type_ranges, cost_factors),
+        route_leg(combined, mode_ranges, component_of, stop_ll[processing], stop_ll[consumption], hub_type_ranges, cost_factors),
     ]
-    print(f"\n{name}: cultivation point {fmt_latlon(*stop_ll[origin])} ({ghost_km:,.0f} km from the all-crops point)")
+    print(f"\n{name}: product class {class_name!r}, cultivation point {fmt_latlon(*stop_ll[origin])} "
+          f"({ghost_km:,.0f} km from the all-crops point)")
     for n, leg in enumerate(legs, 1):
         r = leg["result"]
-        print(f"  leg {n}: {r['total_km']:,.1f} km  {r['mode_sequence']}  (road {r['road_km']}, sea {r['sea_km']}, rail {r['rail_km']}, air {r['air_km']})")
+        print(f"  leg {n}: {r['total_km']:,.1f} km  ~{r['total_cost_eur_per_tonne']:,.1f} EUR/t  {r['mode_sequence']}  "
+              f"(road {r['road_km']}, sea {r['sea_km']}, rail {r['rail_km']}, air {r['air_km']})")
 
     # ports = nodes where the route switches mode
     transitions, seen_nodes = [], set()
@@ -527,7 +542,8 @@ def render(name, ctx):
         if n in preset.get("leg_label_flip", ()):
             normal = -normal
         align = "right" if normal[0] < -0.3 else "left" if normal[0] > 0.3 else "center"
-        ax.annotate(f"Leg {n}  {r['total_km']:,.0f} km\n{detail}", xy=mid, xytext=(normal[0] * 22, normal[1] * 22),
+        ax.annotate(f"Leg {n}  {r['total_km']:,.0f} km (≈{r['total_cost_eur_per_tonne']:,.0f} EUR/t)\n{detail}",
+                    xy=mid, xytext=(normal[0] * 22, normal[1] * 22),
                     textcoords="offset points", ha=align, va="center", fontsize=9.5, color=base.INK, linespacing=1.3,
                     weight="bold", path_effects=halo, zorder=20)
 
@@ -618,18 +634,19 @@ def render(name, ctx):
 
     # ------------------------------------------------------------------ text
     total = sum(leg["result"]["total_km"] for leg in legs)
-    sequences = [leg["result"]["mode_sequence"].replace(",", ", ") for leg in legs]
-    how = f"both legs {sequences[0]}" if sequences[0] == sequences[1] else f"leg 1 {sequences[0]}; leg 2 {sequences[1]}"
+    total_cost = sum(leg["result"]["total_cost_eur_per_tonne"] for leg in legs)
     fig.text(0.012, 0.978, preset["title"], fontsize=17, weight="bold", color=base.INK, ha="left", va="top")
-    fig.text(0.012, 0.935, f"{legs[0]['result']['total_km']:,.0f} km + {legs[1]['result']['total_km']:,.0f} km = {total:,.0f} km. "
-             f"Each leg is the cheapest-cost route the pipeline finds between two raster points ({how}).",
+    fig.text(0.012, 0.935, f"{legs[0]['result']['total_km']:,.0f} km + {legs[1]['result']['total_km']:,.0f} km = {total:,.0f} km "
+             f"(≈ {total_cost:,.0f} EUR/tonne, product class “{class_name}”). Each leg is the cheapest-cost route "
+             f"the pipeline finds between two raster points - mode breakdown per leg on the map.",
              fontsize=10.5, color=base.INK_SECONDARY, ha="left", va="top")
     fig.text(0.012, 0.898, "Points are weighted medoids of 3,000 raster-weighted draws (0.05° grid); "
              "rings mark the old country centroids.", fontsize=9.5, color=base.INK_SECONDARY, ha="left", va="top")
     first_port = next((t["name"] for t in transitions if t["name"]), None)
     notes = [f"Cultivation point: CROPGRIDS v1.08 {preset['crop_word']} layer (the committed --legs roles run uses all crops; "
              "grey dot in inset 1). Processing and consumption points are the committed pipeline points. "
-             "Routes come from the graph search with untuned cost factors"
+             f"Routes come from the graph search under generalized cost (EUR/tonne: money + time-value-of-money, "
+             f"see generalized_cost_methodology.md), routed as {class_name} for this crop (config.CROP_PRODUCT_CLASSES)"
              + (f", which is why the first port is {first_port}." if first_port else ".")]
     for n, leg in enumerate(legs, 1):
         if any(s["mode"] == "sea" and max(c[0] for c in s["coords"]) > 70 for s in leg["segments"]):

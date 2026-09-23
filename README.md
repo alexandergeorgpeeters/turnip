@@ -261,16 +261,26 @@ crops, shown as the grey dot in inset 1). Regenerate one with
 
 ![Journey of a coffee: grown in Brazil, processed in Italy, consumed in Canada](docs/figures/coffee_journey_br_it_ca.png)
 
-Chocolate (Ivory Coast, Belgium, China), orange juice (Brazil, Netherlands, UAE)
-and cotton (USA, Vietnam, Spain) show what else the search decides:
-[chocolate](docs/figures/chocolate_journey_ci_be_cn.png) goes by rail from Antwerpen to
-Genova, then by sea through Suez to Guangzhou, then rail/road on to Hankow (Wuhan) - the
-Arctic route this leg used to take is now excluded (see "no ice model" above);
-[orange juice](docs/figures/orange_juice_journey_br_nl_ae.png) goes by rail
-from Rotterdam to Genoa before shipping through Suez;
-[cotton](docs/figures/cotton_journey_us_vn_es.png) crosses the Pacific from San Diego
-after a 1,800 km road leg from West Texas. The rail-beats-a-short-sea-leg pattern is still
-the untuned cost factors at work, which is what the cost-tuning item in `ROADMAP.md` is for.
+Each crop is now routed under its own **generalized-cost product class**
+(`config.CROP_PRODUCT_CLASSES` - see "Product classes" above), not a single
+shared default, and the figures show it:
+
+| Journey | Class | Total distance | Total cost | Modes |
+|---|---|---|---|---|
+| Coffee (Brazil→Italy→Canada) | `normal_ambient` | 18,019 km | ≈2,394 EUR/t | road, sea |
+| [Chocolate](docs/figures/chocolate_journey_ci_be_cn.png) (Ivory Coast→Belgium→China) | `bulk_ambient` | 25,932 km | ≈867 EUR/t | road, rail, sea, waterway |
+| [Orange juice](docs/figures/orange_juice_journey_br_nl_ae.png) (Brazil→Netherlands→UAE) | `fresh_refrigerated` | 15,865 km | ≈13,397 EUR/t | road, air |
+| [Cotton](docs/figures/cotton_journey_us_vn_es.png) (USA→Vietnam→Spain) | `bulk_ambient` | 29,819 km | ≈1,092 EUR/t | road, sea |
+
+The pattern is exactly what the generalized-cost model is meant to produce:
+`bulk_ambient` cargo (chocolate, cotton) has near-zero time-value, so distance
+barely matters to cost - cotton's 29,819 km round trip (San Diego, via a
+1,843 km road leg from West Texas, to Ho Chi Minh City to Valencia) costs
+less per tonne than coffee's much shorter 18,019 km. `fresh_refrigerated`
+orange juice is the opposite: the shortest journey of the four (15,865 km)
+but by far the most expensive, because the raw oranges leg flies **direct**
+from Brazil to the Netherlands (10,064 of 10,400 km by air) and again to the
+UAE - a perishable crop's time-value swamps its money cost entirely.
 
 **Between countries** - the representative point is the **weighted medoid**:
 3,000 cells drawn in proportion to the role's weight, and the drawn cell with

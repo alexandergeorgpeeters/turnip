@@ -155,6 +155,29 @@ PRODUCT_CLASSES = {
 # ordinary urgency, no refrigeration: the natural "no class specified" case.
 DEFAULT_PRODUCT_CLASS = "normal_ambient"
 
+# Which PRODUCT_CLASSES entry routes each crop's cultivation leg in
+# scripts/plot_product_journey_figure.py - scoped to the 4 crops that script
+# actually uses today (CROPGRIDS has ~174 layers total; mapping the rest is
+# out of scope until per-crop cultivation itself is - see ROADMAP.md). This
+# project's own judgment call per crop, same "flagged, tunable" style as the
+# generalized-cost parameters themselves - not derived from real freight data.
+CROP_PRODUCT_CLASSES = {
+    # green (unroasted) coffee beans keep for months, shipped as general
+    # cargo - not perishable, but a higher-value commodity than grain with
+    # some real market-timing sensitivity, so "normal" not "bulk".
+    "coffee": "normal_ambient",
+    # dried cocoa beans: a classic bulk agricultural commodity (like grain),
+    # doesn't spoil, shipped in bulk/general cargo - near-zero time value.
+    "cocoa": "bulk_ambient",
+    # fresh oranges (this preset routes the RAW fruit, not juice/FCOJ) are
+    # genuinely perishable citrus - the one crop here that should actually
+    # show fresh/refrigerated routing behavior.
+    "orange": "fresh_refrigerated",
+    # raw cotton fiber: not perishable at all, classic non-time-sensitive
+    # bulk commodity (baled, no refrigeration, no urgency).
+    "cotton": "bulk_ambient",
+}
+
 # Secondary hubs (Small ports, medium airports) are only added where no
 # primary hub (Major/Minor port, large airport) is nearby - or their country
 # has no primary hub at all. See ports.py / airports.py. Measured on the real

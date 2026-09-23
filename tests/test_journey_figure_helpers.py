@@ -11,6 +11,8 @@ _SPEC = importlib.util.spec_from_file_location("plot_product_journey_figure", _S
 fig = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(fig)  # matplotlib is imported lazily inside main()
 
+from transport import config  # noqa: E402
+
 
 def test_fit_extent_contains_the_bounds_and_matches_the_aspect():
     bounds = (0.0, 0.0, 100.0, 40.0)
@@ -110,3 +112,9 @@ def test_every_preset_has_windows_for_its_countries_and_valid_layout():
         assert len(preset["stops"]) == 3 and preset["layout"] in ("right", "bottom"), name
         for code, _ in preset["stops"]:
             assert code in fig.COUNTRY_WINDOWS, (name, code)
+
+
+def test_every_preset_crop_has_a_valid_product_class():
+    for name, preset in fig.JOURNEYS.items():
+        assert preset["crop"] in config.CROP_PRODUCT_CLASSES, name
+        assert config.CROP_PRODUCT_CLASSES[preset["crop"]] in config.PRODUCT_CLASSES, name
