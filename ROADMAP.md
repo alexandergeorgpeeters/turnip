@@ -37,6 +37,56 @@ confirmed on a real `--workers 8` run, not extrapolated):
   its destination group is done (safe — origins are never revisited).
   Memory now stays flat per process regardless of run length or worker
   count (~1.35 GB per process on the current graph).
+- **Origin-node deduplication** (`journey._cluster_origin_groups_by_node`) -
+  a much larger-scale problem than any of the above was anticipated (up to
+  ~174 crop-specific cultivation points per country, ~42k origins total -
+  see "Per-crop cultivation points" below) exposed
+  a real gap: `cached_shortest_path`'s tree cache is keyed by graph NODE
+  INDEX (confirmed by reading `scgraph`'s source directly), but the pipeline
+  grouped/evicted by POINT IDENTITY (`alpha_2`) - so two distinct origin
+  points that snap to the SAME node (e.g. two role points that both fall
+  back to their country's centroid - `config.POINT_MIN_WEIGHTED_CELLS`)
+  each paid for their own independent tree build, with zero reuse, because
+  the first point's tree was evicted before the second point's group ever
+  ran. Fixed by clustering `_group_pairs_by_origin`'s output by shared node
+  index BEFORE dispatch (both the sequential and `--workers N` paths -
+  `_cluster_origin_groups_by_node`/`_compute_journeys_for_node_cluster`) so
+  every point sharing a node is processed back-to-back with ONE eviction at
+  the end of the whole cluster. A pure performance fix, verified with a
+  correctness-preserving test suite - real win size depends on how many
+  future per-crop points collapse onto shared nodes, not yet measured
+  against real per-crop data (that feature doesn't exist yet).
+- **Contraction Hierarchies / Transit Node Routing — investigated and
+  rejected**, for the same per-crop-cultivation scaling problem. Both are
+  already bundled in the installed `scgraph==3.5.0`
+  (`contraction_hierarchies.py`, `transit_node_routing.py`) and looked
+  structurally right on paper: one-time whole-graph preprocessing per
+  product class, then cheap arbitrary-pair queries with no per-origin tree
+  needed at all - `algorithm_fn="contraction_hierarchy"`/`"tnr"` are
+  confirmed drop-in swaps for `"cached_shortest_path"` in
+  `GeoGraph.get_shortest_path` (same call signature, same
+  `{"path", "length"}` return shape), and CH's search result was confirmed
+  by reading `contraction_hierarchies.py` directly to already unpack
+  shortcuts back to real graph edges before returning the path - so
+  `journey._edge_modes_and_km`'s decomposition would have needed no
+  changes. **Rejected purely on measured preprocessing cost**: a real CH
+  build against the actual ~1.4M-node combined graph did not finish in 25+
+  minutes (memory still climbing past ~4.5GB, killed rather than let run
+  further) - `scripts/spike_ch_scaling.py`'s synthetic-grid-graph scaling
+  test (a standard stand-in for sparse, road-like connectivity) confirmed
+  why: measured CH build time on 100/900/3,600-node grids showed clearly
+  SUPER-LINEAR growth (4x more nodes took 64x longer to preprocess, fitting
+  roughly `N^3` between the last two points), which would put a real
+  1.4M-node build far beyond any practical wait. This is a property of
+  `scgraph`'s specific pure-Python implementation (no compiled
+  acceleration, and CH is known in the literature to scale efficiently with
+  a properly optimized witness-search/priority-queue implementation) not a
+  fundamental limit of the CH/TNR algorithms themselves - but from this
+  project's perspective, with the tooling actually available, it's not
+  usable at this graph's scale. See `scripts/spike_ch_tnr_routing.py`
+  (the abandoned full-graph correctness/timing spike) and
+  `scripts/spike_ch_scaling.py` (the scaling measurement that explains why)
+  for the full methodology.
 
 **Connect all countries** — coverage **90.4% → 100%** of pairs, full run
 still minutes. What actually happened, including a wrong turn:
@@ -285,9 +335,16 @@ giving `config.PRODUCT_CLASSES`'s 6 urgency×temperature classes, all peers
   routes four example journeys. One finding from there still feeds the cost-tuning item
   above: rail can beat a short sea leg (Rotterdam -> Genoa) - the other finding, the
   Arctic route, is fixed (see "Graph realism" above). 173 crops × 246
-  countries = ~42k points, ~35 h of shortest-path trees: cannot be precomputed
-  as a matrix. Needs an on-demand path (the webapp below) or a handful of crop
-  groups.
+  countries = ~42k points, ~35 h of shortest-path trees at today's per-origin
+  cost: cannot be precomputed as a matrix. Origin-node deduplication (see
+  "Journey-stage efficiency" above) helps for free wherever crop-specific
+  points collapse onto shared graph nodes (e.g. sparse-cropland fallbacks to
+  the same country centroid), but doesn't change the underlying per-distinct-
+  origin cost - Contraction Hierarchies/Transit Node Routing were investigated
+  as a structural fix and rejected (preprocessing itself doesn't scale to this
+  graph size in the installed `scgraph`, see the same section). Still needs
+  either an on-demand path (the webapp below), a handful of crop groups
+  instead of all ~174, or a genuinely faster shortest-path implementation.
 - **More than one representative point per country and role (K>1).** Spike
   first: K=1 vs K=5 on the ~20 largest countries, adopt only where the
   distances move.

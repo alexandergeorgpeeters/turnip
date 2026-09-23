@@ -797,7 +797,7 @@ _worker_state = {}
 
 def _init_worker(ports_list, airports_list, countries, inland_port_coords=(), cost_factors=None, cache_path=None):
     """Pool(initializer=...) target - runs ONCE per worker process, not per
-    task, and populates module-level _worker_state so _compute_journeys_for_origin
+    task, and populates module-level _worker_state so _compute_journeys_for_node_cluster
     doesn't need to re-load anything per call. Always reads the on-disk
     cache (use_cache=True): the caller (compute_all_journeys) is
     responsible for making sure that cache is already warm/fresh in the
@@ -859,18 +859,28 @@ def _evict_origin_cache(combined, *origin_indices):
         cache[idx] = 0
 
 
-def _compute_journeys_for_origin(task):
-    """Pool worker function: task is (origin_dict, [destination_dict, ...]) -
-    one call per ORIGIN country, computing journeys against ALL of that
-    origin's remaining destinations. Grouping by origin (not splitting
-    destinations across workers) is deliberate: it keeps cached_shortest_path's
-    per-origin shortest-path tree fully reused within a single worker
-    process instead of being rebuilt redundantly in more than one - and,
-    since a worker process stays alive across many origin tasks, evicting
-    each origin's tree as soon as its task finishes (see
-    _evict_origin_cache) is what keeps that reuse from turning into
-    unbounded memory growth over the life of the worker."""
-    origin, destinations = task
+def _compute_journeys_for_node_cluster(task):
+    """Pool worker function: task is (origin_node_idx,
+    [(origin_dict, [destination_dict, ...]), ...]) - one call per CLUSTER of
+    origin points that all snap to the SAME graph node (see
+    _cluster_origin_groups_by_node), computing journeys against every
+    destination of every origin point in the cluster. Clustering by node
+    (not just grouping by origin point identity) is what lets
+    cached_shortest_path's tree, once built for origin_node_idx by the
+    FIRST origin point in the cluster, be reused for free by every later
+    point sharing that node - get_shortest_path re-resolves its own nearest
+    node from raw lat/lon on every call (see _journey_for_indices), so any
+    later point that snaps to the identical node hits the still-warm cache
+    automatically, as long as nothing evicts it in between. Since a worker
+    process stays alive across many cluster tasks, evicting the SHARED tree
+    once at the end of the whole cluster (not per origin point) is what
+    keeps that reuse from turning into unbounded memory growth over the
+    life of the worker (see _evict_origin_cache). Each origin point's own
+    road-fallback tree (road_origin_idx, which can differ per point even
+    within one node cluster) is still evicted per origin point, same as
+    before clustering existed - the fallback-triggered tree is comparatively
+    rare, not worth the added complexity of clustering it too."""
+    origin_node_idx, origin_subgroups = task
     combined = _worker_state["combined"]
     mode_ranges = _worker_state["mode_ranges"]
     component_of = _worker_state["component_of"]
@@ -879,19 +889,21 @@ def _compute_journeys_for_origin(task):
     cost_factors = _worker_state["cost_factors"]
     hub_type_ranges = _worker_state["hub_type_ranges"]
 
-    origin_idx, road_origin_idx = node_index[origin["alpha_2"]]
     records = []
-    for dest in destinations:
-        destination_idx, road_dest_idx = node_index[dest["alpha_2"]]
-        result = journey_for_pair_with_road_fallback(
-            combined, mode_ranges, component_of, road_kdtree,
-            origin["lat"], origin["lon"], dest["lat"], dest["lon"],
-            origin_idx=origin_idx, destination_idx=destination_idx,
-            road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
-            cost_factors=cost_factors, hub_type_ranges=hub_type_ranges,
-        )
-        records.append({"from": origin["alpha_2"], "to": dest["alpha_2"], **result})
-    _evict_origin_cache(combined, origin_idx, road_origin_idx)
+    for origin, destinations in origin_subgroups:
+        origin_idx, road_origin_idx = node_index[origin["alpha_2"]]
+        for dest in destinations:
+            destination_idx, road_dest_idx = node_index[dest["alpha_2"]]
+            result = journey_for_pair_with_road_fallback(
+                combined, mode_ranges, component_of, road_kdtree,
+                origin["lat"], origin["lon"], dest["lat"], dest["lon"],
+                origin_idx=origin_idx, destination_idx=destination_idx,
+                road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
+                cost_factors=cost_factors, hub_type_ranges=hub_type_ranges,
+            )
+            records.append({"from": origin["alpha_2"], "to": dest["alpha_2"], **result})
+        _evict_origin_cache(combined, road_origin_idx)
+    _evict_origin_cache(combined, origin_node_idx)
     return records
 
 
@@ -906,20 +918,60 @@ def _group_pairs_by_origin(pairs):
     return list(groups.values())
 
 
+def _cluster_origin_groups_by_node(origin_groups, node_index):
+    """Re-groups _group_pairs_by_origin's output
+    ([(origin_dict, [destination_dict, ...]), ...]) by each origin's
+    resolved any-mode node index (node_index[alpha_2][0]), returning
+    [(origin_node_idx, [(origin_dict, destinations), ...]), ...] - a list of
+    node-clusters, each possibly containing more than one distinct point
+    identity that happens to share a node.
+
+    Why this matters: cached_shortest_path's tree cache (scgraph's
+    self.__cache__) is keyed by graph NODE INDEX, not by point identity -
+    but the code used to evict a tree the moment one origin point's
+    destinations finished, before a LATER point sharing the same node ever
+    got a chance to reuse it (see _compute_journeys_for_node_cluster's
+    docstring). This matters far more than it sounds for role points: many
+    role points that fall back to their country's centroid (too few
+    weighted raster cells - config.POINT_MIN_WEIGHTED_CELLS) produce the
+    EXACT SAME coordinate, hence the exact same node, as every other
+    fallback point (and often the centroid run's own point) for that
+    country - a currently-unexploited collision this clustering now catches
+    for free, on top of any incidental collisions between "real" medoids.
+
+    Preserves first-seen node order, so a cluster's iteration order (and
+    therefore run output/checkpoint content) stays deterministic, same as
+    _group_pairs_by_origin's own first-seen order."""
+    clusters = {}
+    for origin_dict, destinations in origin_groups:
+        node_idx = node_index[origin_dict["alpha_2"]][0]
+        clusters.setdefault(node_idx, []).append((origin_dict, destinations))
+    return list(clusters.items())
+
+
 def _run_journeys_parallel(
     pairs, ports_list, airports_list, countries_sorted, workers, jsonl_path,
-    inland_port_coords=(), cost_factors=None, cache_path=None,
+    inland_port_coords=(), cost_factors=None, cache_path=None, node_index=None,
 ):
     """The workers>1 path for compute_all_journeys - see that function's
     docstring for the overall contract. Returns the list of failed
     (non-"no_path") records, same as the sequential path.
 
-    The progress bar tracks PAIRS completed (not origin-tasks completed) -
-    origin task sizes are wildly uneven (the first, alphabetically-earliest
-    origin has ~244 destinations, the last has ~1), so a task-count bar
+    The progress bar tracks PAIRS completed (not cluster-tasks completed) -
+    task sizes are wildly uneven (the first, alphabetically-earliest origin
+    alone has ~244 destinations, before even accounting for node-sharing
+    clusters merging several origins into one task), so a task-count bar
     would jump in a confusing, non-proportional way. Updating by
-    len(records) per completed task keeps the percentage/ETA meaningful."""
-    tasks = _group_pairs_by_origin(pairs)
+    len(records) per completed task keeps the percentage/ETA meaningful.
+
+    node_index (required - the caller already builds this to warm the
+    graph cache) resolves each origin point's graph node BEFORE dispatch,
+    so _cluster_origin_groups_by_node can merge same-node origins into a
+    single task here - imap_unordered's task-to-worker assignment is
+    unordered and can span multiple worker processes with entirely separate
+    tree caches, so this merging has to happen at task-construction time,
+    not left to iteration order within a worker."""
+    tasks = _cluster_origin_groups_by_node(_group_pairs_by_origin(pairs), node_index)
     failed = []
     with (
         multiprocessing.Pool(
@@ -930,7 +982,7 @@ def _run_journeys_parallel(
         _BatchedJsonlWriter(jsonl_path) as out,
         tqdm(total=len(pairs)) as pbar,
     ):
-        for records in pool.imap_unordered(_compute_journeys_for_origin, tasks):
+        for records in pool.imap_unordered(_compute_journeys_for_node_cluster, tasks):
             for record in records:
                 if record["undecidable_reason"] and record["undecidable_reason"] != "no_path":
                     failed.append(record)
@@ -954,10 +1006,12 @@ def compute_all_journeys(
 
     workers=1 (default) runs sequentially in this process, exactly as
     before. workers>1 dispatches to a multiprocessing.Pool, one task per
-    ORIGIN country (see _group_pairs_by_origin/_compute_journeys_for_origin) -
-    grouping by origin, not splitting an origin's destinations across
-    workers, is what keeps each worker's cached_shortest_path tree fully
-    reused rather than rebuilt redundantly. Before spawning any workers,
+    NODE CLUSTER (see _group_pairs_by_origin/_cluster_origin_groups_by_node/
+    _compute_journeys_for_node_cluster) - clustering by shared graph node,
+    not just by origin point identity, is what keeps each worker's
+    cached_shortest_path tree fully reused (including across different
+    origin points that happen to snap to the same node) rather than rebuilt
+    redundantly. Before spawning any workers,
     this function first loads/builds the combined graph ONCE in the main
     process (always writing/refreshing the on-disk cache if needed) so
     every worker's own load is a fast (~3-5s) cache read - without this,
@@ -1005,44 +1059,61 @@ def compute_all_journeys(
         node_index = _build_country_node_index(combined, road_kdtree, countries_sorted)
 
         failed = []
-        # Grouped by origin (not a flat pair loop) so each origin's
-        # cached_shortest_path tree can be evicted (_evict_origin_cache) the
-        # moment we're done with that origin - without this, the tree cache
-        # grows without bound over the whole run (~33MB/origin x up to ~245
-        # origins - see _evict_origin_cache's docstring for the real
-        # full-run failure this caused).
+        # Clustered by NODE (not just by origin point) so any origin points
+        # that snap to the same graph node - e.g. every role point that
+        # falls back to its country's centroid - share ONE
+        # cached_shortest_path tree instead of each paying for their own
+        # (see _cluster_origin_groups_by_node). Eviction happens once per
+        # cluster, after every origin point sharing that node has finished
+        # all its destinations - without this, the tree cache grows without
+        # bound over the whole run (~33MB/origin x up to ~245 origins - see
+        # _evict_origin_cache's docstring for the real full-run failure this
+        # caused).
         with _BatchedJsonlWriter(jsonl_path) as out, tqdm(total=len(pairs)) as pbar:
-            for origin, destinations in _group_pairs_by_origin(pairs):
-                origin_idx, road_origin_idx = node_index[origin["alpha_2"]]
-                for dest in destinations:
-                    destination_idx, road_dest_idx = node_index[dest["alpha_2"]]
-                    result = journey_for_pair_with_road_fallback(
-                        combined, mode_ranges, component_of, road_kdtree,
-                        origin["lat"], origin["lon"], dest["lat"], dest["lon"],
-                        origin_idx=origin_idx, destination_idx=destination_idx,
-                        road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
-                        cost_factors=cost_factors, hub_type_ranges=hub_type_ranges,
-                    )
-                    record = {"from": origin["alpha_2"], "to": dest["alpha_2"], **result}
-                    # "no_path" is the routine, expected outcome for most
-                    # pairs (most of the world isn't cheaply connected) -
-                    # only log genuinely unexpected failures.
-                    if result["undecidable_reason"] and result["undecidable_reason"] != "no_path":
-                        failed.append(record)
-                    out.write(record)
-                    pbar.update(1)
-                _evict_origin_cache(combined, origin_idx, road_origin_idx)
+            for origin_node_idx, origin_subgroups in _cluster_origin_groups_by_node(
+                _group_pairs_by_origin(pairs), node_index
+            ):
+                for origin, destinations in origin_subgroups:
+                    origin_idx, road_origin_idx = node_index[origin["alpha_2"]]
+                    for dest in destinations:
+                        destination_idx, road_dest_idx = node_index[dest["alpha_2"]]
+                        result = journey_for_pair_with_road_fallback(
+                            combined, mode_ranges, component_of, road_kdtree,
+                            origin["lat"], origin["lon"], dest["lat"], dest["lon"],
+                            origin_idx=origin_idx, destination_idx=destination_idx,
+                            road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
+                            cost_factors=cost_factors, hub_type_ranges=hub_type_ranges,
+                        )
+                        record = {"from": origin["alpha_2"], "to": dest["alpha_2"], **result}
+                        # "no_path" is the routine, expected outcome for most
+                        # pairs (most of the world isn't cheaply connected) -
+                        # only log genuinely unexpected failures.
+                        if result["undecidable_reason"] and result["undecidable_reason"] != "no_path":
+                            failed.append(record)
+                        out.write(record)
+                        pbar.update(1)
+                    _evict_origin_cache(combined, road_origin_idx)
+                _evict_origin_cache(combined, origin_node_idx)
     else:
         print(f"warming the combined-graph cache in the main process before spawning {workers} workers...")
-        combined, _mode_ranges, _component_of, _hub_type_ranges = load_or_build_combined_graph(
+        combined, mode_ranges, component_of, _hub_type_ranges = load_or_build_combined_graph(
             ports_list, airports_list, inland_port_coords, cost_factors, **graph_kwargs
         )
         print(f"combined graph ready: {len(combined.nodes)} nodes")
-        del combined  # only needed here to guarantee the on-disk cache is warm; each worker loads its own copy
-        print(f"dispatching {len(pairs)} pairs across {workers} workers, grouped by origin country...")
+        # road_kdtree/node_index are needed here (not just per-worker) so
+        # pairs can be clustered by shared graph node BEFORE dispatch (see
+        # _cluster_origin_groups_by_node) - imap_unordered gives no
+        # ordering/adjacency guarantee across separate tasks, and different
+        # tasks can land on different worker processes with entirely
+        # separate tree caches, so same-node origins MUST be merged into one
+        # task here, not left to chance during dispatch.
+        road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
+        node_index = _build_country_node_index(combined, road_kdtree, countries_sorted)
+        del combined, road_kdtree  # only needed here to warm the cache and resolve node_index; each worker loads its own copy
+        print(f"dispatching {len(pairs)} pairs across {workers} workers, clustered by shared graph node...")
         failed = _run_journeys_parallel(
             pairs, ports_list, airports_list, countries_sorted, workers, jsonl_path,
-            inland_port_coords, cost_factors, cache_path,
+            inland_port_coords, cost_factors, cache_path, node_index,
         )
 
     if failed:

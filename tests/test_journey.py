@@ -663,6 +663,100 @@ def test_role_leg_pairs_are_ordered_between_country_only_and_grouped_by_origin()
     assert "AA|consumption" not in by_origin  # consumption is never an origin
 
 
+def test_cluster_origin_groups_by_node_merges_colliding_origins():
+    # AA|cultivation|corn and AA|cultivation|wheat both fell back to the
+    # SAME node (5) - e.g. both crops had too few weighted raster cells in
+    # AA, so both fell back to AA's centroid, which snaps to the identical
+    # graph node. BB|cultivation|corn snaps to a distinct node (9).
+    node_index = {
+        "AA|cultivation|corn": (5, 50),
+        "AA|cultivation|wheat": (5, 51),
+        "BB|cultivation|corn": (9, 90),
+    }
+    origin_groups = [
+        ({"alpha_2": "AA|cultivation|corn"}, ["d1", "d2"]),
+        ({"alpha_2": "AA|cultivation|wheat"}, ["d3"]),
+        ({"alpha_2": "BB|cultivation|corn"}, ["d4"]),
+    ]
+
+    clusters = journey._cluster_origin_groups_by_node(origin_groups, node_index)
+
+    assert len(clusters) == 2
+    by_node = dict(clusters)
+    assert len(by_node[5]) == 2  # both AA cultivation points, sharing node 5
+    assert {g[0]["alpha_2"] for g in by_node[5]} == {"AA|cultivation|corn", "AA|cultivation|wheat"}
+    assert len(by_node[9]) == 1
+    assert by_node[9][0][0]["alpha_2"] == "BB|cultivation|corn"
+
+
+def test_compute_all_journeys_produces_correct_results_for_colliding_origins(tmp_path, monkeypatch):
+    """Integration check: two DIFFERENT origin points that snap to the SAME
+    graph node (simulating two role points that both fell back to one
+    country's centroid) must still each get their own correctly-labeled,
+    correctly-computed result when routed through compute_all_journeys's
+    clustering - proving the node-sharing optimization doesn't corrupt or
+    conflate distinct point identities."""
+    combined = GeoGraph(graph=[{1: 10.0}, {0: 10.0}], nodes=[[0.0, 0.0], [0.0, 1.0]])
+    mode_ranges = [journey.ModeRange(0, 2, "road")]
+    component_of = journey.compute_components(combined.graph_object.graph)
+    monkeypatch.setattr(
+        journey, "load_or_build_combined_graph",
+        lambda *a, **k: (combined, mode_ranges, component_of, []),
+    )
+
+    origin_a = {"alpha_2": "AA|cultivation|corn", "lat": 0.0, "lon": 0.0}
+    origin_b = {"alpha_2": "AA|cultivation|wheat", "lat": 0.0, "lon": 0.0}  # same coords -> same node as origin_a
+    dest = {"alpha_2": "BB", "lat": 0.0, "lon": 1.0}
+    pairs = [(origin_a, dest), (origin_b, dest)]
+
+    jsonl_path = tmp_path / "out.jsonl"
+    journey.compute_all_journeys(
+        [origin_a, origin_b, dest], ports_list=[], airports_list=[],
+        resume=False, use_graph_cache=False, workers=1, pairs=pairs, jsonl_path=jsonl_path,
+        cost_factors=_IDENTITY_COST_FACTORS,
+    )
+
+    records = [json.loads(line) for line in jsonl_path.read_text(encoding="utf-8").splitlines()]
+    by_from = {r["from"]: r for r in records}
+    assert set(by_from) == {"AA|cultivation|corn", "AA|cultivation|wheat"}
+    assert by_from["AA|cultivation|corn"]["to"] == "BB"
+    assert by_from["AA|cultivation|wheat"]["to"] == "BB"
+    assert by_from["AA|cultivation|corn"]["road_km"] == by_from["AA|cultivation|wheat"]["road_km"] == 10.0
+    assert by_from["AA|cultivation|corn"]["undecidable_reason"] is None
+    assert by_from["AA|cultivation|wheat"]["undecidable_reason"] is None
+
+
+def test_cluster_eviction_does_not_leak_into_a_later_unrelated_cluster():
+    """A cluster's deferred (once-per-cluster, not once-per-origin-point)
+    eviction must not corrupt or short-circuit an entirely different,
+    later cluster's own tree build."""
+    star = GeoGraph(
+        graph=[{1: 100.0, 2: 100.0}, {0: 100.0}, {0: 100.0}],
+        nodes=[[0.0, 0.0], [0.0, 1.0], [0.0, 2.0]],
+    )
+    ranges = [journey.ModeRange(0, 3, "road")]
+    component_of = journey.compute_components(star.graph_object.graph)
+    cache = star.graph_object.get_cache()
+
+    # cluster A: origin at node 0 - query, then evict (as
+    # _compute_journeys_for_node_cluster does once the whole cluster's
+    # destinations are done).
+    result_a = journey.journey_for_pair(
+        star, ranges, component_of, 0.0, 0.0, 0.0, 1.0, cost_factors=_IDENTITY_COST_FACTORS
+    )
+    assert cache[0] != 0
+    journey._evict_origin_cache(star, 0)
+    assert cache[0] == 0
+
+    # cluster B: a completely different origin node - must still build its
+    # own correct, fresh tree, unaffected by cluster A's eviction.
+    result_b = journey.journey_for_pair(
+        star, ranges, component_of, 0.0, 2.0, 0.0, 0.0, cost_factors=_IDENTITY_COST_FACTORS
+    )
+    assert cache[2] != 0
+    assert result_b["road_km"] == result_a["road_km"] == 100.0  # both a 100km edge into node 0, symmetric graph
+
+
 def test_replace_unroutable_points_swaps_only_remote_raster_points_for_the_centroid():
     # main network: nodes 0-1 near (0.5, 10); a fragment far away at (0, 0)
     combined = GeoGraph(

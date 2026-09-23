@@ -1,7 +1,7 @@
 """Small (NOT full-run) timing + correctness validation of
 journey.compute_all_journeys' workers>1 path - efficiency plan item 4
 ("multiprocessing"). Runs the REAL production entry point
-(compute_all_journeys -> _init_worker/_compute_journeys_for_origin) against
+(compute_all_journeys -> _init_worker/_compute_journeys_for_node_cluster) against
 a small, representative subset of countries, so this exercises the actual
 integration rather than a hand-rolled stand-in for it - same posture as the
 other spike_*_validation.py scripts in this repo.
