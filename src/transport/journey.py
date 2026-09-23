@@ -639,34 +639,71 @@ def journey_for_pair_with_road_fallback(
 ROLE_KEY_SEP = "|"
 
 
-def role_point_key(alpha_2, role):
-    return f"{alpha_2}{ROLE_KEY_SEP}{role}"
+def role_point_key(alpha_2, role, crop=None):
+    """"FR|cultivation" - or, for a crop-specific cultivation point,
+    "BR|cultivation|coffee". Crop names are CROPGRIDS filename stems
+    (lowercase alphanumeric), so they can never contain ROLE_KEY_SEP."""
+    key = f"{alpha_2}{ROLE_KEY_SEP}{role}"
+    return f"{key}{ROLE_KEY_SEP}{crop}" if crop else key
 
 
 def split_role_key(key):
-    """("FR", "cultivation") from "FR|cultivation"."""
-    alpha_2, role = key.split(ROLE_KEY_SEP, 1)
-    return alpha_2, role
+    """(alpha_2, role, crop) - ("FR", "cultivation", None) from
+    "FR|cultivation", ("BR", "cultivation", "coffee") from
+    "BR|cultivation|coffee". Always a 3-tuple so callers never have to
+    branch on key shape."""
+    parts = key.split(ROLE_KEY_SEP, 2)
+    return parts[0], parts[1], (parts[2] if len(parts) == 3 else None)
 
 
-def build_role_points(countries, role_points):
+def build_role_points(countries, role_points, cultivation_by_crop=None):
     """One point dict per (country, role) in `role_points`
     ({(alpha_2, role): {"lat", "lon", "source"}}, from
     country_points.load_role_points): alpha_2 = the unique "XX|role" key the
-    engine keys everything by, plus country/role/source for later stages."""
-    return [
-        {
-            "alpha_2": role_point_key(c["alpha_2"], role),
-            "country": c["alpha_2"],
-            "role": role,
-            "lat": role_points[(c["alpha_2"], role)]["lat"],
-            "lon": role_points[(c["alpha_2"], role)]["lon"],
-            "source": role_points[(c["alpha_2"], role)]["source"],
-        }
-        for c in countries
-        for role in sorted({r for (_, r) in role_points})
-        if (c["alpha_2"], role) in role_points
-    ]
+    engine keys everything by, plus country/role/crop/source for later
+    stages (crop is None except for crop-specific cultivation points).
+
+    cultivation_by_crop: optional {(alpha_2, crop): {"lat", "lon", "source"}}
+    (country_points.load_cultivation_by_crop_points). When given, it REPLACES
+    role_points' single all-crops cultivation point per country with one
+    point per (country, crop), keyed "XX|cultivation|crop" - processing and
+    consumption are untouched (their rasters aren't crop-specific). Only
+    cultivation-involving legs need the crop dimension; role_leg_pairs then
+    multiplies out naturally, since it groups strictly on each point's
+    `role` field, which is still literally "cultivation" for every crop
+    point. Crops within a country are ordered alphabetically, so point
+    order (and therefore checkpoint/run order) stays deterministic."""
+    crops_by_country = {}
+    if cultivation_by_crop is not None:
+        for alpha_2, crop in sorted(cultivation_by_crop):
+            crops_by_country.setdefault(alpha_2, []).append(crop)
+    roles = {r for (_, r) in role_points}
+    if cultivation_by_crop is not None:
+        roles.add("cultivation")
+
+    points = []
+    for c in countries:
+        alpha_2 = c["alpha_2"]
+        for role in sorted(roles):
+            if role == "cultivation" and cultivation_by_crop is not None:
+                entries = [(crop, cultivation_by_crop[(alpha_2, crop)]) for crop in crops_by_country.get(alpha_2, [])]
+            elif (alpha_2, role) in role_points:
+                entries = [(None, role_points[(alpha_2, role)])]
+            else:
+                continue
+            for crop, p in entries:
+                points.append(
+                    {
+                        "alpha_2": role_point_key(alpha_2, role, crop),
+                        "country": alpha_2,
+                        "role": role,
+                        "crop": crop,
+                        "lat": p["lat"],
+                        "lon": p["lon"],
+                        "source": p["source"],
+                    }
+                )
+    return points
 
 
 def role_leg_pairs(points, legs=None):
@@ -714,15 +751,25 @@ def replace_unroutable_points(points, countries, combined, road_kdtree, componen
     return out, replaced
 
 
-def prepare_role_run(countries, role_points, ports_list, airports_list, inland_port_coords=(), use_graph_cache=True):
+def prepare_role_run(
+    countries, role_points, ports_list, airports_list, inland_port_coords=(), use_graph_cache=True,
+    cultivation_by_crop=None,
+):
     """(points, pairs, replaced_keys) for a role-legs run: builds the role
     points, replaces any that cannot reach the network (replace_unroutable_points,
-    needs the graph, ~10 s from the cache), and generates the ordered leg pairs."""
+    needs the graph, ~10 s from the cache), and generates the ordered leg pairs.
+
+    cultivation_by_crop (optional, see build_role_points): route one
+    cultivation point per (country, crop) instead of one all-crops point per
+    country. Leaves the number of legs unchanged but multiplies the
+    cultivation-origin count (and so the pair count) by up to ~174 - see the
+    "Per-crop cultivation legs" plan for what that does to runtime and to
+    the memory of the pair list / checkpoint-key set at that scale."""
     combined, mode_ranges, component_of, _hub_type_ranges = load_or_build_combined_graph(
         ports_list, airports_list, inland_port_coords, use_cache=use_graph_cache
     )
     road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
-    points = build_role_points(countries, role_points)
+    points = build_role_points(countries, role_points, cultivation_by_crop)
     points, replaced = replace_unroutable_points(points, countries, combined, road_kdtree, component_of)
     return points, role_leg_pairs(points), replaced
 

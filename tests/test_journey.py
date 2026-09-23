@@ -638,7 +638,15 @@ def _role_points():
 
 def test_role_point_keys_round_trip():
     assert journey.role_point_key("FR", "cultivation") == "FR|cultivation"
-    assert journey.split_role_key("FR|cultivation") == ("FR", "cultivation")
+    assert journey.split_role_key("FR|cultivation") == ("FR", "cultivation", None)
+
+
+def test_role_point_keys_round_trip_with_a_crop():
+    key = journey.role_point_key("BR", "cultivation", "coffee")
+    assert key == "BR|cultivation|coffee"
+    assert journey.split_role_key(key) == ("BR", "cultivation", "coffee")
+    # a falsy crop leaves the classic two-part key untouched
+    assert journey.role_point_key("BR", "cultivation", None) == "BR|cultivation"
 
 
 def test_build_role_points_makes_one_keyed_point_per_country_and_role():
@@ -647,6 +655,124 @@ def test_build_role_points_makes_one_keyed_point_per_country_and_role():
     points = journey.build_role_points(countries, table)
     assert sorted(p["alpha_2"] for p in points) == ["AA|cultivation", "AA|processing", "BB|cultivation", "BB|processing"]
     assert all(p["country"] in ("AA", "BB") and p["source"] == "raster_medoid" for p in points)
+    assert all(p["crop"] is None for p in points)
+
+
+def _by_crop_fixture():
+    countries = [{"alpha_2": "AA"}, {"alpha_2": "BB"}]
+    table = {
+        (c, r): {"lat": 1.0, "lon": 2.0, "source": "raster_medoid"}
+        for c in ("AA", "BB") for r in ("cultivation", "processing", "consumption")
+    }
+    by_crop = {
+        ("AA", "coffee"): {"lat": 10.0, "lon": 20.0, "source": "raster_medoid"},
+        ("AA", "wheat"): {"lat": 3.0, "lon": 4.0, "source": "centroid_fallback"},
+        ("BB", "coffee"): {"lat": 30.0, "lon": 40.0, "source": "raster_medoid"},
+    }
+    return countries, table, by_crop
+
+
+def test_build_role_points_by_crop_replaces_the_all_crops_cultivation_point():
+    countries, table, by_crop = _by_crop_fixture()
+    points = journey.build_role_points(countries, table, by_crop)
+    keys = [p["alpha_2"] for p in points]
+    # cultivation is per-crop only (no plain "XX|cultivation" left), in country-major then
+    # alphabetical-crop order; processing/consumption are unchanged single points per country
+    assert keys == [
+        "AA|consumption", "AA|cultivation|coffee", "AA|cultivation|wheat", "AA|processing",
+        "BB|consumption", "BB|cultivation|coffee", "BB|processing",
+    ]
+    aa_coffee = next(p for p in points if p["alpha_2"] == "AA|cultivation|coffee")
+    assert (aa_coffee["country"], aa_coffee["role"], aa_coffee["crop"]) == ("AA", "cultivation", "coffee")
+    assert (aa_coffee["lat"], aa_coffee["lon"], aa_coffee["source"]) == (10.0, 20.0, "raster_medoid")
+    assert next(p for p in points if p["alpha_2"] == "AA|cultivation|wheat")["source"] == "centroid_fallback"
+    assert next(p for p in points if p["alpha_2"] == "AA|processing")["crop"] is None
+
+
+def test_build_role_points_by_crop_skips_countries_the_crop_table_has_no_rows_for():
+    countries, table, by_crop = _by_crop_fixture()
+    del by_crop[("BB", "coffee")]
+    points = journey.build_role_points(countries, table, by_crop)
+    assert not any(p["alpha_2"].startswith("BB|cultivation") for p in points)
+    assert {"BB|processing", "BB|consumption"} <= {p["alpha_2"] for p in points}
+
+
+def test_role_leg_pairs_by_crop_multiply_only_the_cultivation_legs():
+    countries, table, by_crop = _by_crop_fixture()
+    points = journey.build_role_points(countries, table, by_crop)
+    pairs = journey.role_leg_pairs(points)
+    by_leg = {}
+    for a, b in pairs:
+        by_leg.setdefault((a["role"], b["role"]), []).append((a["alpha_2"], b["alpha_2"]))
+    # cultivation legs: 3 crop points (2 in AA, 1 in BB) x the OTHER country's single point
+    assert len(by_leg[("cultivation", "processing")]) == 3
+    assert len(by_leg[("cultivation", "consumption")]) == 3
+    assert ("AA|cultivation|coffee", "BB|processing") in by_leg[("cultivation", "processing")]
+    assert ("BB|cultivation|coffee", "AA|consumption") in by_leg[("cultivation", "consumption")]
+    # processing->consumption never involves cultivation: unchanged (2 countries -> 2 ordered pairs)
+    assert len(by_leg[("processing", "consumption")]) == 2
+    # each crop point is its own origin task, carrying BOTH legs' destinations
+    tasks = {o["alpha_2"]: len(d) for o, d in journey._group_pairs_by_origin(pairs)}
+    assert tasks["AA|cultivation|coffee"] == 2 and tasks["AA|cultivation|wheat"] == 2
+
+
+def test_by_crop_fallback_points_collapse_onto_one_tree_via_node_clustering():
+    # coffee and wheat in AA both fell back to AA's centroid: identical coordinates, so the
+    # same graph node - they must share one cluster (one shortest-path tree), while a
+    # genuinely different crop medoid stays in its own cluster.
+    combined = GeoGraph(graph=[{1: 10.0}, {0: 10.0, 2: 10.0}, {1: 10.0}], nodes=[[0.0, 0.0], [0.0, 1.0], [0.0, 2.0]])
+    ranges = [journey.ModeRange(0, 3, "road")]
+    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road", journey.compute_components(combined.graph_object.graph))
+    countries = [{"alpha_2": "AA"}, {"alpha_2": "BB"}]
+    table = {
+        ("AA", "cultivation"): {"lat": 0.0, "lon": 0.0, "source": "raster_medoid"},
+        ("AA", "processing"): {"lat": 0.0, "lon": 0.0, "source": "raster_medoid"},
+        ("BB", "processing"): {"lat": 0.0, "lon": 2.0, "source": "raster_medoid"},
+        ("BB", "consumption"): {"lat": 0.0, "lon": 2.0, "source": "raster_medoid"},
+    }
+    by_crop = {
+        ("AA", "coffee"): {"lat": 0.0, "lon": 0.0, "source": "centroid_fallback"},
+        ("AA", "wheat"): {"lat": 0.0, "lon": 0.0, "source": "centroid_fallback"},
+        ("AA", "rice"): {"lat": 0.0, "lon": 1.9, "source": "raster_medoid"},
+    }
+    points = journey.build_role_points(countries, table, by_crop)
+    pairs = journey.role_leg_pairs(points)
+    node_index = journey._build_country_node_index(combined, road_kdtree, points)
+
+    clusters = dict(journey._cluster_origin_groups_by_node(journey._group_pairs_by_origin(pairs), node_index))
+    sizes = {node: sorted(o["alpha_2"] for o, _ in group) for node, group in clusters.items()}
+    # both fallback crops share node 0's cluster (one tree) - as does AA's processing point, which
+    # also sits at the centroid; the genuinely different rice medoid snaps to node 2 on its own
+    assert {"AA|cultivation|coffee", "AA|cultivation|wheat"} <= set(sizes[0])
+    assert "AA|cultivation|rice" not in sizes[0]
+    assert sizes[2] == ["AA|cultivation|rice"]
+
+
+def test_prepare_role_run_with_cultivation_by_crop_routes_per_crop_points(monkeypatch):
+    combined = GeoGraph(graph=[{1: 10.0}, {0: 10.0, 2: 10.0}, {1: 10.0}], nodes=[[0.0, 0.0], [0.0, 1.0], [0.0, 2.0]])
+    ranges = [journey.ModeRange(0, 3, "road")]
+    component_of = journey.compute_components(combined.graph_object.graph)
+    monkeypatch.setattr(journey, "load_or_build_combined_graph", lambda *a, **k: (combined, ranges, component_of, []))
+    countries = [{"alpha_2": "AA", "lat": 0.0, "lon": 0.0}, {"alpha_2": "BB", "lat": 0.0, "lon": 2.0}]
+    table = {
+        (c, r): {"lat": 0.0, "lon": 0.0 if c == "AA" else 2.0, "source": "raster_medoid"}
+        for c in ("AA", "BB") for r in ("cultivation", "processing", "consumption")
+    }
+    by_crop = {
+        ("AA", "coffee"): {"lat": 0.0, "lon": 0.0, "source": "raster_medoid"},
+        ("BB", "coffee"): {"lat": 0.0, "lon": 2.0, "source": "raster_medoid"},
+    }
+
+    points, pairs, replaced = journey.prepare_role_run(countries, table, [], [], cultivation_by_crop=by_crop)
+
+    assert replaced == []
+    assert {p["alpha_2"] for p in points if p["role"] == "cultivation"} == {"AA|cultivation|coffee", "BB|cultivation|coffee"}
+    origins = {a["alpha_2"] for a, _ in pairs}
+    assert "AA|cultivation|coffee" in origins and "AA|cultivation" not in origins
+
+    # without cultivation_by_crop the classic single all-crops point is used, exactly as before
+    classic_points, _, _ = journey.prepare_role_run(countries, table, [], [])
+    assert {p["alpha_2"] for p in classic_points if p["role"] == "cultivation"} == {"AA|cultivation", "BB|cultivation"}
 
 
 def test_role_leg_pairs_are_ordered_between_country_only_and_grouped_by_origin():

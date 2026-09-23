@@ -360,10 +360,32 @@ giving `config.PRODUCT_CLASSES`'s 6 urgency×temperature classes, all peers
   `scripts/spike_cultivation_by_crop_diagnostic.py` is a cheap
   (minutes, no sampling) tally of how many (country, crop) pairs actually
   clear `POINT_MIN_WEIGHTED_CELLS` versus falling back to the centroid - the
-  one number that turns the ~12-15h/~35h serial runtime estimate for the
-  journey stage into a real one. Still to build: journey-engine keys
-  (`"XX|cultivation|crop"`), `build_role_points`/`prepare_role_run`
-  changes, the by-crop output CSV and CLI mode.
+  one number that turns the tree-building part of the journey-stage
+  estimate into a real one.
+  **Phase 2 (journey-engine keys) is built too**: `journey.role_point_key`/
+  `split_role_key` take an optional crop (`"BR|cultivation|coffee"`),
+  `build_role_points(..., cultivation_by_crop=...)` swaps the single
+  all-crops cultivation point per country for one per (country, crop), and
+  `prepare_role_run(..., cultivation_by_crop=...)` threads it through;
+  `role_leg_pairs` needed no change (it groups on `role`, still
+  "cultivation" for every crop point) and origin-node clustering already
+  collapses fallback crops onto one tree.
+  **Correction to the earlier runtime estimate (~12-15h / ~35h serial, ~29h
+  worst case):** that counted shortest-path *trees* only. Each cultivation
+  origin then does ~490 pair lookups (processing + consumption of every
+  other country); at the ~3-6 ms per lookup implied by the measured centroid
+  and role runs that is ~21M lookups, i.e. roughly another 17-35h serial -
+  about the same again as the trees. Realistic total: ~30-65h serial, ~4-8h
+  at 8 workers. Unlike trees, node clustering does not shrink lookups (every
+  crop point still needs its own destination rows), although fallback crops
+  share identical coordinates and therefore identical results, so those could
+  be computed once and copied. Separately, the pair bookkeeping does not
+  scale to ~21M pairs as written: the materialised pair list, the
+  resume-key set (`_load_existing_keys`), the JSONL checkpoint (~5 GB) and
+  `fold_journeys_to_nested` (a ~21M-record dict) would each need
+  redesigning - that is the Phase 3 output/scale work, not just a CSV
+  column. Still to build: the by-crop output CSV and CLI mode, plus that
+  scale redesign.
 - **More than one representative point per country and role (K>1).** Spike
   first: K=1 vs K=5 on the ~20 largest countries, adopt only where the
   distances move.
