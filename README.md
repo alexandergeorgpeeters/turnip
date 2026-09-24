@@ -282,6 +282,25 @@ but by far the most expensive, because the raw oranges leg flies **direct**
 from Brazil to the Netherlands (10,064 of 10,400 km by air) and again to the
 UAE - a perishable crop's time-value swamps its money cost entirely.
 
+### The six product classes on one journey
+
+To see what the classes do to the *same* route, `scripts/plot_product_class_comparison_figure.py`
+routes one leg (origin's cultivation point to destination's consumption point) under each of
+the six classes, in a 2 x 3 grid (columns: bulk / normal / fresh, rows: ambient / refrigerated).
+Only the cost weights change between panels. Three pairs, chosen from the six-class output
+because their routes differ visibly:
+
+| Pair | Bulk | Normal | Fresh |
+|---|---|---|---|
+| [France→India](docs/figures/product_classes_fr_in.png) | sea via Suez, ≈403 EUR/t | ambient: road across Eurasia, ≈1,328; refrigerated: sea, ≈1,537 | air, ≈8,554 |
+| [UAE→Vietnam](docs/figures/product_classes_ae_vn.png) | sea via Malacca, ≈339 | ambient: road, ≈1,176; refrigerated: sea to Myanmar + road, ≈1,334 | air, ≈5,440 |
+| [Nigeria→Saudi Arabia](docs/figures/product_classes_ng_sa.png) | sea around West Africa and through Suez, ≈559 | ambient: road, ≈1,031; refrigerated: road + a short air hop, ≈1,214 | air, ≈4,928 |
+
+![Nigeria to Saudi Arabia routed under the six product classes](docs/figures/product_classes_ng_sa.png)
+
+Regenerate with `python scripts/plot_product_class_comparison_figure.py --pair france_india|uae_vietnam|nigeria_saudi_arabia`
+(or `--pair all`); it needs the cached graph but no rasters.
+
 **Between countries** - the representative point is the **weighted medoid**:
 3,000 cells drawn in proportion to the role's weight, and the drawn cell with
 the smallest mean great-circle distance to the others (not the weighted mean,
@@ -448,6 +467,7 @@ python scripts/run_pipeline.py --stage postprocess --legs roles          # -> da
 python scripts/check_journey_progress.py --legs roles                    # progress from a second terminal
 python scripts/plot_role_points_figure.py [--preset in_br_ng]            # docs/figures/role_points_*.png (+ .svg)
 python scripts/plot_product_journey_figure.py --journey all             # docs/figures/*_journey_*.png (+ .svg)
+python scripts/plot_product_class_comparison_figure.py --pair all        # docs/figures/product_classes_*.png (+ .svg)
 ```
 
 Per-crop cultivation (optional, big - see `ROADMAP.md` for the sizes and the

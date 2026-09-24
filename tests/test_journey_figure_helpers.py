@@ -13,6 +13,12 @@ _SPEC.loader.exec_module(fig)  # matplotlib is imported lazily inside main()
 
 from transport import config  # noqa: E402
 
+_SPEC_CMP = importlib.util.spec_from_file_location(
+    "plot_product_class_comparison_figure", _SCRIPTS / "plot_product_class_comparison_figure.py"
+)
+cmp_fig = importlib.util.module_from_spec(_SPEC_CMP)
+_SPEC_CMP.loader.exec_module(cmp_fig)
+
 
 def test_fit_extent_contains_the_bounds_and_matches_the_aspect():
     bounds = (0.0, 0.0, 100.0, 40.0)
@@ -118,3 +124,22 @@ def test_every_preset_crop_has_a_valid_product_class():
     for name, preset in fig.JOURNEYS.items():
         assert preset["crop"] in config.CROP_PRODUCT_CLASSES, name
         assert config.CROP_PRODUCT_CLASSES[preset["crop"]] in config.PRODUCT_CLASSES, name
+
+
+def test_class_grid_puts_each_of_the_six_classes_in_its_own_cell():
+    cells = {c: cmp_fig.class_grid_position(c) for c in config.PRODUCT_CLASSES}
+    assert len(set(cells.values())) == 6
+    assert set(cells.values()) == {(r, c) for r in range(2) for c in range(3)}
+    assert cells["bulk_ambient"] == (0, 0) and cells["fresh_refrigerated"] == (1, 2)
+
+
+def test_class_label_and_mode_breakdown():
+    assert cmp_fig.class_label("fresh_refrigerated") == "Fresh · refrigerated"
+    result = {"road_km": 810.6, "rail_km": 1195.9, "sea_km": 8384.8, "air_km": 0.0, "waterway_km": None}
+    assert cmp_fig.mode_breakdown(result) == "sea 8,385 · rail 1,196 · road 811 km"
+
+
+def test_every_comparison_pair_has_stop_labels_for_both_countries():
+    for name, preset in cmp_fig.PAIRS.items():
+        codes = {preset["from"][0], preset["to"][0]}
+        assert set(preset["stop_labels"]) == codes, name
