@@ -324,6 +324,27 @@ giving `config.PRODUCT_CLASSES`'s 6 urgency×temperature classes, all peers
   an extrapolation beyond the methodology doc, not a literal spec
   requirement: the road per-km generalized cost, no transfer fee (no hub
   crossing for a same-country leg).
+- **Road rest time (12 h at full speed, then half speed per continuous road
+  run).** Path-dependent, so not expressible as a static edge weight and a
+  layered graph (state = km driven so far) would multiply the graph 6-8x and
+  break the per-origin tree cache. Measured on 144 pairs x 4 classes (12
+  origin countries x 13 destinations, role points): pricing road at the
+  long-haul (half-speed) rate in the graph and refunding the free 12 h on the
+  chosen route (`config.PRODUCT_CLASSES[...]["road_long"/"road_free_km"/
+  "road_rebate_per_km"]`, `journey.road_runs`/`road_free_rebate`) picks routes
+  within 0.02% (mean; max 2.1%) of the best of {today's weights, half-speed,
+  in-between} scored by the exact rule, at zero extra routing cost; two trees
+  per origin would only gain <=0.4% for 2x the runtime. Effect: `normal_ambient`
+  -35% road km, 30% of routes change, +6.1% mean cost; `normal_refrigerated`
+  -29%, +3.7%; `bulk`/`fresh` ~unchanged. It does **not** by itself move
+  Nigeria->UAE off the road: normal-class sea is 1,968 EUR/t vs ~1,430 for the
+  penalised truck (sea: 26 km/h makes it time-dominated, ~2x network detour,
+  96 h port holds). Levers if trucks should also lose those lanes: the sea
+  side, or a stronger `ROAD_LONG_HAUL_SPEED_FACTOR` (~0.25 flips it).
+  `scripts/spike_road_rest_time.py`. Side finding, not fixed: the reported cost
+  is scgraph's `length`, which counts the off-graph snap distance to the nearest
+  node at 1 EUR/km (13-34 EUR on the Nigeria pairs, 1-3% of a normal-class
+  cost).
 
 ## Bigger future work
 

@@ -96,11 +96,15 @@ def compute_self_cost(self_km, cost_factors):
     generalized_cost_methodology.md (it only specifies inter-country,
     hub-crossing routes) - this project's own extrapolation: the road per-km
     generalized cost (money + time-value-of-money), with no transfer fee
-    (there's no hub crossing for a same-country leg). None if self_km is
-    None (config.SELF_DISTANCE_FALLBACK's sea entry)."""
+    (there's no hub crossing for a same-country leg), with the same road
+    rest-time rule as routed legs: the first road_free_km at the short-haul
+    rate, the remainder at the long-haul rate. None if self_km is None
+    (config.SELF_DISTANCE_FALLBACK's sea entry)."""
     if self_km is None:
         return None
-    return round(self_km * cost_factors["road"], 2)
+    long_rate = cost_factors.get("road_long", cost_factors["road"])
+    free_km = min(self_km, cost_factors.get("road_free_km", self_km))
+    return round(free_km * cost_factors["road"] + (self_km - free_km) * long_rate, 2)
 
 
 def build_expanded_rows(countries_lookup, journeys_nested=None, cost_factors=None):

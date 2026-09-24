@@ -130,7 +130,7 @@ journey model is international (e.g. crop imports from outside Europe).
 
 | Mode | Speed | Justification |
 |---|---|---|
-| Road | 65 km/h | EU HGVs are limiter-capped at 90 km/h with typical motorway limits 80–90 km/h ([DHL Freight speed guide](https://dhl-freight-connections.com/en/business/truck-speed-limits-europe/), [Marco Polo Mobile 2026 guide](https://marcopolo.net/blog/general/eu-speed-limits-trucks-country-guide-2026/)); US/Australian legal limits run higher (up to ~105–130 km/h on some highways); many networks outside the OECD are slower and less consistent. 65 km/h is a blended global effective average, deliberately lower than an EU-only figure to reflect this. Regulatory rest-break time (EU 561/2006, US Hours-of-Service, etc.) is **not** included in this speed — by explicit decision, since most legs in this model are short enough that rest time is negligible. |
+| Road | 65 km/h | EU HGVs are limiter-capped at 90 km/h with typical motorway limits 80–90 km/h ([DHL Freight speed guide](https://dhl-freight-connections.com/en/business/truck-speed-limits-europe/), [Marco Polo Mobile 2026 guide](https://marcopolo.net/blog/general/eu-speed-limits-trucks-country-guide-2026/)); US/Australian legal limits run higher (up to ~105–130 km/h on some highways); many networks outside the OECD are slower and less consistent. 65 km/h is a blended global effective average, deliberately lower than an EU-only figure to reflect this. Regulatory rest-break time (EU 561/2006, US Hours-of-Service, etc.) is handled as a **long-haul rule** rather than in this speed: within one continuous road run the first 12 h are driven at 65 km/h (780 km, no rest time), and beyond that the effective speed is halved (`ROAD_FREE_HOURS`, `ROAD_LONG_HAUL_SPEED_FACTOR`; a rest-heavy solo driver is closer to a quarter, so 0.5 is mild). Only the time-value term changes; money per tonne-km does not. A run ends at any mode change. See §4. |
 | Rail (freight) | 30 km/h | EU international commercial rail speed is only ~18–30 km/h ([European Court of Auditors 2016 special report](https://www.eca.europa.eu/Lists/ECADocuments/SR16_08/SR_RAIL_FREIGHT_EN.pdf)) — but this specifically reflects weak cross-border coordination between many small national networks, not a physical limit. US Class I railroads average 26.6 mph (~43 km/h) terminal-to-terminal system-wide ([Class I railroad performance metrics](https://www.traxtech.com/blog/current-class-i-railroad-performance-metrics)), with most US freight trains cruising 40–50 mph (~65–80 km/h) ([Train Conductor HQ](https://trainconductorhq.com/how-fast-do-freight-trains-go-really/)). 30 km/h blends the EU's fragmented-network case with better-performing single-operator networks (US, and by extension Russia/China/Australia unit-train corridors) that this international model routinely encounters. |
 | Sea | 26 km/h (~14 knots) | Covers both container and bulk cargo with one figure. Container-fleet average sailing speed has fallen under slow-steaming economics — 13.8 knots was the Q1 2023 fleet average ([Splash247](https://splash247.com/containerships-moving-at-all-time-low-speeds/)); bulk carriers run 11–16 knots loaded ([cargo-ship speed overview](https://www.quora.com/What-is-the-average-speed-of-a-cargo-ship-between-ports)). 14 knots sits inside both ranges. |
 | Air | 850 km/h | Standard freighter cruise speed — a physical constant, not region-dependent. `AIR_CIRCUITY_FACTOR` (already in `config.py`, 1.05) separately handles the great-circle-vs-real-route gap; this parameter is pure cruise speed. |
@@ -232,9 +232,18 @@ time-sensitivity.
 - Rail/waterway reefer surcharges and rail/air/waterway's shared 18h
   transfer time are placeholders/roundings, not independently sourced —
   see §2.4–2.5.
-- Road speed excludes regulatory rest-break time by explicit decision
-  (most legs are short) — revisit if long single-leg road hauls turn out
-  to be common in practice.
+- Road rest time: resolved. Long single-leg road hauls turned out to be
+  common (110 of 144 sampled `normal_ambient` routes had a road run over
+  780 km, e.g. Nigeria→UAE as one 8,255 km truck run), so §2.1's road
+  speed now applies for the first 12 h of each continuous road run and
+  half of it beyond. Because the cost is path-dependent, the graph prices
+  road at the half-speed rate (so the router avoids long truck runs) and
+  `journey.road_free_rebate` hands the free 12 h back on the chosen route
+  (route choice regret vs an exact search: mean 0.02%, max 2.1%,
+  `normal_ambient`). Open: the rule alone leaves trucks cheaper than sea
+  on lanes like Nigeria→UAE (normal sea 1,968 vs penalised road ~1,430
+  EUR/tonne) — the sea side (26 km/h, 96 h port hold, network detours) or a
+  stronger factor (~0.25) are the levers if that is unwanted.
 - Road/rail money_per_km is drawn from one 2007 German study; treat as
   reliable for relative mode ordering, weaker as an absolute current-year
   figure (see §2.2 caveat).

@@ -190,6 +190,17 @@ def build_combined_graph(ports_list, airports_list, inland_port_coords=()):
     return combined, mode_ranges, component_of, hub_type_ranges
 
 
+def _graph_per_km(cost_factors, mode):
+    """Per-real-km weight the combined graph carries for `mode`. Road edges are
+    priced at the LONG-haul rate ("road_long", see config.ROAD_FREE_HOURS) so the
+    router avoids long truck runs; road_free_rebate hands the difference back
+    for the free distance of the chosen route. A bundle without "road_long"
+    (e.g. hand-made test factors) prices road at plain cost_factors["road"]."""
+    if mode == "road":
+        return cost_factors.get("road_long", cost_factors["road"])
+    return cost_factors[mode]
+
+
 def scale_combined_graph(combined_km, mode_ranges, cost_factors=None, hub_type_ranges=()):
     """Return a NEW GeoGraph, same nodes (deep-copied, per
     network_graph.scale_geograph_weights's existing convention) as
@@ -198,7 +209,8 @@ def scale_combined_graph(combined_km, mode_ranges, cost_factors=None, hub_type_r
     _edge_modes_and_km's own mode/hub classification exactly (the only other
     place this logic exists, kept consistent on purpose):
 
-    - same real mode on both endpoints (not "connector"): weight * cost_factors[mode].
+    - same real mode on both endpoints (not "connector"): weight * _graph_per_km(mode)
+      (the long-haul rate for road).
     - exactly one endpoint is "connector" (an "approach"/last-mile edge -
       the hub's own snap into its real network): weight * cost_factors[edge_mode]
       PLUS half of that hub's one-time transfer fee
@@ -235,11 +247,11 @@ def scale_combined_graph(combined_km, mode_ranges, cost_factors=None, hub_type_r
         for v, weight in edges.items():
             mode_v = mode_of[v]
             if mode_u == mode_v and mode_u != "connector":
-                new_edges[v] = weight * cost_factors[mode_u]
+                new_edges[v] = weight * _graph_per_km(cost_factors, mode_u)
             elif "connector" in (mode_u, mode_v) and mode_u != mode_v:
                 edge_mode = mode_v if mode_u == "connector" else mode_u
                 hub_type = hub_of[u] if mode_u == "connector" else hub_of[v]
-                new_edges[v] = weight * cost_factors[edge_mode] + half_fee.get(hub_type, 0.0)
+                new_edges[v] = weight * _graph_per_km(cost_factors, edge_mode) + half_fee.get(hub_type, 0.0)
             else:
                 new_edges[v] = weight  # connector<->connector transfer edge: untouched, fee already on the approach edges
         scaled_graph.append(new_edges)
@@ -374,12 +386,12 @@ def _edge_modes_and_km(combined, path, mode_ranges, cost_factors=None, hub_type_
         mode_u = node_to_mode(u, mode_ranges)
         mode_v = node_to_mode(v, mode_ranges)
         if mode_u == mode_v and mode_u != "connector":
-            edges.append((mode_u, weight / cost_factors[mode_u]))
+            edges.append((mode_u, weight / _graph_per_km(cost_factors, mode_u)))
         elif "connector" in (mode_u, mode_v) and mode_u != mode_v:
             edge_mode = mode_v if mode_u == "connector" else mode_u
             hub_type = hub_of[u] if mode_u == "connector" else hub_of[v]
             fee = half_fee.get(hub_type, 0.0)
-            edges.append((edge_mode, (weight - fee) / cost_factors[edge_mode]))
+            edges.append((edge_mode, (weight - fee) / _graph_per_km(cost_factors, edge_mode)))
         else:
             # both endpoints are connector nodes - a later merge's connector
             # snapping onto an earlier merge's connector for the same
@@ -389,21 +401,55 @@ def _edge_modes_and_km(combined, path, mode_ranges, cost_factors=None, hub_type_
     return edges
 
 
-def decompose_path_km(combined, path, mode_ranges, cost_factors=None, hub_type_ranges=()):
+def _totals_from_edges(edges):
     totals = {"road": 0.0, "rail": 0.0, "sea": 0.0, "air": 0.0, "waterway": 0.0, "transfer": 0.0}
-    for mode, km in _edge_modes_and_km(combined, path, mode_ranges, cost_factors, hub_type_ranges):
+    for mode, km in edges:
         totals[mode] += km
     return totals
 
 
-def _mode_sequence(combined, path, mode_ranges, cost_factors=None, hub_type_ranges=()):
+def _sequence_from_edges(edges):
     """Compact ordered list of modes actually traversed, e.g. "road,sea,road" -
     collapses consecutive edges of the same mode, drops the transfer bucket."""
     sequence = []
-    for mode, _km in _edge_modes_and_km(combined, path, mode_ranges, cost_factors, hub_type_ranges):
+    for mode, _km in edges:
         if mode != "transfer" and (not sequence or sequence[-1] != mode):
             sequence.append(mode)
     return ",".join(sequence) if sequence else None
+
+
+def decompose_path_km(combined, path, mode_ranges, cost_factors=None, hub_type_ranges=()):
+    return _totals_from_edges(_edge_modes_and_km(combined, path, mode_ranges, cost_factors, hub_type_ranges))
+
+
+def _mode_sequence(combined, path, mode_ranges, cost_factors=None, hub_type_ranges=()):
+    return _sequence_from_edges(_edge_modes_and_km(combined, path, mode_ranges, cost_factors, hub_type_ranges))
+
+
+def road_runs(edges):
+    """Km of each continuous road run in a path's [(mode, km)] edge list: a
+    maximal stretch of road edges, ended by any other mode. "transfer" edges
+    (two connector nodes of one hub, ~0 km) neither add to nor end a run."""
+    runs, current = [], 0.0
+    for mode, km in edges:
+        if mode == "road":
+            current += km
+        elif mode != "transfer" and current:
+            runs.append(current)
+            current = 0.0
+    if current:
+        runs.append(current)
+    return runs
+
+
+def road_free_rebate(edges, cost_factors):
+    """EUR/tonne to subtract from a path's graph cost: the graph prices every
+    road km at the long-haul rate, but the first road_free_km of each
+    continuous road run is driven at full speed (config.ROAD_FREE_HOURS).
+    0.0 for factor bundles without the rule."""
+    free_km = cost_factors.get("road_free_km", 0.0)
+    rebate = cost_factors.get("road_rebate_per_km", 0.0)
+    return rebate * sum(min(run, free_km) for run in road_runs(edges))
 
 
 def _journey_for_indices(
@@ -452,9 +498,11 @@ def _journey_for_indices(
         return {**_UNDECIDABLE_FIELDS, "undecidable_reason": f"{type(e).__name__}: {e}"}
 
     path = result["path"]
-    totals = decompose_path_km(combined, path, mode_ranges, cost_factors, hub_type_ranges)
+    factors = cost_factors or COST_FACTORS
+    edges = _edge_modes_and_km(combined, path, mode_ranges, factors, hub_type_ranges)
+    totals = _totals_from_edges(edges)
     return {
-        "mode_sequence": _mode_sequence(combined, path, mode_ranges, cost_factors, hub_type_ranges),
+        "mode_sequence": _sequence_from_edges(edges),
         "road_km": round(totals["road"], 1),
         "rail_km": round(totals["rail"], 1),
         "sea_km": round(totals["sea"], 1),
@@ -463,11 +511,11 @@ def _journey_for_indices(
         "transfer_km": round(totals["transfer"], 1),
         "total_km": round(sum(totals.values()), 1),
         # result["length"] is the total generalized cost of the returned path
-        # (EUR per tonne - see config.py's generalized-cost section) - safe
-        # to surface directly here, unlike the old flat-multiplier world
-        # where "length" was a meaningless unitless cost never meant to be
-        # reported (see this module's docstring).
-        "total_cost_eur_per_tonne": round(result["length"], 2),
+        # (EUR per tonne - see config.py's generalized-cost section) with every
+        # road km at the long-haul rate; road_free_rebate hands back the free
+        # 12 h of each continuous road run, so this is the exact rule cost of
+        # the chosen route.
+        "total_cost_eur_per_tonne": round(result["length"] - road_free_rebate(edges, factors), 2),
         "undecidable_reason": None,
     }
 

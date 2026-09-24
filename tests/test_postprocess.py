@@ -79,6 +79,13 @@ def test_compute_self_cost_scales_with_road_cost_factor_and_handles_none():
     assert postprocess.compute_self_cost(None, bulk) is None
 
 
+def test_compute_self_cost_applies_the_road_rest_time_rule_beyond_the_free_distance():
+    normal = config.PRODUCT_CLASSES["normal_ambient"]
+    free = normal["road_free_km"]
+    assert postprocess.compute_self_cost(free - 100, normal) == round((free - 100) * normal["road"], 2)
+    assert postprocess.compute_self_cost(free + 500, normal) == round(free * normal["road"] + 500 * normal["road_long"], 2)
+
+
 def test_role_rows_cover_all_legs_transpose_p_to_c_and_use_within_country_table():
     lookup = {
         "AA": {"alpha_3": "AAA", "name": "A", "area_km2": 10000.0},

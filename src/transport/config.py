@@ -113,6 +113,18 @@ URGENCY_VOT_EUR_PER_TONNE_HOUR = {"bulk": 0.5, "normal": 2.5, "fresh": 50}
 # actually route around expensive port transfers.
 TRANSFER_TIME_HOURS = {"sea_port": 96, "hub": 18}
 
+# Road rest time (EU 561/2006-style driving limits, in spirit): one continuous
+# road run - a maximal stretch of road edges, approach edges included, ended by
+# any other mode - is priced at MODE_SPEED_KMH["road"] for its first
+# ROAD_FREE_HOURS of driving, then at that speed x ROAD_LONG_HAUL_SPEED_FACTOR
+# (rest breaks, second driver shifts). Only the time-value term changes; money
+# per tonne-km does not. Path-dependent, so it cannot be a static edge weight:
+# the graph is priced at the long-haul rate and journey.py rebates the free
+# distance on the chosen route (see _build_product_class and
+# journey.road_free_rebate).
+ROAD_FREE_HOURS = 12
+ROAD_LONG_HAUL_SPEED_FACTOR = 0.5
+
 TEMPERATURES = ("ambient", "refrigerated")
 URGENCIES = ("bulk", "normal", "fresh")
 
@@ -139,7 +151,18 @@ def _build_product_class(urgency, temperature):
     # topology" finding), collects exactly one full transfer_cost, not
     # double/triple-counted. See journey._compute_hub_type_ranges.
     half_transfer_cost = {ht: TRANSFER_TIME_HOURS[ht] * vot / 2 for ht in TRANSFER_TIME_HOURS}
-    return {**per_km, "half_transfer_cost": half_transfer_cost, "urgency": urgency, "temperature": temperature}
+    # "road" stays the short-haul rate (self-distance, road-fallback approach
+    # km); "road_long" is what the graph's road edges are priced at, and the
+    # rebate hands back the difference for the first road_free_km of each run.
+    road_speed = MODE_SPEED_KMH["road"]
+    road_rebate_per_km = vot / road_speed * (1 / ROAD_LONG_HAUL_SPEED_FACTOR - 1)
+    return {
+        **per_km,
+        "road_long": per_km["road"] + road_rebate_per_km,
+        "road_free_km": ROAD_FREE_HOURS * road_speed,
+        "road_rebate_per_km": road_rebate_per_km,
+        "half_transfer_cost": half_transfer_cost, "urgency": urgency, "temperature": temperature,
+    }
 
 
 # 6 classes - the full urgency x temperature cross product, e.g.

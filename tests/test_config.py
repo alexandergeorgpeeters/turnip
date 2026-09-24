@@ -1,3 +1,5 @@
+import pytest
+
 from transport import config, journey
 
 
@@ -57,3 +59,19 @@ def test_no_per_class_graph_cache_paths_exist():
     structure anymore. See the implementation plan for why a per-class graph
     cache was dropped in favour of one shared real-km cache."""
     assert not hasattr(config, "PRODUCT_CLASS_CACHE_PATHS")
+
+
+def test_road_rest_time_rule_derives_from_speed_and_urgency():
+    """Road edges are priced at the long-haul rate (speed x ROAD_LONG_HAUL_SPEED_FACTOR
+    beyond ROAD_FREE_HOURS); only the time-value term differs from the short-haul
+    rate, never the money term."""
+    assert config.ROAD_FREE_HOURS == 12 and config.ROAD_LONG_HAUL_SPEED_FACTOR == 0.5
+    for name, f in config.PRODUCT_CLASSES.items():
+        vot = config.URGENCY_VOT_EUR_PER_TONNE_HOUR[f["urgency"]]
+        assert f["road_free_km"] == 12 * config.MODE_SPEED_KMH["road"], name
+        assert f["road_rebate_per_km"] == vot / config.MODE_SPEED_KMH["road"], name  # halving speed doubles the time term
+        assert f["road_long"] - f["road"] == pytest.approx(f["road_rebate_per_km"]), name
+    normal, bulk, fresh = (config.PRODUCT_CLASSES[c] for c in ("normal_ambient", "bulk_ambient", "fresh_ambient"))
+    assert bulk["road_rebate_per_km"] < normal["road_rebate_per_km"] < fresh["road_rebate_per_km"]
+    money = config.MODE_MONEY_PER_TKM["road"]
+    assert normal["road_long"] - normal["road_rebate_per_km"] - config.URGENCY_VOT_EUR_PER_TONNE_HOUR["normal"] / 65 == pytest.approx(money)

@@ -96,6 +96,17 @@ requiring a curated "representative port per country" table.
   marginally shorter road route, cheap sea legs over expensive long-haul
   road/air, and — new versus a flat multiplier — genuinely favour fewer,
   cheaper mode changes, matching real-world modal-choice economics.
+  - **Road rest time**: one continuous road run (any other mode ends it) is
+    priced at 65 km/h for its first 12 h (780 km) and at half that speed
+    beyond (`config.ROAD_FREE_HOURS`, `ROAD_LONG_HAUL_SPEED_FACTOR`; money per
+    tonne-km is unchanged, only the time-value term doubles). The cost is
+    path-dependent, so it cannot be a static edge weight: the graph prices road
+    at the half-speed rate so the router avoids long truck runs, and
+    `journey.road_free_rebate` refunds the free 12 h of each run on the chosen
+    route, so the reported `total_cost_eur_per_tonne` is exact for that route
+    at no extra routing cost. Effect on a 144-pair sample: `normal` classes
+    lose 29-35% of their road km (+4-6% mean cost), `bulk`/`fresh` barely move
+    (`python scripts/spike_road_rest_time.py` shows individual routes).
   - **Product classes**: cargo varies along 3 independent axes — **mode**
     (5: road/rail/sea/air/waterway, already per-edge), **urgency** (3:
     bulk/normal/fresh, the VOT), **temperature** (2: ambient/refrigerated, a
@@ -267,10 +278,10 @@ shared default, and the figures show it:
 
 | Journey | Class | Total distance | Total cost | Modes |
 |---|---|---|---|---|
-| Coffee (Brazil→Italy→Canada) | `normal_ambient` | 18,019 km | ≈2,394 EUR/t | road, sea |
+| Coffee (Brazil→Italy→Canada) | `normal_ambient` | 18,019 km | ≈2,423 EUR/t | road, sea |
 | [Chocolate](docs/figures/chocolate_journey_ci_be_cn.png) (Ivory Coast→Belgium→China) | `bulk_ambient` | 25,932 km | ≈867 EUR/t | road, rail, sea, waterway |
 | [Orange juice](docs/figures/orange_juice_journey_br_nl_ae.png) (Brazil→Netherlands→UAE) | `fresh_refrigerated` | 15,865 km | ≈13,397 EUR/t | road, air |
-| [Cotton](docs/figures/cotton_journey_us_vn_es.png) (USA→Vietnam→Spain) | `bulk_ambient` | 29,819 km | ≈1,092 EUR/t | road, sea |
+| [Cotton](docs/figures/cotton_journey_us_vn_es.png) (USA→Vietnam→Spain) | `bulk_ambient` | 29,819 km | ≈1,100 EUR/t | road, sea |
 
 The pattern is exactly what the generalized-cost model is meant to produce:
 `bulk_ambient` cargo (chocolate, cotton) has near-zero time-value, so distance
@@ -292,9 +303,13 @@ because their routes differ visibly:
 
 | Pair | Bulk | Normal | Fresh |
 |---|---|---|---|
-| [France→India](docs/figures/product_classes_fr_in.png) | sea via Suez, ≈403 EUR/t | ambient: road across Eurasia, ≈1,328; refrigerated: sea, ≈1,537 | air, ≈8,554 |
-| [UAE→Vietnam](docs/figures/product_classes_ae_vn.png) | sea via Malacca, ≈339 | ambient: road, ≈1,176; refrigerated: sea to Myanmar + road, ≈1,334 | air, ≈5,440 |
-| [Nigeria→Saudi Arabia](docs/figures/product_classes_ng_sa.png) | sea around West Africa and through Suez, ≈559 | ambient: road, ≈1,031; refrigerated: road + a short air hop, ≈1,214 | air, ≈4,928 |
+| [France→India](docs/figures/product_classes_fr_in.png) | sea via Suez, ≈403 EUR/t | sea, ≈1,485 (ambient) / ≈1,537 (refrigerated) | air, ≈8,554 |
+| [UAE→Vietnam](docs/figures/product_classes_ae_vn.png) | sea via Malacca, ≈339 | sea to Myanmar + 1,442 km road, ≈1,293 / ≈1,354 | air, ≈5,590 |
+| [Nigeria→Saudi Arabia](docs/figures/product_classes_ng_sa.png) | sea around West Africa and through Suez, ≈559 | road + a short air hop over the Red Sea (5,559 km road), ≈1,201 / ≈1,368 | air, ≈4,949 |
+
+With the road rest-time rule (12 h at full speed per road run, then half speed) `normal`
+no longer drives across Eurasia for France→India or UAE→Vietnam, but the Nigeria→Saudi
+truck lane survives: sea is still dearer (see `ROADMAP.md`, "Road rest time").
 
 ![Nigeria to Saudi Arabia routed under the six product classes](docs/figures/product_classes_ng_sa.png)
 

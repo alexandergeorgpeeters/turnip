@@ -1044,3 +1044,44 @@ def test_replace_unroutable_points_swaps_only_remote_raster_points_for_the_centr
     assert (out[0]["lat"], out[0]["lon"], out[0]["source"]) == (0.5, 10.2, "centroid_fallback_network")
     assert (out[1]["lat"], out[1]["lon"]) == (0.5, 10.4)
     assert (out[2]["lat"], out[2]["lon"]) == (0.0, 0.0)
+
+
+def test_road_runs_are_maximal_stretches_ended_by_any_other_mode():
+    edges = [("road", 300.0), ("transfer", 0.1), ("road", 200.0), ("sea", 1000.0), ("road", 900.0), ("rail", 50.0), ("road", 40.0)]
+    assert journey.road_runs(edges) == [500.0, 900.0, 40.0]
+    assert journey.road_runs([("sea", 10.0)]) == []
+
+
+def test_road_free_rebate_covers_the_free_distance_of_each_run_separately():
+    factors = {"road_free_km": 780.0, "road_rebate_per_km": 0.1}
+    # a 300 km run (all free) + a 1,560 km run (780 free): 0.1 * (300 + 780)
+    assert journey.road_free_rebate([("road", 300.0), ("sea", 5.0), ("road", 1560.0)], factors) == pytest.approx(108.0)
+    assert journey.road_free_rebate([("road", 300.0)], {}) == 0.0  # no rule in the bundle
+
+
+def _road_rule_factors():
+    return {**_IDENTITY_COST_FACTORS, "road_long": 2.0, "road_free_km": 780.0, "road_rebate_per_km": 1.0}
+
+
+def _road_pair_cost(km):
+    combined = GeoGraph(graph=[{1: km * 2.0}, {0: km * 2.0}], nodes=[[0.0, 0.0], [0.0, 10.0]])  # priced at road_long
+    ranges = [journey.ModeRange(0, 2, "road")]
+    component_of = journey.compute_components(combined.graph_object.graph)
+    return journey.journey_for_pair(combined, ranges, component_of, 0.0, 0.0, 0.0, 10.0, cost_factors=_road_rule_factors())
+
+
+def test_short_road_run_costs_the_short_haul_rate_and_long_run_gets_only_the_free_rebate():
+    short = _road_pair_cost(500.0)
+    assert short["road_km"] == 500.0  # real km recovered through the long-haul rate
+    assert short["total_cost_eur_per_tonne"] == pytest.approx(500.0)  # 500 x short-haul 1.0: all inside the free distance
+    long_ = _road_pair_cost(1560.0)
+    assert long_["road_km"] == 1560.0
+    # 780 km at the short-haul rate (1.0) + 780 km at the long-haul rate (2.0)
+    assert long_["total_cost_eur_per_tonne"] == pytest.approx(780.0 + 780.0 * 2.0)
+
+
+def test_scale_combined_graph_prices_road_edges_at_the_long_haul_rate():
+    combined_km = GeoGraph(graph=[{1: 100.0}, {0: 100.0}], nodes=[[0.0, 0.0], [0.0, 1.0]])
+    ranges = [journey.ModeRange(0, 2, "road")]
+    scaled = journey.scale_combined_graph(combined_km, ranges, _road_rule_factors())
+    assert scaled.graph_object.graph[0][1] == 200.0
