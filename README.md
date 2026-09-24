@@ -107,6 +107,14 @@ requiring a curated "representative port per country" table.
     at no extra routing cost. Effect on a 144-pair sample: `normal` classes
     lose 29-35% of their road km (+4-6% mean cost), `bulk`/`fresh` barely move
     (`python scripts/spike_road_rest_time.py` shows individual routes).
+  - **Air per-flight cost**: every air edge is one flight leg (hub-and-spoke
+    graph), so each carries a fixed `config.AIR_FIXED_COST_EUR_PER_TONNE` (400
+    EUR/tonne) on top of a per-km rate lowered so an 8,500 km flight costs what
+    it always did. Cost per tonne-km therefore falls with flight distance (~1.9
+    at 278 km, ~0.9 at 1,000 km, 0.55 at 8,500 km) and short "air hops" over
+    straits or network gaps no longer win (`normal` classes: no route outside
+    Turkey keeps an air leg under 500 km; `fresh` keeps its real flights at
+    +2% cost).
   - **Product classes**: cargo varies along 3 independent axes — **mode**
     (5: road/rail/sea/air/waterway, already per-edge), **urgency** (3:
     bulk/normal/fresh, the VOT), **temperature** (2: ambient/refrigerated, a
@@ -280,7 +288,7 @@ shared default, and the figures show it:
 |---|---|---|---|---|
 | Coffee (Brazil→Italy→Canada) | `normal_ambient` | 18,019 km | ≈2,423 EUR/t | road, sea |
 | [Chocolate](docs/figures/chocolate_journey_ci_be_cn.png) (Ivory Coast→Belgium→China) | `bulk_ambient` | 25,932 km | ≈867 EUR/t | road, rail, sea, waterway |
-| [Orange juice](docs/figures/orange_juice_journey_br_nl_ae.png) (Brazil→Netherlands→UAE) | `fresh_refrigerated` | 15,865 km | ≈13,397 EUR/t | road, air |
+| [Orange juice](docs/figures/orange_juice_journey_br_nl_ae.png) (Brazil→Netherlands→UAE) | `fresh_refrigerated` | 16,002 km | ≈13,545 EUR/t | road, air |
 | [Cotton](docs/figures/cotton_journey_us_vn_es.png) (USA→Vietnam→Spain) | `bulk_ambient` | 29,819 km | ≈1,100 EUR/t | road, sea |
 
 The pattern is exactly what the generalized-cost model is meant to produce:
@@ -288,9 +296,9 @@ The pattern is exactly what the generalized-cost model is meant to produce:
 barely matters to cost - cotton's 29,819 km round trip (San Diego, via a
 1,843 km road leg from West Texas, to Ho Chi Minh City to Valencia) costs
 less per tonne than coffee's much shorter 18,019 km. `fresh_refrigerated`
-orange juice is the opposite: the shortest journey of the four (15,865 km)
+orange juice is the opposite: the shortest journey of the four (16,002 km)
 but by far the most expensive, because the raw oranges leg flies **direct**
-from Brazil to the Netherlands (10,064 of 10,400 km by air) and again to the
+from Brazil to the Netherlands (10,209 of 10,537 km by air) and again to the
 UAE - a perishable crop's time-value swamps its money cost entirely.
 
 ### The six product classes on one journey
@@ -303,13 +311,15 @@ because their routes differ visibly:
 
 | Pair | Bulk | Normal | Fresh |
 |---|---|---|---|
-| [France→India](docs/figures/product_classes_fr_in.png) | sea via Suez, ≈403 EUR/t | sea, ≈1,485 (ambient) / ≈1,537 (refrigerated) | air, ≈8,554 |
-| [UAE→Vietnam](docs/figures/product_classes_ae_vn.png) | sea via Malacca, ≈339 | sea to Myanmar + 1,442 km road, ≈1,293 / ≈1,354 | air, ≈5,590 |
-| [Nigeria→Saudi Arabia](docs/figures/product_classes_ng_sa.png) | sea around West Africa and through Suez, ≈559 | road + a short air hop over the Red Sea (5,559 km road), ≈1,201 / ≈1,368 | air, ≈4,949 |
+| [France→India](docs/figures/product_classes_fr_in.png) | sea via Suez, ≈403 EUR/t | sea, ≈1,485 (ambient) / ≈1,537 (refrigerated) | air, ≈8,977 |
+| [UAE→Vietnam](docs/figures/product_classes_ae_vn.png) | sea via Malacca, ≈339 | sea to Myanmar + 1,442 km road, ≈1,293 / ≈1,354 | air, ≈5,717 |
+| [Nigeria→Saudi Arabia](docs/figures/product_classes_ng_sa.png) | sea around West Africa and through Suez, ≈559 | road only (7,200 km), ≈1,278 / ≈1,494 | air, ≈5,152 |
 
 With the road rest-time rule (12 h at full speed per road run, then half speed) `normal`
-no longer drives across Eurasia for France→India or UAE→Vietnam, but the Nigeria→Saudi
-truck lane survives: sea is still dearer (see `ROADMAP.md`, "Road rest time").
+no longer drives across Eurasia for France→India or UAE→Vietnam, and with the air
+per-flight cost the short air hop over the Red Sea that briefly appeared on Nigeria→Saudi
+is gone. What remains there is a single 7,200 km truck run, because sea is still dearer
+(see `ROADMAP.md`, "Road rest time" and "Air per-flight cost").
 
 ![Nigeria to Saudi Arabia routed under the six product classes](docs/figures/product_classes_ng_sa.png)
 

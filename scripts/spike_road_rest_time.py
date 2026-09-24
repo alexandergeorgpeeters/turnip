@@ -1,5 +1,5 @@
 """Spike: what the road rest-time rule (config.ROAD_FREE_HOURS, ROAD_LONG_HAUL_SPEED_FACTOR)
-does to a few routes.
+and the air per-flight cost (config.AIR_FIXED_COST_EUR_PER_TONNE) do to a few routes.
 
 Routes each pair (origin cultivation point -> destination consumption point, the
 committed role points) under the chosen product classes with the real journey

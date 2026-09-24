@@ -86,7 +86,24 @@ MODE_SPEED_KMH = {"road": 65, "rail": 30, "sea": 26, "air": 850, "waterway": 15}
 # doc sec 2.2, EUR/tonne-km. road/rail/waterway sourced from the 2007
 # PLANCO/BAfG study; sea/air this project's own placement within real-world
 # freight-rate ranges (sea ~10-15x cheaper than air per tonne-km).
+# air's 0.55 is the all-in price per tonne-km AT AIR_ANCHOR_KM (it was
+# back-calculated from ~8,500 km lanes); the marginal per-km rate actually
+# used is derived from it in _mode_cost_per_km, see AIR_FIXED_COST_EUR_PER_TONNE.
 MODE_MONEY_PER_TKM = {"road": 0.10, "rail": 0.035, "sea": 0.004, "air": 0.55, "waterway": 0.022}
+
+# Air cost per flight leg (landing, handling, ground time; money only, no VOT
+# term), EUR/tonne. Every air-air edge in the graph is exactly one flight leg
+# (hub-and-spoke, see network_graph.build_air_geograph), so this is a static
+# additive edge weight: leg_cost = AIR_FIXED_COST + marginal_rate * km, where
+# the marginal rate is chosen so a flight of AIR_ANCHOR_KM still costs exactly
+# MODE_MONEY_PER_TKM["air"] * AIR_ANCHOR_KM. The effective per-km cost then
+# falls with distance on its own (~1.9 EUR/tkm at 278 km, ~0.9 at 1,000 km,
+# 0.55 at 8,500 km) - short air hops stop being the cheapest "ferry". A judgment
+# call anchored on the 0.55 (long-haul) vs 0.844 (all route lengths) tension
+# in generalized_cost_methodology.md sec 2.2; normal classes are insensitive
+# between ~250 and 400.
+AIR_FIXED_COST_EUR_PER_TONNE = 400
+AIR_ANCHOR_KM = 8500
 
 # Multiplier added to MODE_MONEY_PER_TKM's money term when temperature ==
 # "refrigerated" (0.0 for "ambient"). doc sec 2.4: sea's reefer surcharge is
@@ -135,6 +152,8 @@ def _mode_cost_per_km(mode, urgency, temperature):
     factor itself is applied later, per-edge, in journey.scale_combined_graph."""
     reefer_mult = 1.0 + MODE_REEFER_SURCHARGE[mode] if temperature == "refrigerated" else 1.0
     money = MODE_MONEY_PER_TKM[mode] * reefer_mult
+    if mode == "air":  # marginal rate; the per-flight cost is added per edge in journey.scale_combined_graph
+        money = (money * AIR_ANCHOR_KM - AIR_FIXED_COST_EUR_PER_TONNE) / AIR_ANCHOR_KM
     time_cost = URGENCY_VOT_EUR_PER_TONNE_HOUR[urgency] / MODE_SPEED_KMH[mode]
     return money + time_cost
 
@@ -161,6 +180,7 @@ def _build_product_class(urgency, temperature):
         "road_long": per_km["road"] + road_rebate_per_km,
         "road_free_km": ROAD_FREE_HOURS * road_speed,
         "road_rebate_per_km": road_rebate_per_km,
+        "air_fixed": AIR_FIXED_COST_EUR_PER_TONNE,
         "half_transfer_cost": half_transfer_cost, "urgency": urgency, "temperature": temperature,
     }
 

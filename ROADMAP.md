@@ -346,6 +346,31 @@ giving `config.PRODUCT_CLASSES`'s 6 urgency×temperature classes, all peers
   node at 1 EUR/km (13-34 EUR on the Nigeria pairs, 1-3% of a normal-class
   cost).
 
+- **Air per-flight cost (short-haul vs long-haul air).** After the rest-time
+  rule, Nigeria->UAE became road + a 278 km air hop + road. Cause: air was a
+  flat 0.55 EUR/tkm (back-calculated from ~8,500 km lanes) with no per-flight
+  cost, and an airport hub crossing costs 18 h x VOT (45 EUR at `normal`)
+  against 96 h (240 EUR) at a seaport - air was the cheapest "ferry" in the
+  model (35 of 144 sampled `normal_ambient` routes contained air, median leg
+  130 km). Air edges are individual flights (hubs are a complete graph, spokes
+  link to 3 hubs), so a per-leg cost is a static additive weight - no rebate
+  machinery like the road rule. `leg_cost = AIR_FIXED_COST (400) + marginal
+  rate x km`, marginal rate re-anchored so 8,500 km costs what it did. A
+  distance-tiered rate was rejected (cliff at the threshold: the router would
+  split or stretch flights); fixed + variable is its continuous, monotone form.
+  Effect (144 pairs): `normal` classes lose every non-Turkey air leg under
+  500 km (23 -> 0), 25 routes change, +0.9-1.2% mean cost, -5-7% road km;
+  `fresh` keeps its flights (median leg 5,510 -> 6,538 km, +2.1% cost).
+  Honest consequence: the hops were masking the truck - Nigeria->UAE is now a
+  single 8,255 km truck run (~1,443 EUR/t vs sea ~1,968), so the levers from the
+  rest-time entry (sea side, factor ~0.25) still apply.
+  **Found, not fixed:** Turkey's cultivation point snaps to an inland
+  *waterway* node 8.6 km away whose fragment connects onward only via an 87 km
+  air leg, so every Turkey-origin route starts with that hop (and now pays
+  ~+400 EUR for it). Role points should snap to the road/rail network, not
+  any-mode-nearest. Also open: a short-sea/ferry mode (bridging water gaps by
+  sea currently costs 2 x 96 h port holds).
+
 ## Bigger future work
 
 **Follow-ups to the role-specific legs.**

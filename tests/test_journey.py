@@ -1085,3 +1085,49 @@ def test_scale_combined_graph_prices_road_edges_at_the_long_haul_rate():
     ranges = [journey.ModeRange(0, 2, "road")]
     scaled = journey.scale_combined_graph(combined_km, ranges, _road_rule_factors())
     assert scaled.graph_object.graph[0][1] == 200.0
+
+
+def _air_factors(fixed=50.0):
+    return {**_IDENTITY_COST_FACTORS, "air": 2.0, "air_fixed": fixed}
+
+
+def test_air_edges_carry_a_fixed_cost_per_flight_leg_and_unscale_back_to_real_km():
+    combined_km = GeoGraph(graph=[{1: 100.0}, {0: 100.0}], nodes=[[0.0, 0.0], [0.0, 1.0]])
+    ranges = [journey.ModeRange(0, 2, "air")]
+    scaled = journey.scale_combined_graph(combined_km, ranges, _air_factors())
+    assert scaled.graph_object.graph[0][1] == 100.0 * 2.0 + 50.0
+    assert journey._edge_modes_and_km(scaled, [0, 1], ranges, _air_factors()) == [("air", 100.0)]
+    # a bundle without air_fixed prices air exactly as before
+    plain = journey.scale_combined_graph(combined_km, ranges, {**_IDENTITY_COST_FACTORS, "air": 2.0})
+    assert plain.graph_object.graph[0][1] == 200.0
+
+
+def test_air_approach_edges_are_not_flights_and_carry_no_fixed_cost():
+    # node 0 = air, node 1 = the hub's connector: an approach edge, never a flight
+    combined_km = GeoGraph(graph=[{1: 5.0}, {0: 5.0}], nodes=[[0.0, 0.0], [0.0, 0.05]])
+    ranges = [journey.ModeRange(0, 1, "air"), journey.ModeRange(1, 2, "connector")]
+    scaled = journey.scale_combined_graph(combined_km, ranges, _air_factors())
+    assert scaled.graph_object.graph[0][1] == 5.0 * 2.0
+    assert journey._edge_modes_and_km(scaled, [0, 1], ranges, _air_factors()) == [("air", 5.0)]
+
+
+def _three_airports(direct_km):
+    combined_km = GeoGraph(
+        graph=[{1: 100.0, 2: direct_km}, {0: 100.0, 2: 100.0}, {0: direct_km, 1: 100.0}],
+        nodes=[[0.0, 0.0], [0.0, 1.0], [0.0, 2.0]],
+    )
+    ranges = [journey.ModeRange(0, 3, "air")]
+    scaled = journey.scale_combined_graph(combined_km, ranges, _air_factors())
+    component_of = journey.compute_components(scaled.graph_object.graph)
+    return scaled, ranges, component_of
+
+
+def test_a_direct_flight_pays_one_leg_cost_and_a_chain_pays_one_per_leg():
+    # direct 200 km leg: 200*2 + 50 = 450 beats the 2-leg chain 2*(100*2 + 50) = 500
+    scaled, ranges, component_of = _three_airports(200.0)
+    direct = journey.journey_for_pair(scaled, ranges, component_of, 0.0, 0.0, 0.0, 2.0, cost_factors=_air_factors())
+    assert direct["air_km"] == 200.0 and direct["total_cost_eur_per_tonne"] == pytest.approx(450.0)
+    # a much longer direct edge (260 km: 570) loses to the chain, which is charged per landing
+    scaled, ranges, component_of = _three_airports(260.0)
+    chain = journey.journey_for_pair(scaled, ranges, component_of, 0.0, 0.0, 0.0, 2.0, cost_factors=_air_factors())
+    assert chain["air_km"] == 200.0 and chain["total_cost_eur_per_tonne"] == pytest.approx(500.0)

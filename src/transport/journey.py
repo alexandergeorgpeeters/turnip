@@ -201,6 +201,14 @@ def _graph_per_km(cost_factors, mode):
     return cost_factors[mode]
 
 
+def _graph_fixed_cost(cost_factors, mode):
+    """Fixed EUR/tonne charged once per same-mode edge of `mode`. Only air has
+    one: every air-air edge is one flight leg (config.AIR_FIXED_COST_EUR_PER_TONNE).
+    Approach/last-mile edges and connector edges are not flights and never
+    carry it. Bundles without "air_fixed" (hand-made test factors) charge 0."""
+    return cost_factors.get("air_fixed", 0.0) if mode == "air" else 0.0
+
+
 def scale_combined_graph(combined_km, mode_ranges, cost_factors=None, hub_type_ranges=()):
     """Return a NEW GeoGraph, same nodes (deep-copied, per
     network_graph.scale_geograph_weights's existing convention) as
@@ -210,7 +218,7 @@ def scale_combined_graph(combined_km, mode_ranges, cost_factors=None, hub_type_r
     place this logic exists, kept consistent on purpose):
 
     - same real mode on both endpoints (not "connector"): weight * _graph_per_km(mode)
-      (the long-haul rate for road).
+      (the long-haul rate for road) + _graph_fixed_cost(mode) (per-flight cost for air).
     - exactly one endpoint is "connector" (an "approach"/last-mile edge -
       the hub's own snap into its real network): weight * cost_factors[edge_mode]
       PLUS half of that hub's one-time transfer fee
@@ -247,7 +255,7 @@ def scale_combined_graph(combined_km, mode_ranges, cost_factors=None, hub_type_r
         for v, weight in edges.items():
             mode_v = mode_of[v]
             if mode_u == mode_v and mode_u != "connector":
-                new_edges[v] = weight * _graph_per_km(cost_factors, mode_u)
+                new_edges[v] = weight * _graph_per_km(cost_factors, mode_u) + _graph_fixed_cost(cost_factors, mode_u)
             elif "connector" in (mode_u, mode_v) and mode_u != mode_v:
                 edge_mode = mode_v if mode_u == "connector" else mode_u
                 hub_type = hub_of[u] if mode_u == "connector" else hub_of[v]
@@ -386,7 +394,7 @@ def _edge_modes_and_km(combined, path, mode_ranges, cost_factors=None, hub_type_
         mode_u = node_to_mode(u, mode_ranges)
         mode_v = node_to_mode(v, mode_ranges)
         if mode_u == mode_v and mode_u != "connector":
-            edges.append((mode_u, weight / _graph_per_km(cost_factors, mode_u)))
+            edges.append((mode_u, (weight - _graph_fixed_cost(cost_factors, mode_u)) / _graph_per_km(cost_factors, mode_u)))
         elif "connector" in (mode_u, mode_v) and mode_u != mode_v:
             edge_mode = mode_v if mode_u == "connector" else mode_u
             hub_type = hub_of[u] if mode_u == "connector" else hub_of[v]

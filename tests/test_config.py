@@ -75,3 +75,23 @@ def test_road_rest_time_rule_derives_from_speed_and_urgency():
     assert bulk["road_rebate_per_km"] < normal["road_rebate_per_km"] < fresh["road_rebate_per_km"]
     money = config.MODE_MONEY_PER_TKM["road"]
     assert normal["road_long"] - normal["road_rebate_per_km"] - config.URGENCY_VOT_EUR_PER_TONNE_HOUR["normal"] / 65 == pytest.approx(money)
+
+
+def test_air_flight_leg_cost_reproduces_the_long_haul_anchor_and_falls_per_km_with_distance():
+    """leg_cost = air_fixed + marginal_rate * km, anchored so a flight of AIR_ANCHOR_KM
+    still costs exactly MODE_MONEY_PER_TKM["air"] * AIR_ANCHOR_KM (money term)."""
+    anchor = config.AIR_ANCHOR_KM
+    for name, f in config.PRODUCT_CLASSES.items():
+        vot = config.URGENCY_VOT_EUR_PER_TONNE_HOUR[f["urgency"]]
+        marginal_money = f["air"] - vot / config.MODE_SPEED_KMH["air"]
+        assert f["air_fixed"] == config.AIR_FIXED_COST_EUR_PER_TONNE, name
+        assert f["air_fixed"] + marginal_money * anchor == pytest.approx(config.MODE_MONEY_PER_TKM["air"] * anchor), name
+
+    f = config.PRODUCT_CLASSES["normal_ambient"]
+    marginal = f["air"] - config.URGENCY_VOT_EUR_PER_TONNE_HOUR["normal"] / 850
+
+    def per_km(km):
+        return (f["air_fixed"] + marginal * km) / km
+
+    assert per_km(278) > per_km(1000) > per_km(5000) > per_km(anchor)
+    assert per_km(278) > 3 * per_km(anchor)  # a 278 km hop is several times dearer per tonne-km than a long flight

@@ -143,7 +143,7 @@ journey model is international (e.g. crop imports from outside Europe).
 | Road | 0.10 | PLANCO Consulting / German Federal Waterways & Shipping Administration 2007 study ([EBU-UENF](https://www.ebu-uenf.org/fileupload/SummaryStudy_engl.pdf)): 8.8–14.3 c€/tkm across 200–1,000 km at typical net loads (~12.3t); midpoint ≈11 c€/tkm, rounded. |
 | Rail | 0.035 | Same study, **block-train** rates — the relevant rail operating mode for bulk/agri freight, not single-wagon consignments: 2.88–4.68 c€/tkm for 600–1,400t trains at 300 km. |
 | Sea | 0.004 | Bansal et al., *npj Sustainable Mobility and Transport* 2025, peer-reviewed cross-modal unit-cost study ([Nature](https://www.nature.com/articles/s44333-025-00028-6), [PMC](https://pmc.ncbi.nlm.nih.gov/articles/PMC11953041/)): ocean vessels, mean $0.004/tonne-km ($0.002–0.007, 10th–90th percentile), $(2021) — treating $≈€ for order-of-magnitude purposes. |
-| Air | 0.55 | Back-calculated from current market air-freight rates (~$3.50–6.50/kg on major intercontinental lanes — [FreightAmigo 2026](https://www.freightamigo.com/en/blog/logistics/air-freight-rates-and-costs/), [Suaid Global 2026](https://suaidglobal.com/insights/air-freight-cost-per-kg/)) over a representative long-haul distance (~8,500 km) → ≈$0.5–0.6/tkm. **Flagged tension**: the same Bansal et al. 2025 study gives aircraft at $0.844/tkm as a broader average across all route lengths — since this model's air legs are long-haul hub-and-spoke, the market-rate anchor was judged more representative, but this is a judgment call, not a clean single-source pull. |
+| Air | 0.55 | Back-calculated from current market air-freight rates (~$3.50–6.50/kg on major intercontinental lanes — [FreightAmigo 2026](https://www.freightamigo.com/en/blog/logistics/air-freight-rates-and-costs/), [Suaid Global 2026](https://suaidglobal.com/insights/air-freight-cost-per-kg/)) over a representative long-haul distance (~8,500 km) → ≈$0.5–0.6/tkm. **Flagged tension**: the same Bansal et al. 2025 study gives aircraft at $0.844/tkm as a broader average across all route lengths — since this model's air legs are long-haul hub-and-spoke, the market-rate anchor was judged more representative, but this is a judgment call, not a clean single-source pull. **Resolved by a per-flight cost**: 0.55 is now the all-in price *at* `AIR_ANCHOR_KM` = 8,500 km, and every flight leg (each air-air edge of the hub-and-spoke graph) additionally carries a fixed `AIR_FIXED_COST_EUR_PER_TONNE` = 400 EUR/tonne (landing, handling, ground time; money only) with the marginal rate lowered to (0.55 x 8,500 - 400) / 8,500 = 0.503 so an 8,500 km flight costs exactly what it did. The effective cost per tonne-km therefore falls with distance (about 1.9 at 278 km, 0.9 at 1,000 km, 0.81 at 1,300 km - close to the 0.844 all-lengths average - and 0.55 at 8,500 km), which stops short air hops from acting as the cheapest "ferry" over water or network gaps. The 400 is a judgment call (250-1,000 is defensible from the cited rates; normal classes are insensitive between 250 and 400). |
 | Inland waterway | 0.022 | Same PLANCO/BAfG 2007 study, Rhine Big Motor Vessel: 1.95–2.73 c€/tkm across 200–1,000 km. |
 
 **Caveat carried forward for all three PLANCO/BAfG-sourced figures (road,
@@ -244,6 +244,12 @@ time-sensitivity.
   on lanes like Nigeria→UAE (normal sea 1,968 vs penalised road ~1,430
   EUR/tonne) — the sea side (26 km/h, 96 h port hold, network detours) or a
   stronger factor (~0.25) are the levers if that is unwanted.
+- Air per-flight cost: added (§2.2). In a 144-pair sample, 35 of 144
+  `normal_ambient` routes contained air with a median leg of 130 km - air
+  acting as a bridge over the Red Sea, the Mediterranean, the Bosporus and
+  network gaps, not as freight flying. With the per-flight cost no route
+  outside Turkey keeps an air leg under 500 km. Removing the hops exposes
+  the truck-vs-sea balance beneath them (see ROADMAP.md).
 - Road/rail money_per_km is drawn from one 2007 German study; treat as
   reliable for relative mode ordering, weaker as an absolute current-year
   figure (see §2.2 caveat).
