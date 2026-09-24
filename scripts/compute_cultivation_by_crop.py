@@ -1,5 +1,5 @@
 """Per-crop cultivation points: one weighted medoid per (country, crop) for
-every CROPGRIDS crop layer (174 today), instead of the single medoid per
+every CROPGRIDS crop layer (173 today), instead of the single medoid per
 country the committed `--stage points` run computes from the ALL-CROPS
 summed layer (`country_points.compute_role_tables`). Writes
 `data/raw/cultivation_points_by_crop.csv` and
@@ -12,7 +12,7 @@ NOT wired into `run_pipeline.py --stage points` (deliberately separate, see
 the plan): this is a genuinely bigger, one-time computation, not part of the
 routine points refresh.
 
-Cost: cheap raster loading (174 already-on-grid CROPGRIDS reads, no
+Cost: cheap raster loading (173 already-on-grid CROPGRIDS reads, no
 reprojection) plus one real weighted-medoid computation per (country, crop)
 pair that clears `config.POINT_MIN_WEIGHTED_CELLS` - most crops occupy very
 few cells in most countries, so most pairs are expected to hit the cheap

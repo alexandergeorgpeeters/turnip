@@ -93,7 +93,7 @@ def compute_self_distance(area_km2):
 def compute_self_cost(self_km, cost_factors):
     """EUR/tonne for an intra-country domestic leg of self_km real km, under
     one product class's cost_factors. Not covered by
-    generalized_cost_methodology.md (it only specifies inter-country,
+    docs/explanation/generalized-cost.md (it only specifies inter-country,
     hub-crossing routes) - this project's own extrapolation: the road per-km
     generalized cost (money + time-value-of-money), with no transfer fee
     (there's no hub crossing for a same-country leg), with the same road

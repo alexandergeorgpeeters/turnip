@@ -234,7 +234,7 @@ def render(name, ctx, legs):
              fontsize=9.5, color=base.INK_SECONDARY, ha="left", va="top")
 
     notes = ("Routes minimise generalized cost per tonne (money per tonne-km + time value per hour of travel, plus a one-time hold "
-             "at every mode-change hub; see generalized_cost_methodology.md). Slow cheap modes (sea, rail) win when time is nearly "
+             "at every mode-change hub; see docs/explanation/generalized-cost.md). Slow cheap modes (sea, rail) win when time is nearly "
              "free; air and road win when it is not. Points are the committed all-crops cultivation point of the origin and consumption "
              "point of the destination. Costs are model outputs per tonne, not freight quotes.")
     note_lines = textwrap.wrap(notes, 235)

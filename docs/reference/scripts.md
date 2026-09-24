@@ -1,0 +1,32 @@
+# Scripts
+
+> **What this is:** what each script in `scripts/` does. Spikes are one-off validations that informed a decision; they are kept because they are runnable evidence.
+> **Read this when:** you look for the command that regenerates something, or the check that backs a claim in a decision record.
+
+## Pipeline and progress
+
+| Script | Purpose |
+|---|---|
+| `run_pipeline.py` | CLI orchestrator: `--stage {country_list,points,journey,postprocess,all}`, `--legs {centroid,roles}`, `--product-class`, `--cultivation {all-crops,by-crop}`, `--crops`, `--workers`, `--no-resume`, `--no-graph-cache`. See [../guides/running.md](../guides/running.md). |
+| `check_journey_progress.py` | Checkpointed pairs so far (also per-crop with `--legs roles --cultivation by-crop`) and the last run's stats. |
+| `compute_cultivation_by_crop.py` | Per-crop cultivation points and within-country distances (hours; [../explanation/role-legs.md](../explanation/role-legs.md)). |
+
+## Figures ([../explanation/worked-examples.md](../explanation/worked-examples.md))
+
+| Script | Output |
+|---|---|
+| `plot_role_points_figure.py` | `docs/figures/role_points_*.png` (centroid vs raster points; presets `fr_us_ru`, `in_br_ng`). |
+| `plot_product_journey_figure.py` | `docs/figures/*_journey_*.png` (one product through three countries; `--journey coffee\|chocolate\|orange_juice\|cotton\|all`). |
+| `plot_product_class_comparison_figure.py` | `docs/figures/product_classes_*.png` (one journey under all six classes; `--pair`). |
+
+## Spikes, by what they validated
+
+| Area | Scripts |
+|---|---|
+| Underlying networks | `spike_road_graph.py`, `spike_rail_graph.py`, `spike_sea_graph.py`, `spike_waterway_graph.py` |
+| Merging and integration | `spike_merge_mechanics.py` (also documents the `scgraph` exception-handler bug), `spike_journey_integration.py` |
+| Scale after a hub-set change | `spike_graph_scale_check.py` - **run after any change to which ports/airports enter the graph** ([../decisions/0006-hub-set-and-hub-and-spoke-air.md](../decisions/0006-hub-set-and-hub-and-spoke-air.md)) |
+| Efficiency | `spike_journey_efficiency.py`, `spike_cached_shortest_path_validation.py`, `spike_cached_shortest_path_integration_check.py`, `spike_multiprocessing_validation.py` ([../decisions/0002-per-origin-tree-and-eviction.md](../decisions/0002-per-origin-tree-and-eviction.md)) |
+| Rejected speed-ups | `spike_graph_reduction_validation.py` ([0003](../decisions/0003-graph-reduction-rejected.md)), `spike_ch_tnr_routing.py`, `spike_ch_scaling.py` ([0004](../decisions/0004-contraction-hierarchies-and-tnr-rejected.md)) |
+| Role points | `spike_raster_inspect.py`, `spike_role_points_check.py` ([0007](../decisions/0007-raster-role-points.md)); `spike_cultivation_by_crop_diagnostic.py` ([0014](../decisions/0014-per-crop-cultivation.md)) |
+| Cost model | `spike_product_class_check.py` (compare routing across classes on real pairs), `spike_road_rest_time.py` (routes and costs of chosen pairs under the rest-time and air per-flight rules; [0012](../decisions/0012-road-rest-time.md), [0013](../decisions/0013-air-per-flight-cost.md)) |

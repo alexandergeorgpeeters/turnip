@@ -1,6 +1,6 @@
 """Cheap diagnostic (NO sampling, NO medoid search): tallies, for every
 (country, crop) pair, whether it clears config.POINT_MIN_WEIGHTED_CELLS -
-i.e. how many of the up to 174 x 246 = ~42,804 raw points would actually
+i.e. how many of the up to 173 x 246 = ~42,558 raw points would actually
 need a real weighted-medoid computation
 (country_points.compute_cultivation_by_crop_table) versus how many collapse
 to the cheap centroid-fallback path (and, via
@@ -11,7 +11,7 @@ This is the one number the "Per-crop cultivation legs" implementation plan
 flagged as needed to turn its runtime-estimate RANGE into a real number,
 without paying for the full medoid computation
 (scripts/compute_cultivation_by_crop.py) or the journey stage. Takes
-minutes (174 raster reads + a threshold count), not hours.
+minutes (173 raster reads + a threshold count), not hours.
 
 Usage: python scripts/spike_cultivation_by_crop_diagnostic.py
 (needs requirements-raster.txt; NOT run as part of this implementation

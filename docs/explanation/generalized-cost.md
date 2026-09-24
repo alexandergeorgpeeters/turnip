@@ -1,20 +1,11 @@
 # Generalized Cost for the Transport Journey Model
 
+> **What this is:** the generalized-cost model - the formula, every parameter with its justification, and how it is applied in the graph. **Status: implemented** (`config.py`, `journey.scale_combined_graph`).
+> **Read this when:** you change a cost parameter, wonder why a mode wins a lane, or add a product class. The graph is in [graph.md](graph.md); the search mechanics in [routing.md](routing.md); how the constants are indexed in [../reference/parameters.md](../reference/parameters.md); why it was adopted in [../decisions/0011-generalized-cost-model.md](../decisions/0011-generalized-cost-model.md).
+
 ## Purpose
 
-This document specifies how the transport journey pipeline's edge weighting
-(`config.py`'s `*_COST_FACTOR` constants and `PRODUCT_CLASSES`) should be
-replaced with a **generalized cost** model: one that combines real monetary
-freight cost and the time-value of the cargo into a single €-denominated
-weight per graph edge, instead of the current unitless, largely-guessed
-per-mode multipliers.
-
-This is a specification for implementation, not implementation itself —
-integration into `network_graph.py` / `journey.py` (edge construction, the
-`scale_combined_graph` per-class weighting step, and the hub/connector
-transfer-cost mechanism) is left to the coding pass. Two integration
-questions this doc cannot answer without the source are flagged inline
-where they come up.
+This document specifies the **generalized cost** model that weights every edge of the journey graph: it combines real monetary freight cost and the time-value of the cargo into a single €-denominated weight per graph edge, replacing the earlier unitless, largely-guessed per-mode multipliers. Sections 1-4 are the specification and its sources; section 5 records how it is applied in the code.
 
 ---
 
@@ -22,7 +13,7 @@ where they come up.
 
 ### 1.1 Why generalized cost
 
-The previous model weighted each mode by a single scalar
+The previous model (see [../decisions/0015-flat-cost-factor-product-classes.md](../decisions/0015-flat-cost-factor-product-classes.md)) weighted each mode by a single scalar
 (`ROAD_COST_FACTOR`, `RAIL_COST_FACTOR`, etc.) chosen "to give the right
 result" — several of these were explicitly flagged in `config.py` as
 unconfirmed guesses (`AIR_COST_FACTOR`, `WATERWAY_COST_FACTOR`, all of
@@ -99,25 +90,10 @@ reproduce realistic modal split by distance, and is worth Claude Code
 validating against a few known real corridors once implemented (the
 existing `scripts/spike_product_class_check.py` pattern is a good fit).
 
-### 1.4 Two integration questions for the coding pass
+### 1.4 Two integration questions (resolved)
 
-These need the actual `network_graph.py` / `journey.py` source to resolve,
-which wasn't available in this conversation:
-
-1. **How many connector edges does scgraph's merge create per hub?** If
-   `merge_with_other_geograph` creates more than one connector edge per
-   physical hub (e.g. one per adjacent network), the transfer-cost term
-   needs to be added exactly once per hub *use*, not once per connector
-   edge, or it will be double- or triple-counted.
-2. **Is there a direct road↔rail connection, or only via a shared
-   port/airport node?** The README states road, rail, and waterway "are
-   never merged directly with each other — they only meet transitively
-   through a shared port/airport hub node." If accurate, every
-   road→rail→road journey pays the mode-change transfer cost at rail
-   entry *and* exit even with no actual port/airport involved — confirm
-   this is intended before implementing, since it effectively means rail's
-   18h applies far more often than "port/airport crossings" alone would
-   suggest.
+1. **Connector edges per hub.** `merge_with_other_geograph` creates a star of connector nodes per physical hub (road's connector is the centre), so a crossing can traverse 0, 1 or 2 zero-weight connector-to-connector hops but always exactly two approach edges. Half the transfer fee is therefore put on every approach edge, which collects exactly one fee per crossing whatever the hop count - see [routing.md](routing.md) and [../decisions/0011-generalized-cost-model.md](../decisions/0011-generalized-cost-model.md).
+2. **Road and rail only meet at a shared port/airport hub.** Confirmed by construction: they are never merged directly, so every road-rail-road journey pays the hub transfer at rail entry and exit. This is intended; rail's 18 h therefore applies to every mode change, not only real ports.
 
 ---
 
@@ -227,7 +203,7 @@ time-sensitivity.
 | Temperature surcharge | Road/Rail/Waterway +30%, Sea +75%, Air 0% |
 | Transfer time | Any hub 18h, except sea port 96h |
 
-## 4. Known limitations / open items for the coding pass
+## 4. Known limitations and open items
 
 - Rail/waterway reefer surcharges and rail/air/waterway's shared 18h
   transfer time are placeholders/roundings, not independently sourced —
@@ -249,13 +225,58 @@ time-sensitivity.
   acting as a bridge over the Red Sea, the Mediterranean, the Bosporus and
   network gaps, not as freight flying. With the per-flight cost no route
   outside Turkey keeps an air leg under 500 km. Removing the hops exposes
-  the truck-vs-sea balance beneath them (see ROADMAP.md).
+  the truck-vs-sea balance beneath them (see [../../ROADMAP.md](../../ROADMAP.md)).
 - Road/rail money_per_km is drawn from one 2007 German study; treat as
   reliable for relative mode ordering, weaker as an absolute current-year
   figure (see §2.2 caveat).
-- The two integration questions in §1.4 (connector-edge multiplicity;
-  road↔rail direct-merge status) need resolving against the actual
-  `network_graph.py`/`journey.py` source before implementation.
 - Fresh urgency's VOT=50 (§2.3) is the single most judgment-heavy number
   in this document — worth revisiting first if real routing output looks
   off for perishables.
+
+## 5. How the model is applied in the code
+
+- Each network's edges are priced under a **generalized cost** model (see sections 1-4 above) rather than a flat "prefer this mode" multiplier: every edge's
+  weight is `km × [money_per_km(mode) × reefer_multiplier(mode, temperature)
+  + VOT(urgency) / speed(mode)]`, a real EUR-per-tonne figure combining
+  freight cost and the time-value of the cargo, plus a one-time
+  `transfer_time(hub_type) × VOT(urgency)` fee at every mode-change hub (18h
+  at any hub, 96h at a real sea port — `config.py`'s `MODE_SPEED_KMH`,
+  `MODE_MONEY_PER_TKM`, `MODE_REEFER_SURCHARGE`, `URGENCY_VOT_EUR_PER_TONNE_HOUR`,
+  `TRANSFER_TIME_HOURS`). This is what makes the search prefer rail over a
+  marginally shorter road route, cheap sea legs over expensive long-haul
+  road/air, and — new versus a flat multiplier — genuinely favour fewer,
+  cheaper mode changes, matching real-world modal-choice economics.
+
+### 5.1 Road rest time and the air per-flight cost as graph weights
+
+- **Road rest time is path-dependent**, so it is not a static edge weight. The graph prices road at the *long-haul* rate `road_long` (half speed), which makes the router avoid long truck runs; after routing, `journey.road_free_rebate` refunds the free `road_free_km` (12 h x 65 km/h = 780 km) of each continuous road run, so the reported `total_cost_eur_per_tonne` is exact for the chosen route. `config.PRODUCT_CLASSES[...]` carries `road` (short-haul rate, used for self-distance), `road_long`, `road_free_km`, `road_rebate_per_km`. Measured route-choice regret and effect: [../decisions/0012-road-rest-time.md](../decisions/0012-road-rest-time.md).
+- **Air per-flight cost is a static edge weight.** Every air-air edge is one flight (hubs form a complete graph, spokes link to 3 hubs), so `scale_combined_graph` adds `air_fixed` to each same-mode air edge and `_edge_modes_and_km` subtracts it again when recovering real km; approach edges are never charged. Effect and the rejected tiered alternative: [../decisions/0013-air-per-flight-cost.md](../decisions/0013-air-per-flight-cost.md).
+
+### 5.2 Product classes
+
+Cargo varies along 3 independent axes — **mode**
+(5: road/rail/sea/air/waterway, already per-edge), **urgency** (3:
+bulk/normal/fresh, the VOT), **temperature** (2: ambient/refrigerated, a
+surcharge on the money term only) — giving `config.PRODUCT_CLASSES`'s 6
+urgency×temperature classes (e.g. `bulk_ambient`, `fresh_refrigerated`),
+all peers: no class is a privileged "default" written to its own
+untagged file. scgraph bakes edge weights in before the search runs and
+has no per-query custom weight hook, so each class genuinely needs its
+own *weighted* graph, not just a different price tag at query time — but
+that graph is built cheaply: `journey.build_combined_graph` returns the
+merged network in real km (no scaling at all), cached to disk ONCE and
+shared by every class, and `journey.scale_combined_graph` produces each
+class's weighted graph from that shared km graph with one cheap pass
+over the edges. `bulk`'s near-zero VOT lets its cheap sea/rail/waterway
+EUR/tkm dominate (rail/sea/waterway favoured, air near-prohibitive);
+`fresh`'s high VOT (a literature-anchored estimate for highly
+perishable cargo, this model's single most judgment-heavy number) makes
+air/road's speed worth paying for; `refrigerated` adds a per-mode
+surcharge to the money term (sea's is largest — reefer *containers* are
+common but still pricier per slot than dry cargo; air's is zero — it
+already prices at a premium with no separate reefer tier). Route with
+`python scripts/run_pipeline.py --stage journey --product-class
+{<urgency>_<temperature>,all}` → `data/output/transport_distances_by_class.csv`
+(centroid legs only for now — not yet combined with role legs).
+
+For the classes on one journey see [worked-examples.md](worked-examples.md).

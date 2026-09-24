@@ -15,11 +15,10 @@ combined graph's edges are weighted by cost, not real distance, so this
 requires knowing which original sub-network each traversed edge came from -
 see node_to_mode/ModeRange).
 
-IMPORTANT: get_shortest_path's own `result["length"]` is a COST, not a real
-km figure, once edges are cost-scaled - never surface it directly (confirmed
-during S3 integration testing: a raw `length` of 4360 for one real pair
-decomposed to a real total_km of 3570.5 - same path, cost != distance).
-Always go through decompose_path_km/journey_for_pair for real km.
+NOTE: get_shortest_path's own `result["length"]` is the generalized COST (EUR per
+tonne, road km at the long-haul rate) of the returned path, not a distance. It is
+reported as total_cost_eur_per_tonne after road_free_rebate; real km per mode always
+comes from decompose_path_km / journey_for_pair, never from `length`.
 """
 
 import copy
@@ -819,7 +818,7 @@ def prepare_role_run(
     cultivation_by_crop (optional, see build_role_points): route one
     cultivation point per (country, crop) instead of one all-crops point per
     country. Leaves the number of legs unchanged but multiplies the
-    cultivation-origin count (and so the pair count) by up to ~174 - see the
+    cultivation-origin count (and so the pair count) by up to ~173 - see the
     "Per-crop cultivation legs" plan for what that does to runtime and to
     the memory of the pair list / checkpoint-key set at that scale."""
     combined, mode_ranges, component_of, _hub_type_ranges = load_or_build_combined_graph(
@@ -896,7 +895,7 @@ def crop_role_shards(origins, destinations, shard_dir):
     """(shards, total_pairs) for compute_all_journeys's sharded mode: one
     shard per ORIGIN COUNTRY, each a (checkpoint_path, pairs_fn) whose
     pairs_fn builds only that country's pairs (role_leg_pairs restricted to
-    config.CROP_ROLE_LEGS) when called - a shard is ~174 origins x ~490
+    config.CROP_ROLE_LEGS) when called - a shard is ~173 origins x ~490
     destinations, never the whole run. total_pairs is the analytic pair
     count (each origin against every destination in OTHER countries)."""
     by_country = {}

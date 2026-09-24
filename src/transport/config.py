@@ -70,7 +70,7 @@ ARCTIC_EXCLUSION_LAT_MIN = 68.0
 ARCTIC_EXCLUSION_LON_MIN = 60.0  # deg E
 ARCTIC_EXCLUSION_LON_MAX = -170.0  # box wraps the antimeridian through to here
 
-# --- generalized cost model (see generalized_cost_methodology.md) ---
+# --- generalized cost model (see docs/explanation/generalized-cost.md) ---
 # Replaces the old flat *_COST_FACTOR multipliers: every mode's edge weight
 # is now a real EUR-per-tonne cost (money + time-value-of-money), not a
 # unitless "prefer this mode" ratio. Units: MODE_MONEY_PER_TKM and the
@@ -100,7 +100,7 @@ MODE_MONEY_PER_TKM = {"road": 0.10, "rail": 0.035, "sea": 0.004, "air": 0.55, "w
 # falls with distance on its own (~1.9 EUR/tkm at 278 km, ~0.9 at 1,000 km,
 # 0.55 at 8,500 km) - short air hops stop being the cheapest "ferry". A judgment
 # call anchored on the 0.55 (long-haul) vs 0.844 (all route lengths) tension
-# in generalized_cost_methodology.md sec 2.2; normal classes are insensitive
+# in docs/explanation/generalized-cost.md sec 2.2; normal classes are insensitive
 # between ~250 and 400.
 AIR_FIXED_COST_EUR_PER_TONNE = 400
 AIR_ANCHOR_KM = 8500
@@ -148,7 +148,7 @@ URGENCIES = ("bulk", "normal", "fresh")
 
 def _mode_cost_per_km(mode, urgency, temperature):
     """EUR/tonne per real km for one mode under one (urgency, temperature) -
-    the per-km term of generalized_cost_methodology.md's formula. The km
+    the per-km term of docs/explanation/generalized-cost.md's formula. The km
     factor itself is applied later, per-edge, in journey.scale_combined_graph."""
     reefer_mult = 1.0 + MODE_REEFER_SURCHARGE[mode] if temperature == "refrigerated" else 1.0
     money = MODE_MONEY_PER_TKM[mode] * reefer_mult
@@ -200,7 +200,7 @@ DEFAULT_PRODUCT_CLASS = "normal_ambient"
 
 # Which PRODUCT_CLASSES entry routes each crop's cultivation leg in
 # scripts/plot_product_journey_figure.py - scoped to the 4 crops that script
-# actually uses today (CROPGRIDS has ~174 layers total; mapping the rest is
+# actually uses today (CROPGRIDS has 173 crop layers; mapping the rest is
 # out of scope until per-crop cultivation itself is - see ROADMAP.md). This
 # project's own judgment call per crop, same "flagged, tunable" style as the
 # generalized-cost parameters themselves - not derived from real freight data.
@@ -247,7 +247,7 @@ PORT_MINOR_DEDUP_RADIUS_KM = 100
 # Deliberately tight (cities are localized, unlike PORT_MINOR_DEDUP_RADIUS_KM's
 # 100km for coastal clusters) - UN/LOCODE coordinates are only ~1-2km
 # precise (minute-level: "4230N 00131E"), so this also has to absorb that
-# imprecision. Starting value - see inland_ports.py / ROADMAP.md.
+# imprecision. Starting value - see inland_ports.py / docs/decisions/0010-inland-waterway-and-unlocode.md.
 INLAND_PORT_SNAP_KM = 15
 
 # Air is hub-and-spoke: large airports form a complete graph (the hubs); each
@@ -339,7 +339,7 @@ WATERWAY_GEOJSON_PCT_TO_KEEP = 30
 COUNTRY_ROLE_POINTS_CSV = RAW_DIR / "country_role_points.csv"
 WITHIN_COUNTRY_DISTANCES_CSV = RAW_DIR / "within_country_distances.csv"
 
-# Per-crop cultivation points (one medoid per (country, crop), all ~174
+# Per-crop cultivation points (one medoid per (country, crop), all ~173
 # CROPGRIDS crops - see country_points.compute_cultivation_by_crop_table),
 # kept as separate files from the two above rather than overloading their
 # schema - this project's existing convention for adding a new dimension

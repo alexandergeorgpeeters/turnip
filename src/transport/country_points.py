@@ -164,10 +164,10 @@ def compute_cultivation_by_crop_table(countries, grids, crop_grids, sample_size=
     distance below - crop_grids is a generator (see
     rasters.iter_cropland_by_crop), so the outer loop has to be over crops,
     not countries, and re-drawing a country's fixed processing/consumption
-    sample 174 times would be pure waste.
+    sample 173 times would be pure waste.
 
     crop_grids: iterable of (crop_name, weight grid) pairs - NOT a dict of
-    every crop's grid held in memory at once (174 arrays at (3600, 7200)
+    every crop's grid held in memory at once (173 arrays at (3600, 7200)
     float64 is ~36 GB); consumed one crop at a time.
 
     Each crop's cultivation sample uses a THIRD seed component,

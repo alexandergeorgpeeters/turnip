@@ -20,7 +20,7 @@ real ports are all Small or smaller, 887 km from the nearest Major/Minor
 port, which made its overseas journeys road ~1,400 km to a neighbour's
 port). Measured: ~290 of 977 Small ports qualify. Very Small/unrated ports
 stay excluded - a higher chance of non-cargo or unreliable entries at that
-tier. See ROADMAP.md.
+tier. See docs/decisions/0006-hub-set-and-hub-and-spoke-air.md.
 
 Source: NGA Publication 150, World Port Index, 2019 edition, via a GitHub
 mirror (data/external/world_port_index.json) - the official NGA site and

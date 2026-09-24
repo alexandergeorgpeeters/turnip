@@ -642,7 +642,7 @@ def render(name, ctx):
     notes = [f"Cultivation point: CROPGRIDS v1.08 {preset['crop_word']} layer (the committed --legs roles run uses all crops; "
              "grey dot in inset 1). Processing and consumption points are the committed pipeline points. "
              f"Routes come from the graph search under generalized cost (EUR/tonne: money + time-value-of-money, "
-             f"see generalized_cost_methodology.md), routed as {class_name} for this crop (config.CROP_PRODUCT_CLASSES)"
+             f"see docs/explanation/generalized-cost.md), routed as {class_name} for this crop (config.CROP_PRODUCT_CLASSES)"
              + (f", which is why the first port is {first_port}." if first_port else ".")]
     for n, leg in enumerate(legs, 1):
         if any(s["mode"] == "sea" and max(c[0] for c in s["coords"]) > 70 for s in leg["segments"]):

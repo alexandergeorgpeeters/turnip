@@ -105,10 +105,10 @@ def load_cropland_ha():
 
 def iter_cropland_by_crop():
     """Yields (crop_name, north-up (N_LAT, N_LON) float64 array in hectares),
-    one CROPGRIDS crop file (174 today) at a time - for per-crop cultivation
+    one CROPGRIDS crop file (173 today) at a time - for per-crop cultivation
     points (see country_points.compute_cultivation_by_crop_table). A
     GENERATOR, deliberately not a {crop_name: array} dict of all of them at
-    once: 174 arrays at (3600, 7200) float64 would be ~36 GB held
+    once: 173 arrays at (3600, 7200) float64 would be ~36 GB held
     simultaneously. Reuses _load_one_crop_file, the exact same read/
     validate/flip logic load_cropland_ha's summed loader uses, so the two
     can never silently drift apart."""

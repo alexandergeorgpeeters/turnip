@@ -1,0 +1,61 @@
+# AGENTS.md
+
+Context for coding agents working in this repository. Humans: start at [README.md](README.md). Kept short on purpose - depth lives in [docs/](docs/README.md); open a doc only when the task needs it.
+
+## What this is
+`transport` decides one realistic multi-modal journey (road, rail, sea, inland waterway, air) for every ordered pair of 246 countries, for food-LCA transport emissions. One cheapest-**cost** search over a unified graph; cost is a generalized cost in EUR per tonne (money + time value). Python >= 3.10, `scgraph` for graphs.
+
+## Commands
+```
+python -m pytest -q                                   # ~160 tests, synthetic data, seconds; run before committing
+python scripts/run_pipeline.py --stage journey --product-class all --workers 4   # centroid legs, all 6 classes (long)
+python scripts/run_pipeline.py --stage postprocess --product-class all           # -> data/output/transport_distances_by_class.csv
+python scripts/run_pipeline.py --stage journey --legs roles --workers 2          # role legs (long)
+python scripts/spike_road_rest_time.py --pairs NG-AE,NG-SA                       # routes + costs of chosen pairs, real graph, minutes
+python scripts/plot_product_class_comparison_figure.py --pair all                # figures (need the cached graph)
+```
+All stages, flags, resume and runtime: [docs/guides/running.md](docs/guides/running.md). Setup and input data: [docs/guides/setup.md](docs/guides/setup.md).
+
+## Project rules
+- **Do not launch full pipeline runs yourself.** Give the user the command (with `--workers` and the live tqdm bar); they run it. Validate changes on small samples (a spike script, a few pairs), not full runs.
+- Commit and push only when asked. Never commit generated multi-GB outputs (they are gitignored).
+- Cost-model changes make checkpoints (`data/raw/journeys_pairs_<class>.jsonl`) and committed outputs stale; say so in the summary rather than silently leaving them.
+- On Windows, piped Python stdout is buffered (use `flush=True` in scripts); keep open file handles < 512.
+
+## Layout (`src/transport/`)
+| Module | Responsibility |
+|---|---|
+| `config.py` | All constants and file paths; cost model parameters; `PRODUCT_CLASSES` |
+| `country_list.py` | 246 ISO countries with centroid and area -> `data/raw/country_list.csv` |
+| `ports.py`, `airports.py`, `inland_ports.py`, `waterway.py` | Hub and network inputs (World Port Index, OurAirports, UN/LOCODE, HydroRIVERS) |
+| `network_graph.py` | Builds/scales the per-mode graphs; hub-and-spoke air; Arctic exclusion |
+| `journey.py` | Combined graph, edge pricing (`scale_combined_graph`), search, km/cost recovery, checkpointed and parallel compute, role and per-crop shards |
+| `rasters.py`, `country_points.py` | Role weight rasters -> representative points and within-country distances |
+| `postprocess.py` | Checkpoints -> wide CSVs (by class, by role, per crop) |
+| `geo.py` | Vectorised great-circle helpers |
+
+Flow: inputs -> `build_combined_graph` (real km, cached) -> `scale_combined_graph` per product class -> one shortest-path tree per origin -> `postprocess`. Outputs and file formats: [docs/reference/outputs.md](docs/reference/outputs.md). Scripts: [docs/reference/scripts.md](docs/reference/scripts.md).
+
+## Invariants and gotchas (things the code will not tell you)
+- **Pricing and un-pricing are mirror images.** `scale_combined_graph` multiplies each edge by the class's per-km factor (road: the long-haul rate; air: plus a per-flight cost); `_edge_modes_and_km` divides them back out to recover real km. Always pass the **same** `cost_factors` and `hub_type_ranges` that built the graph, or km are silently wrong.
+- **Read edge weights from `graph_object.unreduced_graph`**, never `.graph` (it switches to a reduced graph once `reduce()` was ever called).
+- **Check `component_of` before `get_shortest_path`.** `scgraph`'s exception handler deletes a real node on any failed query; the components check keeps that path unreachable ([routing.md](docs/explanation/routing.md)).
+- **The tree cache is keyed by node index and evicted per origin cluster** (`_evict_origin_cache`); results depend only on the snapped coordinate. Do not hold trees across origins - memory grows ~33 MB per origin per worker.
+- **Road rest time is applied after routing** (`road_free_rebate`), not as an edge weight; air per-flight cost is an edge weight. Reported `total_cost_eur_per_tonne` = `scgraph` length - rebate.
+- **Graph cache** (`data/raw/combined_graph_cache.pkl`): delete after changing the port/airport selection, inland-port coordinates or a `scgraph` dataset; **not** after changing a cost parameter. Run `scripts/spike_graph_scale_check.py` after changing which hubs enter the graph.
+- Air is hub-and-spoke on purpose (a complete graph over all airports made one tree take ~67 s). Do not add all airports as hubs.
+- Several speed-ups were investigated and rejected with numbers (graph reduction, Contraction Hierarchies/TNR): check [docs/decisions/](docs/decisions/README.md) before retrying one.
+
+## Conventions
+- Tests are synthetic (tiny hand-built graphs and grids, no real data, no network); figure scripts keep pure helpers importable without matplotlib. Match this when adding tests.
+- Numbers and constants live in `config.py`; do not copy values into docs - link to [docs/reference/parameters.md](docs/reference/parameters.md).
+
+## Where to look
+| Task | Doc |
+|---|---|
+| Change a cost parameter or add a class | [generalized-cost](docs/explanation/generalized-cost.md), [parameters](docs/reference/parameters.md) |
+| Change which ports/airports/networks are in the graph | [graph](docs/explanation/graph.md), decisions 0006, 0009, 0010 |
+| Debug a route or `no_path` | [routing](docs/explanation/routing.md), [limitations](docs/explanation/limitations.md) |
+| Role points / per-crop | [role-legs](docs/explanation/role-legs.md), decision 0014 |
+| Why is X like this / was Y tried | [decisions](docs/decisions/README.md) |
+| What is open | [ROADMAP.md](ROADMAP.md) |

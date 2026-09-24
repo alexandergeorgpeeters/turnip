@@ -251,7 +251,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--crops", default=None,
         help="Only with --cultivation by-crop: comma-separated crop names (CROPGRIDS file names, e.g. coffee,cocoa) "
-        "to restrict the run to - the way to smoke-test before committing to all ~174.",
+        "to restrict the run to - the way to smoke-test before committing to all ~173.",
     )
     args = parser.parse_args()
 

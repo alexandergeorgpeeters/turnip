@@ -4,14 +4,13 @@ library (contraction_hierarchies.py, transit_node_routing.py) but never
 evaluated in this codebase. NOT a production change - this script doesn't
 touch journey.py's real call paths at all, it just measures whether CH/TNR
 would be worth adopting for a future huge-origin-count scenario (e.g. a
-per-crop cultivation split: up to ~174 crops x 246 countries = ~42k
-distinct origins - see ROADMAP.md's "Product classes x role legs / per-crop
-cultivation" items).
+per-crop cultivation split: up to ~173 crops x 246 countries = ~42k
+distinct origins - see docs/decisions/0014-per-crop-cultivation.md).
 
 Why this matters: today's journey engine builds one full shortest-path TREE
 per distinct origin (algorithm_fn="cached_shortest_path" - see
 journey._journey_for_indices), at a documented ~2-3s each
-(README.md "Runtime"). That's fine for ~245-500 origins (a few minutes) but
+(docs/guides/running.md "Runtime and memory"). That's fine for ~245-500 origins (a few minutes) but
 would take ~35h for ~42k origins in ONE product class alone (config.py's own
 PRODUCT_CLASSES has 6). CH/TNR instead do ONE preprocessing pass over the
 whole graph (per product class, since scgraph still bakes weights in at
@@ -216,7 +215,7 @@ def main():
     log("=== extrapolation to a future ~42k-origin, 6-product-class scenario ===")
     target_origins = 42000
     target_classes = 6
-    baseline_tree_s = 2.5  # documented per-origin tree-build cost, README.md "Runtime"
+    baseline_tree_s = 2.5  # documented per-origin tree-build cost, docs/guides/running.md "Runtime and memory"
     baseline_estimate_h = target_origins * target_classes * baseline_tree_s / 3600
     log(f"cached_shortest_path (current, with node-dedup): ~{target_origins} distinct origins x {target_classes} "
         f"classes x ~{baseline_tree_s}s/tree = ~{baseline_estimate_h:.1f}h serial "
