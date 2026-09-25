@@ -1,0 +1,73 @@
+hs,product_class,rationale
+10,bulk_ambient,"cereals incl. rice: dry bulk, near-zero time value"
+12,bulk_ambient,"oilseeds (soy, rapeseed): dry bulk"
+15,bulk_ambient,"fats and oils (palm, soy, sunflower): liquid bulk in tankers"
+17,bulk_ambient,sugar: bulk commodity
+23,bulk_ambient,feed residues and meals (soy meal): dry bulk
+09,normal_ambient,"coffee, tea, spices: keep for months, general cargo"
+11,normal_ambient,"milling products, malt, starch: packaged, non-perishable"
+18,normal_ambient,"cocoa and chocolate: non-perishable, higher value"
+19,normal_ambient,"cereal/flour preparations: packaged, non-perishable"
+20,normal_ambient,preserved vegetables/fruit: packaged
+21,normal_ambient,miscellaneous edible preparations
+22,normal_ambient,"beverages, spirits, vinegar"
+0701,normal_ambient,potatoes: store for months
+0703,normal_ambient,"onions, garlic: store for months"
+0712,normal_ambient,"dried vegetables, pulses, roots: non-perishable"
+0713,normal_ambient,"dried vegetables, pulses, roots: non-perishable"
+0714,normal_ambient,"dried vegetables, pulses, roots: non-perishable"
+0801,normal_ambient,nuts and dried fruit: non-perishable
+0802,normal_ambient,nuts and dried fruit: non-perishable
+0813,normal_ambient,nuts and dried fruit: non-perishable
+0409,normal_ambient,honey: non-perishable
+0201,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0202,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0203,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0204,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0205,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0206,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0207,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0208,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0209,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0210,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0303,normal_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
+0304,normal_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
+0305,normal_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
+0306,normal_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
+0307,normal_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
+0308,normal_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
+0401,normal_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
+0402,normal_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
+0403,normal_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
+0404,normal_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
+0405,normal_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
+0406,normal_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
+0408,normal_refrigerated,egg products and other animal products
+0410,normal_refrigerated,egg products and other animal products
+0710,normal_refrigerated,frozen/preserved vegetables and fruit
+0711,normal_refrigerated,frozen/preserved vegetables and fruit
+0811,normal_refrigerated,frozen/preserved vegetables and fruit
+0812,normal_refrigerated,frozen/preserved vegetables and fruit
+0803,normal_refrigerated,"bananas: reefer sea, ripened at destination; time-tolerant"
+0804,normal_refrigerated,"tropical/citrus/grapes/melons/apples: reefer sea or road, weeks of shelf life"
+0805,normal_refrigerated,"tropical/citrus/grapes/melons/apples: reefer sea or road, weeks of shelf life"
+0806,normal_refrigerated,"tropical/citrus/grapes/melons/apples: reefer sea or road, weeks of shelf life"
+0807,normal_refrigerated,"tropical/citrus/grapes/melons/apples: reefer sea or road, weeks of shelf life"
+0808,normal_refrigerated,"tropical/citrus/grapes/melons/apples: reefer sea or road, weeks of shelf life"
+0301,fresh_refrigerated,live and fresh fish: days of shelf life
+0302,fresh_refrigerated,live and fresh fish: days of shelf life
+0407,fresh_refrigerated,eggs in shell: first guess (keeps weeks)
+0601,fresh_refrigerated,"flowers, live plants, foliage: air-sensitive (0814 citrus peel is really ambient: first guess)"
+0602,fresh_refrigerated,"flowers, live plants, foliage: air-sensitive (0814 citrus peel is really ambient: first guess)"
+0603,fresh_refrigerated,"flowers, live plants, foliage: air-sensitive (0814 citrus peel is really ambient: first guess)"
+0604,fresh_refrigerated,"flowers, live plants, foliage: air-sensitive (0814 citrus peel is really ambient: first guess)"
+0814,fresh_refrigerated,"flowers, live plants, foliage: air-sensitive (0814 citrus peel is really ambient: first guess)"
+0702,fresh_refrigerated,fresh vegetables: days of shelf life (cabbage/carrots keep longer: first guess)
+0704,fresh_refrigerated,fresh vegetables: days of shelf life (cabbage/carrots keep longer: first guess)
+0705,fresh_refrigerated,fresh vegetables: days of shelf life (cabbage/carrots keep longer: first guess)
+0706,fresh_refrigerated,fresh vegetables: days of shelf life (cabbage/carrots keep longer: first guess)
+0707,fresh_refrigerated,fresh vegetables: days of shelf life (cabbage/carrots keep longer: first guess)
+0708,fresh_refrigerated,fresh vegetables: days of shelf life (cabbage/carrots keep longer: first guess)
+0709,fresh_refrigerated,fresh vegetables: days of shelf life (cabbage/carrots keep longer: first guess)
+0809,fresh_refrigerated,stone fruit and berries: days of shelf life
+0810,fresh_refrigerated,stone fruit and berries: days of shelf life

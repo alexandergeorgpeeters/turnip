@@ -1,0 +1,18 @@
+origin,destination,product_class,must_use,must_not_use,max_road_km,max_rail_km,note
+NG,AE,normal_ambient,sea,,5000,,"ROADMAP: one 8,255 km truck run beats the 1,968 EUR/t sea route"
+BE,CN,normal_ambient,sea,,,5000,"ROADMAP: 10,036 km by rail; real China-EU rail is a few % of tonnes (Comext)"
+CN,TG,normal_ambient,sea,,5000,,"ROADMAP: 13,979 km by road"
+ML,CN,normal_ambient,sea,,5000,,"ROADMAP: 13,314 km by road"
+CF,CN,normal_ambient,sea,,5000,,"ROADMAP: 12,281 km by road"
+BR,CN,bulk_ambient,sea,air;rail,,,soy/grain lane: deep-sea bulk
+CI,NL,bulk_ambient,sea,air;rail,,,West Africa to Rotterdam: sea
+US,DE,bulk_ambient,sea,air,,,Comext: US grain into the EU 99-100% sea
+BR,ES,bulk_ambient,sea,air;rail;waterway,,,Comext: Brazilian cereals into Spain 100% sea
+DE,FR,normal_ambient,,sea;air,,,neighbours by land
+UA,NL,bulk_ambient,sea,rail,,,Comext 2024-25: 93% of Ukrainian cereals into NL by sea
+UA,PL,bulk_ambient,rail,,,,Comext 2024-25: 81% of Ukrainian cereals into PL by rail
+CN,NL,bulk_ambient,sea,rail,,,"Comext: 87% of Chinese goods into NL by sea, rail ~3% EU-wide"
+EC,NL,normal_refrigerated,sea,air,,,Comext: Ecuadorian bananas into NL 90% sea
+ZA,NL,normal_refrigerated,sea,air,,,Comext: South African citrus into NL mostly sea
+KE,NL,fresh_refrigerated,air,,,,Comext: Kenyan cut flowers 100% air
+MA,ES,fresh_refrigerated,,air,,,"Comext: Moroccan tomatoes 82% road (ferry) and 18% sea, no air"

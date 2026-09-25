@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<usrstatdb-document>
+ <document-header>
+  <version>1.3</version>
+  <date>20260925162845</date>
+  <host-system>10.130.154.141</host-system>
+ </document-header>
+ <plan-def>
+  <name>DEFAULT_DS-059334_</name>
+  <ds-extid>DS-059334</ds-extid>
+  <ds-name>Extra-EU trade since 2002 by mode of transport, by HS2-4-6</ds-name>
+  <start-val>19950101000000</start-val>
+  <end-val>22001231000000</end-val>
+  <folder></folder>
+  <plan-post-script/>
+  <list-descr></list-descr>
+  <list-dim>
+   <num-dim>9</num-dim>
+   <dim>
+    <index>0</index>
+    <name>REPORTER</name>
+    <nom-extid>NO-028038</nom-extid>
+    <iml-extid>IL-243070</iml-extid>
+    <ele-count>0</ele-count>
+    <dim-countable>Y</dim-countable>
+    <dim-drop>N</dim-drop>
+    <dim-isdim>Y</dim-isdim>
+    <dim-isind>N</dim-isind>
+    <dim-dispname>REPORTER</dim-dispname>
+    <dim-is-time>N</dim-is-time>
+    <dim-is-map>N</dim-is-map>
+    <dim-is-vector>N</dim-is-vector>
+    <dim-dispnameind>REPORTER</dim-dispnameind>
+    <list-ele>
+     <ele c-type="C" code="EU" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="AT" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="BE" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="BG" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="CY" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="CZ" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="DE" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="DK" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="EE" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="ES" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="FI" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="FR" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="GR" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="HR" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="HU" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="IE" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="IT" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="LT" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="LU" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="LV" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="MT" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="NL" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="PL" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="PT" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="RO" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="SE" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="SI" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="SK" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+    </list-ele>
+   </dim>
+   <dim>
+    <index>1</index>
+    <name>PARTNER</name>
+    <nom-extid>NO-028038</nom-extid>
+    <iml-extid>IL-243071</iml-extid>
+    <ele-count>0</ele-count>
+    <dim-countable>Y</dim-countable>
+    <dim-drop>N</dim-drop>
+    <dim-isdim>Y</dim-isdim>
+    <dim-isind>N</dim-isind>
+    <dim-dispname>PARTNER</dim-dispname>
+    <dim-is-time>N</dim-is-time>
+    <dim-is-map>N</dim-is-map>
+    <dim-is-vector>N</dim-is-vector>
+    <dim-dispnameind>PARTNER</dim-dispnameind>
+    <list-ele>
+     <ele c-type="C" code="EXT_EU" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+    </list-ele>
+   </dim>
+   <dim>
+    <index>2</index>
+    <name>PRODUCT</name>
+    <nom-extid>NO-000024</nom-extid>
+    <iml-extid>IL-243069</iml-extid>
+    <ele-count>0</ele-count>
+    <dim-countable>Y</dim-countable>
+    <dim-drop>N</dim-drop>
+    <dim-isdim>Y</dim-isdim>
+    <dim-isind>N</dim-isind>
+    <dim-dispname>PRODUCT</dim-dispname>
+    <dim-is-time>N</dim-is-time>
+    <dim-is-map>N</dim-is-map>
+    <dim-is-vector>N</dim-is-vector>
+    <dim-dispnameind>PRODUCT</dim-dispnameind>
+    <list-ele>
+     <ele c-type="C" code="TOTAL" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+    </list-ele>
+   </dim>
+   <dim>
+    <index>3</index>
+    <name>FLOW</name>
+    <nom-extid>NO-000003</nom-extid>
+    <iml-extid>IL-040327</iml-extid>
+    <ele-count>0</ele-count>
+    <dim-countable>Y</dim-countable>
+    <dim-drop>N</dim-drop>
+    <dim-isdim>Y</dim-isdim>
+    <dim-isind>N</dim-isind>
+    <dim-dispname>FLOW</dim-dispname>
+    <dim-is-time>N</dim-is-time>
+    <dim-is-map>N</dim-is-map>
+    <dim-is-vector>N</dim-is-vector>
+    <dim-dispnameind>FLOW</dim-dispnameind>
+    <list-ele>
+     <ele c-type="C" code="1" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+    </list-ele>
+   </dim>
+   <dim>
+    <index>4</index>
+    <name>TRANSPORT_MODE</name>
+    <nom-extid>NO-000081</nom-extid>
+    <iml-extid>IL-000483</iml-extid>
+    <ele-count>0</ele-count>
+    <dim-countable>Y</dim-countable>
+    <dim-drop>N</dim-drop>
+    <dim-isdim>Y</dim-isdim>
+    <dim-isind>N</dim-isind>
+    <dim-dispname>TRANSPORT_MODE</dim-dispname>
+    <dim-is-time>N</dim-is-time>
+    <dim-is-map>N</dim-is-map>
+    <dim-is-vector>N</dim-is-vector>
+    <dim-dispnameind>TRANSPORT_MODE</dim-dispnameind>
+    <list-ele>
+     <ele c-type="C" code="1" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="2" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="3" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="4" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+    </list-ele>
+   </dim>
+   <dim>
+    <index>5</index>
+    <name>PERIOD</name>
+    <nom-extid>NO-000047</nom-extid>
+    <iml-extid>IL-243038</iml-extid>
+    <ele-count>0</ele-count>
+    <dim-countable>Y</dim-countable>
+    <dim-drop>N</dim-drop>
+    <dim-isdim>Y</dim-isdim>
+    <dim-isind>N</dim-isind>
+    <dim-dispname>PERIOD</dim-dispname>
+    <dim-is-time>Y</dim-is-time>
+    <dim-is-map>N</dim-is-map>
+    <dim-is-vector>N</dim-is-vector>
+    <dim-dispnameind>PERIOD</dim-dispnameind>
+    <list-ele>
+     <ele c-type="C" code="202609" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202608" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202607" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202606" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202605" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202604" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202603" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202602" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202601" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202552" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202512" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202511" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202510" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202509" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202508" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202507" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202506" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202505" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202504" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202503" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202502" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="202501" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+    </list-ele>
+   </dim>
+   <dim>
+    <index>6</index>
+    <name>INDICATORS</name>
+    <nom-extid>NO-999999</nom-extid>
+    <iml-extid>IL-999999</iml-extid>
+    <ele-count>0</ele-count>
+    <dim-countable>Y</dim-countable>
+    <dim-drop>N</dim-drop>
+    <dim-isdim>Y</dim-isdim>
+    <dim-isind>N</dim-isind>
+    <dim-dispname>INDICATORS</dim-dispname>
+    <dim-is-time>N</dim-is-time>
+    <dim-is-map>N</dim-is-map>
+    <dim-is-vector>N</dim-is-vector>
+    <dim-dispnameind>INDICATORS</dim-dispnameind>
+    <list-ele>
+     <ele c-type="C" code="VALUE_EUR" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+     <ele c-type="C" code="VALUE_NAC" end-val="25001231000000" index="" islocal="N" start-val="19760101000000"/>
+    </list-ele>
+   </dim>
+   <dim>
+    <index>7</index>
+    <name>VALUE_EUR</name>
+    <nom-extid>NO-999999</nom-extid>
+    <iml-extid>IL-999999</iml-extid>
+    <ele-count>0</ele-count>
+    <dim-countable>N</dim-countable>
+    <dim-drop>N</dim-drop>
+    <dim-isdim>N</dim-isdim>
+    <dim-isind>Y</dim-isind>
+    <dim-dispname>VALUE_EUR</dim-dispname>
+    <dim-is-time>N</dim-is-time>
+    <dim-is-map>N</dim-is-map>
+    <dim-is-vector>N</dim-is-vector>
+    <dim-dispnameind>VALUE_EUR</dim-dispnameind>
+   </dim>
+   <dim>
+    <index>8</index>
+    <name>VALUE_NAC</name>
+    <nom-extid>NO-999999</nom-extid>
+    <iml-extid>IL-999999</iml-extid>
+    <ele-count>0</ele-count>
+    <dim-countable>N</dim-countable>
+    <dim-drop>N</dim-drop>
+    <dim-isdim>N</dim-isdim>
+    <dim-isind>Y</dim-isind>
+    <dim-dispname>VALUE_NAC</dim-dispname>
+    <dim-is-time>N</dim-is-time>
+    <dim-is-map>N</dim-is-map>
+    <dim-is-vector>N</dim-is-vector>
+    <dim-dispnameind>VALUE_NAC</dim-dispnameind>
+   </dim>
+  </list-dim>
+ </plan-def>
+</usrstatdb-document>

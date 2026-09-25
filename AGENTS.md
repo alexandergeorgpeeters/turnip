@@ -14,6 +14,7 @@ python scripts/run_pipeline.py --stage journey --legs roles --workers 2         
 python scripts/spike_road_rest_time.py --pairs NG-AE,NG-SA                       # routes + costs of chosen pairs, real graph, minutes
 python scripts/plot_product_class_comparison_figure.py --pair all                # figures (need the cached graph)
 python scripts/fetch_data.py; python -m webapp                                   # graph inputs, then the local map app (guides/webapp.md)
+python scripts/validate_model.py                                                 # score modal choice vs Comext trade (seconds; explanation/validation.md)
 ```
 All stages, flags, resume and runtime: [docs/guides/running.md](docs/guides/running.md). Setup and input data: [docs/guides/setup.md](docs/guides/setup.md).
 
@@ -37,6 +38,7 @@ All stages, flags, resume and runtime: [docs/guides/running.md](docs/guides/runn
 | `cost_model.py` | `CostParams` + the per-class price bundle; `config.py` builds `PRODUCT_CLASSES` from it. Webapp edits parameters through it |
 | `route_service.py`, `routing_engine.py` | Webapp routing: one leg with geometry, hub stops and a cost breakdown; a numpy/scipy engine that prices the km graph in ~0.2 s |
 | `data_sources.py` | Where the four downloadable graph inputs come from (`scripts/fetch_data.py`) |
+| `observed.py`, `validation.py` | Comext observed modal split by lane; predicted arrival mode, scoring, corridors, run history ([validation](docs/explanation/validation.md)) |
 | `webapp/` (repo root) | FastAPI app + static Leaflet frontend, `python -m webapp` ([guide](docs/guides/webapp.md)) |
 
 Flow: inputs -> `build_combined_graph` (real km, cached) -> `scale_combined_graph` per product class -> one shortest-path tree per origin -> `postprocess`. Outputs and file formats: [docs/reference/outputs.md](docs/reference/outputs.md). Scripts: [docs/reference/scripts.md](docs/reference/scripts.md).
@@ -65,4 +67,5 @@ Flow: inputs -> `build_combined_graph` (real km, cached) -> `scale_combined_grap
 | Debug a route or `no_path` | [routing](docs/explanation/routing.md), [limitations](docs/explanation/limitations.md) |
 | Role points / per-crop | [role-legs](docs/explanation/role-legs.md), decision 0014 |
 | Why is X like this / was Y tried | [decisions](docs/decisions/README.md) |
+| Score the model against real trade data, or judge a parameter change | [validation](docs/explanation/validation.md), decision 0019 |
 | What is open | [ROADMAP.md](ROADMAP.md) |

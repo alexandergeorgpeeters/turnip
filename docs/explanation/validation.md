@@ -1,0 +1,48 @@
+# Validation against observed trade
+
+> **What this is:** how the model's modal choice is scored against real EU import statistics (Eurostat Comext), what the score does and does not mean, and how to rerun it after a cost-model change.
+> **Read this when:** you change a cost parameter, the product classes or the graph, or you doubt a route and want evidence rather than judgment. The decision behind it is [0019](../decisions/0019-validation-against-comext.md).
+
+## What is compared
+
+The model returns one journey per pair. Comext ("Extra-EU trade by mode of transport", dataset DS-059334) gives, for each declaring EU member state, partner country and HS product, the tonnes that arrived by sea, rail, road, air and inland waterway. The pipeline reduces both to a **lane**: (partner, declaring state, product class).
+
+- **Observed:** tonnes per mode on the lane, and its dominant mode. HS products map to the four classes that occur in trade (`bulk_ambient`, `normal_ambient`, `normal_refrigerated`, `fresh_refrigerated`) through `data/validation/hs_to_class.csv`, one judgment and one rationale per row. Bananas are `normal_refrigerated` (reefer, time-tolerant), cut flowers `fresh_refrigerated`.
+- **Predicted:** the mode the model *arrives* by (`validation.arrival_mode`): air if a flight is the longest leg, sea if any sea leg, otherwise the longest land mode. This is a proxy for "mode at arrival in the declaring state"; the exact version would intersect the route geometry with country borders.
+- **Score:** the share of tonnes on lanes where the predicted mode is the observed dominant mode ("agreement"), and the predicted against the observed share of tonnes per mode. Observed shares use each lane's real split, so a bias the hard choice hides (the model sends everything by sea where 80% goes by sea) is visible.
+
+## Pitfalls that shape the design
+
+- **Comext mode is the mode at arrival in the declaring state, not at the EU border.** Grain from the far-sea partners (US, Brazil, Argentina, India and similar) is 99% sea into coastal states and 53% rail into landlocked ones (AT, CZ, HU, SK, LU), because it arrives by sea elsewhere and is cleared inland; bananas from Ecuador are 79% road into Belgium. Coastal states that receive directly (ES, IT, NL, PT, IE, GR) are the cleaner reference; do not read a landlocked lane as a routing error.
+- **A single route cannot be right on a 50/50 lane.** Agreement is capped by how mixed real flows are (Ukraine's grain moved 60% sea and 29% rail in 2022, 91% and 7% in 2024). Years default to 2024-25 for that reason (`observed.DEFAULT_YEARS`).
+- **The class table matters as much as the parameters.** Scoring bananas as `fresh_ambient` gave 7% agreement for fruit; as `normal_refrigerated`, 79%. Review `hs_to_class.csv` before blaming a cost parameter.
+- **Declaring state is not consumption** (the Rotterdam effect), and Serbia is `XS` in Comext (`data/validation/partner_map.csv`). Pandas reads Namibia's code `NA` as missing unless told not to; `observed.read_comext_zip` does.
+
+## Running it
+
+```
+python scripts/make_comext_query.py            # writes the Easy Comext batch query XML (import it in Easy Comext, download the zip)
+python scripts/validate_model.py               # committed CSV as prediction (seconds); appends to data/validation/history.csv
+python scripts/validate_model.py --predictions live --top 40 --label "sea hold 24" --edit transfer_hours.sea_port=24
+python scripts/validate_sweep.py --grid transfer_hours.sea_port=24,48,96 --grid speed_kmh.sea=26,32,38
+```
+
+`--predictions csv` reads `data/output/transport_distances_by_class.csv`: instant, but exactly as stale as that file (centroid legs, and it predates the point snap, connector caps and river whitelist). `--predictions live` routes each lane on the real graph through `route_service` (partner cultivation point to declaring-state consumption point) under any `--edit`; about a minute per few hundred lanes after a graph load of under a minute. The sweep prices the graph per setting with the fast engine, so a grid is minutes, not hours; it scores calibration and holdout lanes separately (a hash of the partner, stratified by size, `observed.assign_split`), so a parameter picked on one is tested on partners it did not see.
+
+Outputs, all under `data/validation/`: `observed_lanes.csv` (the evaluation lanes; committed so the score is reproducible without the zip), `history.csv` (one row per run: git state, parameter fingerprint, agreement per class and split, corridor pass count), `last_report.csv`, `sweep_<label>.csv`, and the curated `corridors.csv` (hand-written expectations such as "Belgium to China must not use more than 5,000 km of rail", checked on the CSV predictions).
+
+## First result (2026-09-25, committed CSV, stale model, 2024-25)
+
+Agreement by tonnes: bulk ambient 82%, normal ambient 70%, normal refrigerated 80%, fresh refrigerated 34%; all classes 78% (calibration 75%, holdout 82%). Corridors: 7 of 17 pass. What it points at, in tonnes:
+- **Fresh classes routed by air.** The model sends 72% of fresh-refrigerated tonnes by air; 6.5% is observed by air (flowers, some berries). Fresh value of time is too high even for perishables; most fresh vegetables and fish travel by road or sea.
+- **Rail and river beat sea overland.** Ukraine to NL/BE/FR (grain, observed 86-98% sea) and China to NL (observed 87% sea, about 3% rail EU-wide) go by river and rail in the model; predicted rail share 11% against 4.5% observed. Time cost dominates the price: per km rail costs 0.118 EUR/t against 0.100 for sea at normal value of time, and sea adds two 96 h port holds.
+- **No ferry / Ro-Ro.** Great Britain to Ireland is 63-93% road (trucks stay on the ferry) but modelled as sea. See the ferry item in [ROADMAP](../../ROADMAP.md).
+- **What it gets right:** sea-dominated bulk from the Americas, Australia and West Africa, which is most of the tonnage.
+
+## What this does not validate
+
+Costs and transit times (only modes), the model's km, routes outside Europe-bound trade, and anything the Comext product groups do not cover (about 12% of EU import tonnage is in the selected groups). US Census data (vessel vs air, port of unlading) would add a held-out region; freight indices would check the money side. The single-route model cannot reproduce splits; a logit on cost differences would (open item in the roadmap).
+
+## Links
+
+`src/transport/observed.py`, `src/transport/validation.py`, `scripts/make_comext_query.py`, `scripts/validate_model.py`, `scripts/validate_sweep.py`, [../decisions/0019-validation-against-comext.md](../decisions/0019-validation-against-comext.md), [generalized-cost.md](generalized-cost.md), [limitations.md](limitations.md).

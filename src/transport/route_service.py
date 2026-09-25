@@ -17,6 +17,7 @@ import numpy as np
 from transport import config, cost_model, journey
 
 CHECK_TOLERANCE_EUR = 0.05  # journey totals are rounded to 0.01; a few rounded terms add up
+UNSCALED_EDGE_EUR_PER_KM = 1.0  # what an edge no mode scaled costs: its real km (scale_combined_graph, FastGraph.weights)
 DEFAULT_SIMPLIFY_TOL_DEG = 0.02  # ~2 km; Leaflet draws the route, not surveys it
 
 
@@ -135,10 +136,15 @@ def cost_breakdown(edges, stops, approach_km, flights, params, urgency, temperat
     """Where a leg's EUR/tonne goes. edges: journey._edge_modes_and_km's [(mode, km)];
     stops: hub_stops; approach_km: point -> graph km at both ends, priced as
     short-haul road; flights: count_flights. Returns {"by_mode": {mode: {"km", "money", "time", "hours"}},
-    "transfer": {"hours", "cost"}, "flights", "money", "time", "hours", "total"}.
+    "transfer": {"hours", "cost"}, "connector": {"km", "cost"}, "flights", "money", "time",
+    "hours", "total"}.
     money is the freight rate (plus the per-flight cost for air), time the value
     of the hours in transit (incl. hub waits, and the road rest rule's slower
-    second half of each long run)."""
+    second half of each long run). connector is the connector-to-connector
+    ("transfer") edges of a hub visited twice, which the graph leaves unscaled,
+    i.e. 1 EUR/tonne per km whatever the class (docs/explanation/limitations.md);
+    usually ~0 km, but a 6.7 km one on China -> Netherlands cost 6.7 EUR/t and
+    made this breakdown fail its own check."""
     vot = params.vot_eur_per_tonne_hour[urgency]
     by_mode = {m: {"km": 0.0, "money": 0.0, "time": 0.0, "hours": 0.0} for m in cost_model.MODES}
     for mode, km in edges:
@@ -161,11 +167,13 @@ def cost_breakdown(edges, stops, approach_km, flights, params, urgency, temperat
     by_mode["road"]["hours"] += slow_km / road_speed * slow_extra
 
     transfer = {"hours": sum(s["hours"] for s in stops), "cost": sum(s["cost"] for s in stops)}
+    connector_km = sum(km for mode, km in edges if mode == "transfer")
+    connector = {"km": connector_km, "cost": connector_km * UNSCALED_EDGE_EUR_PER_KM}
     money = sum(r["money"] for r in by_mode.values())
     time = sum(r["time"] for r in by_mode.values()) + transfer["cost"]
     return {
-        "by_mode": by_mode, "transfer": transfer, "flights": flights,
-        "money": money, "time": time, "total": money + time,
+        "by_mode": by_mode, "transfer": transfer, "connector": connector, "flights": flights,
+        "money": money, "time": time, "total": money + time + connector["cost"],
         "hours": sum(r["hours"] for r in by_mode.values()) + transfer["hours"],
     }
 

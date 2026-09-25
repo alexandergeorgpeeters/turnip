@@ -78,6 +78,7 @@ Computed per country from its land
   during validation were small (single-digit to low-tens of km) relative to
   the long-haul legs they connect to — but not proven negligible for every
   one of the 30,135 unordered pairs.
+- **Connector-to-connector edges of a hub visited twice cost 1 EUR/t per km**, not the mode's rate: 6.7 km on China -> Netherlands (bulk) added 6.7 EUR/t and made the webapp's cost breakdown fail its own check until it learned to report them (`connector`, [validation](validation.md) found it).
 - **A small nonzero `journey_transfer_km`** can appear when a later merge's
   connector node snaps onto an earlier merge's connector node for the same
   physical hub (e.g. rail's connector at a port landing on the same node

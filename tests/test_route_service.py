@@ -171,6 +171,16 @@ def test_air_flights_each_pay_the_fixed_cost():
     assert result["total"] == pytest.approx(marginal + 2 * 400)
 
 
+def test_connector_to_connector_edges_cost_their_km_and_are_part_of_the_total():
+    # a hub visited twice leaves a few km of unscaled edge between its connectors (1 EUR/t per km)
+    bundle = cost_model.build_class_bundle(DEFAULTS, "bulk", "ambient")
+    plain = route_service.cost_breakdown([("rail", 100.0)], [], 0.0, 0, DEFAULTS, "bulk", "ambient", bundle)
+    joined = route_service.cost_breakdown([("rail", 100.0), ("transfer", 6.7)], [], 0.0, 0, DEFAULTS, "bulk", "ambient", bundle)
+    assert plain["connector"] == {"km": 0.0, "cost": 0.0}
+    assert joined["connector"] == {"km": 6.7, "cost": pytest.approx(6.7)}
+    assert joined["total"] == pytest.approx(plain["total"] + 6.7)
+
+
 def test_unwrap_longitudes_makes_an_antimeridian_crossing_continuous():
     segments = [{"coords": [[0.0, 170.0], [0.0, 179.0]]}, {"coords": [[0.0, 179.0], [0.0, -175.0], [0.0, -170.0]]}]
     route_service.unwrap_longitudes(segments)
