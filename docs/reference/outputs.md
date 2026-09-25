@@ -42,7 +42,7 @@ The untagged legacy paths in `config.py` (`journeys_pairs.jsonl`, `journeys_raw.
 
 **Role and per-crop files** replace the name columns with `origin_role` / `destination_role` (join names on the ISO code), carry the same `journey_*` columns and a `distance_source` (`network`, `within_raster` or `within_disk_fallback`); per-crop files add `crop` and `cultivation_point_source` (`raster_medoid` or `centroid_fallback`). Same-country rows use the within-country distances, not the disk formula. In per-crop files a journey missing from the checkpoint is a `not_computed` row, distinct from `no_path`.
 
-**Undecidable pairs:** `journey_undecidable_reason` is `no_path` when a country point is farther than `MAX_SNAP_APPROACH_KM` from the main network (see [../explanation/routing.md](../explanation/routing.md)); coverage is 100% of non-self pairs today.
+**Undecidable pairs:** `journey_undecidable_reason` is `no_path` when a country point is farther than `MAX_SNAP_APPROACH_KM` from the main network (see [../explanation/routing.md](../explanation/routing.md)); in the 2026-09-24 centroid run that was Botswana, Canada and Turkmenistan (8,784 rows, all pairs of those three; Canada is 498 km from a road, and now enters at a sea node 164 km away at the centroid; the role points route properly). Note for readers of the CSVs: Namibia's ISO code `NA` is read as missing by pandas unless `keep_default_na=False`.
 
 ## Committed inputs derived from rasters
 
@@ -51,12 +51,13 @@ The untagged legacy paths in `config.py` (`journeys_pairs.jsonl`, `journeys_raw.
 | `data/raw/country_role_points.csv` | `alpha_2, role, lat, lon, n_cells, total_weight, source, shift_km` - one point per (country, role); `source` is `raster_medoid` or `centroid_fallback`. |
 | `data/raw/within_country_distances.csv` | `alpha_2, role_a, role_b, mean_gc_km, se_km, source` - weighted mean pairwise distance (`raster` or `disk_fallback`). |
 | `data/raw/country_list.csv`, `reconciliation_report.json` | The 246 countries and how the ISO list was reconciled. |
+| `data/raw/navigable_rivers.csv` | The navigable-river whitelist for the waterway mode: `system, anchor_lat, anchor_lon, max_ord_flow, source, note` ([decision 0017](../decisions/0017-navigable-river-whitelist.md)). Committed; editing it changes the waterway network and rebuilds the graph cache. |
 
 ## Checkpoints and caches (gitignored)
 
 | File | Produced by | When it is stale |
 |---|---|---|
-| `data/raw/combined_graph_cache.pkl` (~109 MB) | any journey run | after changing the port/airport selection, inland-port coordinates or a `scgraph` dataset version - delete it. **Not** after changing a cost parameter. |
+| `data/raw/combined_graph_cache.pkl` (~109 MB) | any journey run | after changing the port/airport selection, inland-port coordinates or a `scgraph` dataset version - delete it. **Not** after changing a cost parameter, and not after changing `HUB_CONNECT_MAX_KM` or the waterway whitelist: the cache stores a fingerprint of both and rebuilds itself. |
 | `data/raw/journeys_pairs_<class>.jsonl`, `journeys_raw_<class>.json` | `--stage journey` | after any change to the cost model or the graph: delete before resuming, the schema is not versioned. |
 | `data/raw/journeys_role_pairs.jsonl`, `journeys_role_raw.json` | `--legs roles` | same. |
 | `data/raw/journeys_role_crop/` | per-crop run | same; `_point_aliases.json` is merged across runs. |

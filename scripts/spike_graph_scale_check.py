@@ -82,12 +82,13 @@ def main():
     print(f"  total edges {total}")
 
     road_kdtree = journey.build_mode_kdtree(combined, mode_ranges, "road", component_of)
-    node_index = journey._build_country_node_index(combined, road_kdtree, countries)
+    node_index = journey._build_country_node_index(combined, mode_ranges, component_of, road_kdtree, countries)
 
     print("\nfirst-call (tree build) time per origin - target ~3-5s, NOT tens of seconds:")
     for origin in ("FR", "BR", "JP"):
         o, d = by_code[origin], by_code["DE" if origin != "FR" else "CN"]
-        oi, ri = node_index[origin]
+        snap = node_index[origin]
+        oi, ri = snap.node_idx, snap.road_idx
         t = time.time()
         journey.journey_for_pair_with_road_fallback(
             combined, mode_ranges, component_of, road_kdtree, o["lat"], o["lon"], d["lat"], d["lon"]
@@ -99,7 +100,8 @@ def main():
     partners = ["DE", "US", "CN", "BR", "AU", "NZ", "ZA", "IN"]
     for code in ["ES", "AD", "GP", "CD", "TZ", "HT", "TL", "AX", "AI", "DM", "GG", "JE", "PM", "GT"]:
         o = by_code[code]
-        oi, ri = node_index[code]
+        snap = node_index[code]
+        oi, ri = snap.node_idx, snap.road_idx
         row = []
         for p in partners:
             if p == code:

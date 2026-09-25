@@ -27,26 +27,13 @@
   list created a connector node, not from which two modes are transferring
   there — see `journey._compute_hub_type_ranges`.
 
-## Snapping and the road fallback
+## Snapping: where a point enters the graph
 
-- **Road-specific fallback**: centroid-snapping normally picks the single
-  geometrically-nearest node across *all* modes, which can land on an
-  isolated fragment of a sparser network (rail especially) even when a
-  well-connected road option sits right next to it — confirmed on a real
-  pair, Australia↔New Zealand, where both centroids' nearest-any-mode node
-  was an isolated rail fragment despite both countries having real,
-  well-connected ports. When the primary attempt fails, `journey.py` retries
-  by forcing each endpoint that snapped outside the main network onto its
-  nearest **main-network road** node (adding the real haversine "approach"
-  distance) before giving up. The main network is the largest connected
-  component (sea + ports); restricting the road KD-tree to it matters: Spain,
-  Andorra, Guadeloupe and DR Congo (and, before the hub changes, 8 more
-  countries) snapped onto 4-52 node *road* fragments and had **zero** decided
-  pairs - together ~9.5% of all pairs, i.e. essentially the whole old "9.6%
-  undecidable" - although the main network was only 4-60 km away. The retry
-  is refused beyond `MAX_SNAP_APPROACH_KM` (150 km) so a genuinely remote
-  point is never teleported onto the network. An endpoint already on the
-  main network keeps its original node.
+- **The rule** (`journey.snap_point`, resolved once per point by `_build_country_node_index`, so centroid, role and per-crop runs all use it): (1) if the nearest node of *any* mode is a main-network road node, keep it; (2) else, if the nearest main-network road node is within `snap_cap_km`, snap to it; (3) else keep the any-mode node (islands and remote points). The cap is `MAX_SNAP_APPROACH_KM` (200 km), lowered for small countries to `SNAP_AREA_FACTOR x sqrt(area)` (never below `SNAP_MIN_KM`) so a tiny island cannot snap across the water. Distances are straight-line geodesic km. [Decision 0016](../decisions/0016-point-snap-and-connector-caps.md) has the numbers.
+- **Why not just the nearest node:** a point beside an isolated rail or river fragment started on it and escaped by a short flight or a thousands-of-km river run (Georgia, Angola, Kyrgyzstan, Guinea, Mali). The "main component" test cannot catch this alone, because the air network links every fragment; it only became meaningful once the hub connector caps stopped island ports being joined to a mainland network hundreds of km away.
+- **The approach leg is priced as road, for every point.** The snapped node's own coordinate goes to `get_shortest_path`, so `scgraph` adds no off-graph km (it used to add them at 1 EUR/km without counting them in the km totals); `journey._with_approach` adds `geodesic x CONNECTOR_CIRCUITY` (1.2, the merge's circuity) at the short-haul road rate to `road_km`, `total_km` and the cost, and writes "road" at the matching end of the mode sequence when the leg is at least `APPROACH_SEQUENCE_MIN_KM`.
+- **The no_path retry** is kept as the last resort (`journey_for_pair_with_road_fallback`): if the primary attempt is `no_path`, each endpoint whose snapped node is outside its nearest main-network road node's component is forced onto that road node, refused beyond `MAX_SNAP_APPROACH_KM`. The main network is the largest connected component; restricting the road KD-tree to it matters: Spain, Andorra, Guadeloupe and DR Congo snapped onto 4-52 node *road* fragments and had **zero** decided pairs - although the main network was only 4-60 km away.
+- **Hub connector caps:** the same idea one level down. A hub (port, airport, inland port) is joined to each network at its nearest node, however far; `journey.prune_long_connector_edges` deletes those edges beyond `HUB_CONNECT_MAX_KM` after the merges, before the components are computed ([graph.md](graph.md)).
 
 ## A `scgraph` bug, found and worked around
 

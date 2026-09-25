@@ -1,6 +1,6 @@
 # 0010 - Inland waterway mode, made usable with UN/LOCODE inland ports
 
-- **Status:** accepted
+- **Status:** accepted (river selection superseded by [0017](0017-navigable-river-whitelist.md); the UN/LOCODE inland ports stand)
 - **Area:** graph, modes
 
 ## Context

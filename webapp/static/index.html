@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transport model</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%231f5f8b'/%3E%3Cpath d='M6 20 Q16 6 26 20' stroke='%23fff' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>Transport model</h1>
+    <p>The cheapest realistic journey between two countries, and what makes it cheapest.</p>
+  </div>
+  <div class="model-badge" id="model-badge" hidden></div>
+</header>
+
+<section class="route-bar" aria-label="Choose the journey">
+  <div class="route-chain" id="route-chain"></div>
+  <div class="route-tools">
+    <button type="button" id="add-stop" class="ghost">+ Add a stop</button>
+    <label class="switch" title="Where in each country the goods start, are processed and arrive">
+      Points in a country
+      <select id="points-mode">
+        <option value="roles">Where the crop grows / is processed / is eaten</option>
+        <option value="centroid">Country centre</option>
+      </select>
+    </label>
+  </div>
+  <p class="hint" id="pick-hint">Pick countries in the boxes above, or click a country on the map to fill the highlighted box.</p>
+</section>
+
+<main class="workspace">
+  <div class="map-wrap">
+    <div id="map" role="application" aria-label="Map of the route"></div>
+    <div class="legend" id="legend" aria-hidden="true"></div>
+    <div class="banner error" id="error" role="alert" hidden></div>
+  </div>
+  <aside class="panel" id="panel" aria-live="polite">
+    <p class="muted">Loading…</p>
+  </aside>
+</main>
+
+<section class="danger" id="danger">
+  <div class="danger-head">
+    <h2><span class="stripe" aria-hidden="true"></span> Danger zone: the model's parameters</h2>
+    <p>Everything the cost of a route is made of. Change a number and the routes above are recalculated on the same
+      network; parameters you have changed are highlighted, and the grey route on the map is what the defaults give.
+      These are judgment calls with sources in the documentation, not measurements.</p>
+    <div class="danger-tools">
+      <button type="button" id="reset-all" class="ghost">Reset everything</button>
+      <button type="button" id="copy-link" class="ghost">Copy link to this scenario</button>
+      <button type="button" id="export" class="ghost">Save scenario…</button>
+      <label class="ghost file-button">Load scenario…<input type="file" id="import" accept="application/json,.json"></label>
+      <span class="muted" id="copy-note" role="status"></span>
+    </div>
+  </div>
+  <div class="groups" id="groups"></div>
+  <div class="derived" id="derived"></div>
+</section>
+
+<section class="method" id="method">
+  <h2>How a route is chosen</h2>
+  <div id="method-text"></div>
+</section>
+
+<footer class="foot">
+  <p>Road and rail networks © OpenStreetMap contributors (ODbL, via scgraph); sea network Marnet via scgraph; World Port
+    Index (NGA); airports from OurAirports; inland ports from UN/LOCODE; rivers from HydroRIVERS (HydroSHEDS);
+    country outlines from Natural Earth. Map by Leaflet. Costs are in EUR per tonne of goods, not per shipment.</p>
+</footer>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

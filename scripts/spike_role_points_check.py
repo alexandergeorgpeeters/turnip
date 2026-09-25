@@ -76,11 +76,12 @@ def main():
     combined, mode_ranges, component_of, _hub_type_ranges = journey.load_or_build_combined_graph(port_list, airport_list)
     road_kdtree = journey.build_mode_kdtree(combined, mode_ranges, "road", component_of)
     pts = [{"alpha_2": f"{c}|{r}", "lat": p["lat"], "lon": p["lon"]} for (c, r), p in points.items()]
-    node_index = journey._build_country_node_index(combined, road_kdtree, pts)
+    node_index = journey._build_country_node_index(combined, mode_ranges, component_of, road_kdtree, pts)
     main = Counter(component_of).most_common(1)[0][0]
     off_main, refused, snap_km = [], [], []
     for pt in pts:
-        any_idx, road_idx = node_index[pt["alpha_2"]]
+        snap = node_index[pt["alpha_2"]]
+        any_idx, road_idx = snap.node_idx, snap.road_idx
         near = geopy.distance.distance((pt["lat"], pt["lon"]), tuple(combined.nodes[any_idx])).km
         snap_km.append(near)
         if component_of[any_idx] != main:

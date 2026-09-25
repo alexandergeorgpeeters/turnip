@@ -1,0 +1,6 @@
+-r requirements.txt
+fastapi
+uvicorn
+scipy
+# only needed for the first run, which builds the routing graph (waterway network from HydroRIVERS)
+geopandas

@@ -2,6 +2,8 @@
 
 import pathlib
 
+from transport import cost_model
+
 REPO_ROOT = pathlib.Path(__file__).parents[2]
 DATA_DIR = REPO_ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"
@@ -88,7 +90,7 @@ MODE_SPEED_KMH = {"road": 65, "rail": 30, "sea": 26, "air": 850, "waterway": 15}
 # freight-rate ranges (sea ~10-15x cheaper than air per tonne-km).
 # air's 0.55 is the all-in price per tonne-km AT AIR_ANCHOR_KM (it was
 # back-calculated from ~8,500 km lanes); the marginal per-km rate actually
-# used is derived from it in _mode_cost_per_km, see AIR_FIXED_COST_EUR_PER_TONNE.
+# used is derived from it in cost_model.mode_cost_per_km, see AIR_FIXED_COST_EUR_PER_TONNE.
 MODE_MONEY_PER_TKM = {"road": 0.10, "rail": 0.035, "sea": 0.004, "air": 0.55, "waterway": 0.022}
 
 # Air cost per flight leg (landing, handling, ground time; money only, no VOT
@@ -137,7 +139,7 @@ TRANSFER_TIME_HOURS = {"sea_port": 96, "hub": 18}
 # (rest breaks, second driver shifts). Only the time-value term changes; money
 # per tonne-km does not. Path-dependent, so it cannot be a static edge weight:
 # the graph is priced at the long-haul rate and journey.py rebates the free
-# distance on the chosen route (see _build_product_class and
+# distance on the chosen route (see cost_model.build_class_bundle and
 # journey.road_free_rebate).
 ROAD_FREE_HOURS = 12
 ROAD_LONG_HAUL_SPEED_FACTOR = 0.5
@@ -146,43 +148,19 @@ TEMPERATURES = ("ambient", "refrigerated")
 URGENCIES = ("bulk", "normal", "fresh")
 
 
-def _mode_cost_per_km(mode, urgency, temperature):
-    """EUR/tonne per real km for one mode under one (urgency, temperature) -
-    the per-km term of docs/explanation/generalized-cost.md's formula. The km
-    factor itself is applied later, per-edge, in journey.scale_combined_graph."""
-    reefer_mult = 1.0 + MODE_REEFER_SURCHARGE[mode] if temperature == "refrigerated" else 1.0
-    money = MODE_MONEY_PER_TKM[mode] * reefer_mult
-    if mode == "air":  # marginal rate; the per-flight cost is added per edge in journey.scale_combined_graph
-        money = (money * AIR_ANCHOR_KM - AIR_FIXED_COST_EUR_PER_TONNE) / AIR_ANCHOR_KM
-    time_cost = URGENCY_VOT_EUR_PER_TONNE_HOUR[urgency] / MODE_SPEED_KMH[mode]
-    return money + time_cost
-
-
-def _build_product_class(urgency, temperature):
-    per_km = {mode: _mode_cost_per_km(mode, urgency, temperature) for mode in MODE_SPEED_KMH}
-    vot = URGENCY_VOT_EUR_PER_TONNE_HOUR[urgency]
-    # HALF the one-time transfer fee per hub type. journey.scale_combined_graph
-    # adds this to EVERY approach edge (the edge connecting a hub "connector"
-    # node to its own mode's real network) touching a hub of that type - so
-    # any single physical hub-crossing, which always consumes exactly two
-    # approach edges regardless of how many zero-weight connector<->connector
-    # edges lie topologically in between (see the implementation plan's "star
-    # topology" finding), collects exactly one full transfer_cost, not
-    # double/triple-counted. See journey._compute_hub_type_ranges.
-    half_transfer_cost = {ht: TRANSFER_TIME_HOURS[ht] * vot / 2 for ht in TRANSFER_TIME_HOURS}
-    # "road" stays the short-haul rate (self-distance, road-fallback approach
-    # km); "road_long" is what the graph's road edges are priced at, and the
-    # rebate hands back the difference for the first road_free_km of each run.
-    road_speed = MODE_SPEED_KMH["road"]
-    road_rebate_per_km = vot / road_speed * (1 / ROAD_LONG_HAUL_SPEED_FACTOR - 1)
-    return {
-        **per_km,
-        "road_long": per_km["road"] + road_rebate_per_km,
-        "road_free_km": ROAD_FREE_HOURS * road_speed,
-        "road_rebate_per_km": road_rebate_per_km,
-        "air_fixed": AIR_FIXED_COST_EUR_PER_TONNE,
-        "half_transfer_cost": half_transfer_cost, "urgency": urgency, "temperature": temperature,
-    }
+# The defaults above as one object; the arithmetic lives in cost_model.py so
+# the webapp can price the same graph under edited parameters.
+DEFAULT_COST_PARAMS = cost_model.CostParams(
+    speed_kmh=MODE_SPEED_KMH,
+    money_per_tkm=MODE_MONEY_PER_TKM,
+    reefer_surcharge=MODE_REEFER_SURCHARGE,
+    vot_eur_per_tonne_hour=URGENCY_VOT_EUR_PER_TONNE_HOUR,
+    transfer_hours=TRANSFER_TIME_HOURS,
+    air_fixed_eur_per_tonne=AIR_FIXED_COST_EUR_PER_TONNE,
+    air_anchor_km=AIR_ANCHOR_KM,
+    road_free_hours=ROAD_FREE_HOURS,
+    road_long_haul_speed_factor=ROAD_LONG_HAUL_SPEED_FACTOR,
+)
 
 
 # 6 classes - the full urgency x temperature cross product, e.g.
@@ -190,7 +168,7 @@ def _build_product_class(urgency, temperature):
 # privileged "default" written to its own untagged output file - every
 # run's output carries an explicit product_class column (see postprocess.py).
 PRODUCT_CLASSES = {
-    f"{urgency}_{temperature}": _build_product_class(urgency, temperature)
+    f"{urgency}_{temperature}": cost_model.build_class_bundle(DEFAULT_COST_PARAMS, urgency, temperature)
     for urgency in URGENCIES for temperature in TEMPERATURES
 }
 # Used when cost_factors=None (role legs, which don't take a product-class
@@ -256,12 +234,44 @@ INLAND_PORT_SNAP_KM = 15
 # per-origin shortest-path tree take ~67s instead of ~3s.
 AIR_SPOKE_LINKS = 3
 
-# A centroid that snaps onto an isolated network fragment is retried on the
-# nearest road node of the main network (journey_for_pair_with_road_fallback).
-# Beyond this straight-line distance the retry is refused, so a genuinely
-# remote point is never teleported onto the network. Observed real cases:
-# 3.8-60 km.
-MAX_SNAP_APPROACH_KM = 150
+# Every country / role / per-crop point is snapped onto the nearest ROAD node of
+# the main network when its nearest node of ANY mode is not one (journey.snap_point):
+# a point that lands on an isolated rail or river fragment otherwise escapes it by
+# a short flight or a thousands-of-km river run (Georgia, Angola, Kyrgyzstan,
+# Guinea, Mali). Beyond this straight-line distance the snap is refused, so a
+# genuinely remote point is never teleported onto the network; it is also the cap
+# of the no_path road retry (journey_for_pair_with_road_fallback). Measured on
+# the 246 centroids: 25 km -> 29 countries switch, 50 -> 48, 100 -> 64, 150 -> 69,
+# 200 -> 72 (200 also rescues Botswana, Turkmenistan, Mongolia, Australia, Sudan).
+MAX_SNAP_APPROACH_KM = 200
+# Area guard on that cap, so a tiny island's point cannot snap across the water
+# to a road node on a neighbouring island: cap = min(MAX_SNAP_APPROACH_KM,
+# max(SNAP_MIN_KM, SNAP_AREA_FACTOR * sqrt(area_km2))). On the 246 centroids it
+# excludes exactly Bonaire (road 125 km) and the British Virgin Islands (113 km).
+SNAP_MIN_KM = 25
+SNAP_AREA_FACTOR = 2.0
+# scgraph's merge circuity for the connector (hub -> network) edges. The approach
+# leg from a point to its snapped node is priced with the same factor, at the
+# short-haul road rate (a point's approach is road, whatever mode the node is).
+CONNECTOR_CIRCUITY = 1.2
+# An approach shorter than this is priced and counted in road_km but not written
+# into the mode sequence (a 300 m hop to a port is not a "road" leg worth listing).
+APPROACH_SEQUENCE_MIN_KM = 1.0
+
+# Longest straight-line km a hub connector (port / airport / inland port) may reach
+# to join a network of each mode. scgraph's merge joins every hub to the nearest
+# node of every network however far, which made an island port a phantom "rail"
+# or "road" ferry: Hawaii -> San Francisco 4,472 km of rail, Iceland's port to a
+# rail node 1,200 km away, Wuhan and Manaus joined to the sea 800-1,400 km away.
+# Edges over the cap are deleted after the merges (journey.prune_long_connector_edges).
+# Starting values from the measured edge lengths: road 150 (49 of 3,367 edges over,
+# no port loses road access except on AQ, CX, FK, FM, GL, MP, SH, VU), rail 50
+# (182 of 1,610), waterway 25 (about 410 of 2,895; inland ports are within
+# INLAND_PORT_SNAP_KM of the network by construction), sea 250 (about 80 of 769;
+# the sea network is coarse, so coastal ports can legitimately sit 100+ km from a
+# node). Air connector edges are 0 km and never pruned. The graph cache stores the
+# caps it was built with and is rebuilt or upgraded when they differ.
+HUB_CONNECT_MAX_KM = {"road": 150, "rail": 50, "waterway": 25, "sea": 250}
 
 # --- raster inputs for role-specific representative points (see rasters.py) ---
 # Raw downloads (gitignored, re-fetch per README). Each role's weight grid is
@@ -325,6 +335,21 @@ WATERWAY_FILTERED_GEOJSON = EXTRACTED_DIR / "hydrorivers_filtered.geojson"
 # call, not derived from an authoritative navigability source. Spot-check
 # with scripts/spike_waterway_graph.py before relying on it further.
 WATERWAY_MAX_ORD_FLOW = 4
+# Which HydroRIVERS reaches become the waterway network:
+#   "whitelist" - only reaches of the river systems listed in NAVIGABLE_RIVERS_CSV
+#                 (each up to its own max_ord_flow): rivers with real commercial
+#                 inland shipping. The discharge class alone cannot separate them:
+#                 the Niger and Syr Darya (ORD_FLOW 4, ~600-750 m3/s) pass a filter
+#                 that also has to keep the Main, Neckar and Oder, and a network of
+#                 every such river let points snapped onto the Niger, Congo or Syr
+#                 Darya run thousands of km by "barge".
+#   "discharge" - the ORD_FLOW <= WATERWAY_MAX_ORD_FLOW filter above (the old network).
+WATERWAY_SELECTION = "whitelist"
+# Curated list of navigable river systems (see waterway.load_navigable_rivers).
+NAVIGABLE_RIVERS_CSV = RAW_DIR / "navigable_rivers.csv"
+# Cached whitelist-filtered GeoJSON; the file name gets the whitelist's hash appended
+# (waterway.selection_fingerprint), so editing NAVIGABLE_RIVERS_CSV builds a new one.
+WATERWAY_NAVIGABLE_GEOJSON = EXTRACTED_DIR / "hydrorivers_navigable.geojson"
 # GeoGraph.load_from_geojson's own coordinate-rounding / simplification
 # knobs, passed explicitly rather than relying on scgraph's defaults.
 # precision=4 (~11m); pct_to_keep=30 aggressively simplifies each reach's

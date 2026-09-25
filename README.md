@@ -29,14 +29,27 @@ Also role-specific legs (cultivation, processing, consumption points derived fro
 ## Quick start
 
 ```
-python -m venv .venv && .venv/Scripts/activate      # or source .venv/bin/activate
-pip install -r requirements-lock.txt && pip install -e .
+python -m venv .venv
+.venv/Scripts/activate      # or source .venv/bin/activate
+pip install -r requirements-lock.txt
+pip install -e .
 python -m pytest -q
 python scripts/run_pipeline.py --stage journey --product-class all --workers 4   # long; resumable, live progress bar
 python scripts/run_pipeline.py --stage postprocess --product-class all
 ```
 
-Input data to download first: [setup guide](docs/guides/setup.md). Every stage, flag and runtime: [running guide](docs/guides/running.md).
+Input data to download first: [setup guide](docs/guides/setup.md) (`python scripts/fetch_data.py` fetches it). Every stage, flag and runtime: [running guide](docs/guides/running.md).
+
+**Look at a route, change the parameters:** a local webapp (map, three-country route bar, every cost parameter editable with instant recalculation):
+
+```
+pip install -r requirements-web.txt
+pip install -e .
+python scripts/fetch_data.py
+python -m webapp
+```
+
+Details and how to share it: [webapp guide](docs/guides/webapp.md).
 
 ## Documentation
 
@@ -44,7 +57,7 @@ Full index: [docs/README.md](docs/README.md). Agents: [AGENTS.md](AGENTS.md).
 
 | | |
 |---|---|
-| **Guides** | [setup](docs/guides/setup.md), [running](docs/guides/running.md) |
+| **Guides** | [setup](docs/guides/setup.md), [running](docs/guides/running.md), [webapp](docs/guides/webapp.md) |
 | **Explanation** | [graph](docs/explanation/graph.md), [routing](docs/explanation/routing.md), [cost model](docs/explanation/generalized-cost.md), [role legs](docs/explanation/role-legs.md), [worked examples](docs/explanation/worked-examples.md), [limitations](docs/explanation/limitations.md) |
 | **Reference** | [outputs](docs/reference/outputs.md), [parameters](docs/reference/parameters.md), [scripts](docs/reference/scripts.md) |
 | **Why it is the way it is** | [decision log](docs/decisions/README.md) (includes what was tried and rejected) |

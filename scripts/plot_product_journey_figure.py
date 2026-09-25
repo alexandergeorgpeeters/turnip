@@ -42,7 +42,9 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import plot_role_points_figure as base  # noqa: E402  (tokens, ramps, raster helpers)
-from transport import airports, config, country_list, country_points, geo, inland_ports, journey, ports, rasters  # noqa: E402
+from transport import (  # noqa: E402
+    airports, config, country_list, country_points, geo, inland_ports, journey, ports, rasters, route_service,
+)
 
 OCEAN = "#f1f4f6"  # faint cool grey so land and sea separate; no role hue
 
@@ -150,24 +152,7 @@ def fit_extent(bounds, aspect, pad=0.3):
     return cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2
 
 
-def mode_segments(edges, node_coords):
-    """Contiguous same-mode runs of a path. edges: [(mode, km)] for each consecutive
-    node pair, node_coords: [[lat, lon]] for the len(edges)+1 nodes. Returns
-    [{"mode", "km", "coords"}]; a "transfer" edge (two connector nodes for one
-    physical hub, ~0 km) never starts a segment and just extends the current one."""
-    segments = []
-    for i, (mode, km) in enumerate(edges):
-        a, b = node_coords[i], node_coords[i + 1]
-        if mode == "transfer":
-            if segments:
-                segments[-1]["coords"].append(b)
-            continue
-        if segments and segments[-1]["mode"] == mode:
-            segments[-1]["km"] += km
-            segments[-1]["coords"].append(b)
-        else:
-            segments.append({"mode": mode, "km": km, "coords": [a, b]})
-    return segments
+mode_segments = route_service.mode_segments  # moved to src/ so the webapp shares it
 
 
 def stop_geometry(legs, i):

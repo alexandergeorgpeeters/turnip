@@ -23,19 +23,21 @@ comes from decompose_path_km / journey_for_pair, never from `length`.
 
 import copy
 import json
+import math
 import multiprocessing
 import pickle
 import time
 from collections import Counter, deque
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 import geopy.distance
 from geokdtree import GeoKDTree
 from scgraph.geograph import GeoGraph
 from tqdm import tqdm
 
-from transport import config, network_graph
+from transport import config, network_graph, waterway
 
 _NOT_CONNECTED_MARKER = "not connected"
 
@@ -124,7 +126,42 @@ def _do_merge(combined, other, connection_nodes, other_mode, ranges, **kwargs):
     return ranges
 
 
-def build_combined_graph(ports_list, airports_list, inland_port_coords=()):
+def prune_long_connector_edges(graph, mode_ranges, caps=None):
+    """Deletes, in place, every hub connector <-> network edge longer than that
+    network's cap, and returns {mode: n_edges_removed}.
+
+    graph is the combined graph's adjacency list in REAL km (before any cost
+    scaling): a connector edge's weight is straight-line km x CONNECTOR_CIRCUITY
+    (scgraph's merge circuity), so an edge is over the cap when weight exceeds
+    caps[mode] x CONNECTOR_CIRCUITY. Only edges with one connector endpoint and
+    one endpoint of a capped mode are touched: connector<->connector transfer
+    edges, air edges and same-mode network edges are never pruned. scgraph's
+    merge has no distance limit, so an island or inland hub was otherwise joined
+    to the nearest rail/road/waterway/sea node however far - a phantom ferry
+    priced at a land rate (see config.HUB_CONNECT_MAX_KM). caps=None uses
+    config.HUB_CONNECT_MAX_KM; a mode missing from caps is not capped."""
+    caps = config.HUB_CONNECT_MAX_KM if caps is None else caps
+    mode_of = [None] * len(graph)
+    for r in mode_ranges:
+        for i in range(r.start, r.end):
+            mode_of[i] = r.mode
+    removed = Counter()
+    for r in mode_ranges:
+        if r.mode != "connector":
+            continue
+        for u in range(r.start, r.end):
+            for v, weight in list(graph[u].items()):
+                mode_v = mode_of[v]
+                if mode_v == "connector" or mode_v not in caps:
+                    continue
+                if weight > caps[mode_v] * config.CONNECTOR_CIRCUITY:
+                    del graph[u][v]
+                    graph[v].pop(u, None)
+                    removed[mode_v] += 1
+    return dict(removed)
+
+
+def build_combined_graph(ports_list, airports_list, inland_port_coords=(), connector_caps=None):
     """One-time, expensive construction. Returns (combined_geograph,
     mode_ranges, component_of, hub_type_ranges) IN REAL KM - no cost scaling
     at all. See scale_combined_graph for turning this into a product-class-
@@ -184,6 +221,9 @@ def build_combined_graph(ports_list, airports_list, inland_port_coords=()):
     _do_merge(combined, waterway, waterway_coords, "waterway", mode_ranges)
     _do_merge(combined, air, airport_coords, "air", mode_ranges)
 
+    # After the merges, before the components: a hub that lost its only link to a
+    # network must not keep that network in the same component.
+    prune_long_connector_edges(combined.graph_object.graph, mode_ranges, connector_caps)
     component_of = compute_components(combined.graph_object.graph)
     hub_type_ranges = _compute_hub_type_ranges(mode_ranges, len(port_coords))
     return combined, mode_ranges, component_of, hub_type_ranges
@@ -269,13 +309,25 @@ def load_or_build_combined_graph(
     ports_list, airports_list, inland_port_coords=(), cost_factors=None,
     cache_path=config.COMBINED_GRAPH_CACHE_PKL, use_cache=True,
 ):
+    """load_or_build_km_graph, then scale_combined_graph(..., cost_factors) in
+    memory - see load_or_build_km_graph for the cache rules. Returns (scaled
+    combined, mode_ranges, component_of, hub_type_ranges)."""
+    combined_km, mode_ranges, component_of, hub_type_ranges = load_or_build_km_graph(
+        ports_list, airports_list, inland_port_coords, cache_path, use_cache
+    )
+    combined = scale_combined_graph(combined_km, mode_ranges, cost_factors, hub_type_ranges)
+    return combined, mode_ranges, component_of, hub_type_ranges
+
+
+def load_or_build_km_graph(
+    ports_list, airports_list, inland_port_coords=(), cache_path=config.COMBINED_GRAPH_CACHE_PKL, use_cache=True,
+):
     """Like build_combined_graph, but reads/writes a pickle cache of its
     (real-km) result at cache_path - turns the ~10-12 min cold build into
-    ~3-5s on every later invocation - and then always applies
-    scale_combined_graph(..., cost_factors) in memory before returning, cache
-    hit or not. The cache holds the SAME real-km graph regardless of
-    cost_factors - it's shared across every product class, since scaling
-    happens after the cache read, not before.
+    ~3-5s on every later invocation. Returns the unscaled real-km graph,
+    (combined_km, mode_ranges, component_of, hub_type_ranges); the cache is
+    shared across every product class, since scaling
+    (scale_combined_graph) happens after the cache read, not before.
 
     Caches four pieces (graph, nodes, mode_ranges, component_of,
     hub_type_ranges) together, not just the graph - mode_ranges/component_of/
@@ -292,13 +344,23 @@ def load_or_build_combined_graph(
     applied afterward. A cache written before hub_type_ranges existed is
     missing that key and is treated as a cache miss (silent rebuild), not a
     crash - so no manual deletion is required for THIS specific change,
-    though doing it once is still recommended for a clean first run."""
+    though doing it once is still recommended for a clean first run.
+
+    The cache also records a network fingerprint - the hub connector caps it was
+    pruned with (config.HUB_CONNECT_MAX_KM) and which waterway network it was built
+    from (waterway.selection_fingerprint: the discharge threshold, or a hash of the
+    navigable-rivers whitelist). A cache without it, or with a different one, is a
+    miss and is rebuilt: pruned edges cannot be restored and the merged waterway
+    nodes cannot be swapped, so there is no in-place upgrade."""
+    fingerprint = _network_fingerprint()
     cached = None
     if use_cache and cache_path.exists():
         with open(cache_path, "rb") as f:
             cached = pickle.load(f)
         if "hub_type_ranges" not in cached:
             cached = None  # pre-generalized-cost cache format - treat as a miss
+        elif cached.get("network_fingerprint") != fingerprint:
+            cached = None  # built with other caps / another waterway network
 
     if cached is not None:
         combined_km = GeoGraph(graph=cached["graph"], nodes=cached["nodes"])
@@ -306,24 +368,34 @@ def load_or_build_combined_graph(
         hub_type_ranges = cached["hub_type_ranges"]
     else:
         combined_km, mode_ranges, component_of, hub_type_ranges = build_combined_graph(
-            ports_list, airports_list, inland_port_coords
+            ports_list, airports_list, inland_port_coords, fingerprint["connector_caps"]
         )
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(cache_path, "wb") as f:
-            pickle.dump(
-                {
-                    "graph": combined_km.graph_object.graph,
-                    "nodes": combined_km.nodes,
-                    "mode_ranges": mode_ranges,
-                    "component_of": component_of,
-                    "hub_type_ranges": hub_type_ranges,
-                },
-                f,
-                protocol=pickle.HIGHEST_PROTOCOL,
-            )
+        _write_graph_cache(cache_path, combined_km, mode_ranges, component_of, hub_type_ranges, fingerprint)
 
-    combined = scale_combined_graph(combined_km, mode_ranges, cost_factors, hub_type_ranges)
-    return combined, mode_ranges, component_of, hub_type_ranges
+    return combined_km, mode_ranges, component_of, hub_type_ranges
+
+
+def _network_fingerprint():
+    """What the cached graph's topology depends on besides the port/airport/rail/
+    road/sea inputs: the hub connector caps and the selected waterway network."""
+    return {"connector_caps": dict(config.HUB_CONNECT_MAX_KM), "waterway": waterway.selection_fingerprint()}
+
+
+def _write_graph_cache(cache_path, combined_km, mode_ranges, component_of, hub_type_ranges, fingerprint):
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(cache_path, "wb") as f:
+        pickle.dump(
+            {
+                "graph": combined_km.graph_object.graph,
+                "nodes": combined_km.nodes,
+                "mode_ranges": mode_ranges,
+                "component_of": component_of,
+                "hub_type_ranges": hub_type_ranges,
+                "network_fingerprint": fingerprint,
+            },
+            f,
+            protocol=pickle.HIGHEST_PROTOCOL,
+        )
 
 
 def compute_components(graph):
@@ -461,7 +533,7 @@ def road_free_rebate(edges, cost_factors):
 
 def _journey_for_indices(
     combined, mode_ranges, component_of, origin_idx, destination_idx, lat_a, lon_a, lat_b, lon_b,
-    cost_factors=None, hub_type_ranges=(),
+    cost_factors=None, hub_type_ranges=(), with_path=False,
 ):
     """Does the actual work for journey_for_pair, given already-resolved
     origin/destination node indices - see journey_for_pair for the full
@@ -507,6 +579,16 @@ def _journey_for_indices(
     path = result["path"]
     factors = cost_factors or COST_FACTORS
     edges = _edge_modes_and_km(combined, path, mode_ranges, factors, hub_type_ranges)
+    out = _result_from_edges(edges, result["length"], factors)
+    if with_path:
+        # Opt-in (the webapp's route geometry); the pipeline's checkpoint rows never carry it.
+        out["route"] = {"path": path, "coordinate_path": result["coordinate_path"], "edges": edges}
+    return out
+
+
+def _result_from_edges(edges, length, factors):
+    """The journey dict for a path's [(mode, real_km)] edges and its graph cost
+    `length` (EUR per tonne, every road km at the long-haul rate)."""
     totals = _totals_from_edges(edges)
     return {
         "mode_sequence": _sequence_from_edges(edges),
@@ -517,12 +599,11 @@ def _journey_for_indices(
         "waterway_km": round(totals["waterway"], 1),
         "transfer_km": round(totals["transfer"], 1),
         "total_km": round(sum(totals.values()), 1),
-        # result["length"] is the total generalized cost of the returned path
-        # (EUR per tonne - see config.py's generalized-cost section) with every
-        # road km at the long-haul rate; road_free_rebate hands back the free
-        # 12 h of each continuous road run, so this is the exact rule cost of
-        # the chosen route.
-        "total_cost_eur_per_tonne": round(result["length"] - road_free_rebate(edges, factors), 2),
+        # length is the total generalized cost of the path (EUR per tonne - see
+        # config.py's generalized-cost section) with every road km at the
+        # long-haul rate; road_free_rebate hands back the free 12 h of each
+        # continuous road run, so this is the exact rule cost of the chosen route.
+        "total_cost_eur_per_tonne": round(length - road_free_rebate(edges, factors), 2),
         "undecidable_reason": None,
     }
 
@@ -589,107 +670,157 @@ def build_mode_kdtree(combined, mode_ranges, mode, component_of=None):
     raise ValueError(f"no {mode!r} range found in mode_ranges")
 
 
-def journey_for_pair_with_road_fallback(
-    combined, mode_ranges, component_of, road_kdtree, lat_a, lon_a, lat_b, lon_b,
-    origin_idx=None, destination_idx=None, road_origin_idx=None, road_dest_idx=None,
-    cost_factors=None, hub_type_ranges=(),
-):
-    """Like journey_for_pair, but if the primary attempt (nearest node
-    across ALL modes) comes back undecidable with "no_path", retries with
-    every endpoint whose nearest node is NOT in the main network forced onto
-    its nearest MAIN-network ROAD node (road_kdtree must be built with
-    component_of - see build_mode_kdtree). An endpoint that already snapped
-    into the main network keeps its original node, so its route quality is
-    unaffected.
+class PointSnap(NamedTuple):
+    """Where a point enters the graph (see snap_point). node_idx is the node the
+    search starts or ends on and (lat, lon) its coordinate - the coordinate handed
+    to get_shortest_path, which then adds no off-graph km of its own. road_idx is
+    the nearest main-network ROAD node, kept for the no_path retry. approach_km is
+    the point -> node distance already inflated by config.CONNECTOR_CIRCUITY, priced
+    as short-haul road and counted in road_km."""
 
-    This catches a real gap in pure any-mode-nearest snapping: the single
-    geometrically-closest node can land on an isolated fragment (a sparser
-    rail network, or a tiny road fragment) even when the well-connected main
-    network sits right next to it. Confirmed on real cases: Australia<->New
-    Zealand both centroids snapped onto isolated rail fragments; Spain,
-    Andorra, Guadeloupe and DR Congo snap onto 4-52 node road fragments
-    (main network 4-60 km away) and were undecidable for every pair.
+    node_idx: int
+    road_idx: int
+    lat: float
+    lon: float
+    approach_km: float
 
-    A forced endpoint further than config.MAX_SNAP_APPROACH_KM from the main
-    network is refused (the original no_path stands) - a genuinely remote
-    point must not be teleported onto the network. Otherwise adds the
-    haversine "approach" distance from the true coordinate to the forced road
-    node (the primary attempt's own get_shortest_path call handles this
-    automatically via its snap-edge circuity; here we compute it ourselves
-    since we're pre-selecting the node rather than letting kdclosest choose
-    it) - using the same 1.2 default circuity merge_with_other_geograph
-    itself uses for its connector snap edges, for consistency.
 
-    origin_idx/destination_idx/road_origin_idx/road_dest_idx: optionally
-    pass already-resolved node indices (e.g. from _build_country_node_index)
-    to skip re-running closest_idx() on coordinates the caller has already
-    snapped before - what compute_all_journeys does for every pair, since a
-    country's coordinate always snaps to the same node regardless of which
-    pair it's part of. Any left as None are resolved here as before, so
-    other callers (tests, ad-hoc scripts) don't need to change."""
-    if origin_idx is None:
-        origin_idx = combined.geokdtree.closest_idx(point=(lat_a, lon_a))
-    if destination_idx is None:
-        destination_idx = combined.geokdtree.closest_idx(point=(lat_b, lon_b))
-    primary = _journey_for_indices(
-        combined, mode_ranges, component_of, origin_idx, destination_idx, lat_a, lon_a, lat_b, lon_b,
-        cost_factors, hub_type_ranges,
-    )
-    if primary["undecidable_reason"] != "no_path":
-        return primary
+def snap_cap_km(area_km2=None):
+    """Longest point -> road-node snap allowed for a point of a country of this
+    area: config.MAX_SNAP_APPROACH_KM, lowered to SNAP_AREA_FACTOR x sqrt(area)
+    (never below SNAP_MIN_KM) so a tiny island cannot snap across the water.
+    area_km2 None/0 (unknown) means no area guard."""
+    cap = config.MAX_SNAP_APPROACH_KM
+    if area_km2:
+        cap = min(cap, max(config.SNAP_MIN_KM, config.SNAP_AREA_FACTOR * math.sqrt(area_km2)))
+    return cap
 
+
+def snap_point(combined, mode_ranges, component_of, road_kdtree, lat, lon, area_km2=None):
+    """PointSnap for a point. The nearest node of ANY mode used to be the entry,
+    so a point beside an isolated rail or river fragment started on that
+    fragment and escaped it by a short flight or a thousands-of-km river run. The
+    rule now:
+
+    1. the nearest any-mode node is a main-network road node: keep it;
+    2. else, if the nearest main-network road node is within snap_cap_km(area_km2):
+       snap to it;
+    3. else keep the any-mode node (islands and remote points - the road retry in
+       journey_for_pair_with_road_fallback still catches a no_path).
+
+    "Main network" is road_kdtree's own filter (build_mode_kdtree with
+    component_of). Whatever the node, the approach leg is priced as road."""
+    any_idx = combined.geokdtree.closest_idx(point=(lat, lon))
     tree, index_map = road_kdtree
-    if road_origin_idx is None:
-        road_origin_idx = index_map[tree.closest_idx(point=(lat_a, lon_a))]
-    if road_dest_idx is None:
-        road_dest_idx = index_map[tree.closest_idx(point=(lat_b, lon_b))]
+    road_idx = index_map[tree.closest_idx(point=(lat, lon))]
+    any_is_main_road = node_to_mode(any_idx, mode_ranges) == "road" and component_of[any_idx] == component_of[road_idx]
+    node_idx = any_idx
+    if not any_is_main_road:
+        road_km = geopy.distance.distance((lat, lon), tuple(combined.nodes[road_idx])).km
+        if road_km <= snap_cap_km(area_km2):
+            node_idx = road_idx
+    node_lat, node_lon = combined.nodes[node_idx]
+    km = geopy.distance.distance((lat, lon), (node_lat, node_lon)).km * config.CONNECTOR_CIRCUITY
+    return PointSnap(node_idx, road_idx, node_lat, node_lon, km)
 
-    # An endpoint is "already fine" if its any-mode node shares a component
-    # with its main-network road node (i.e. it snapped into the main network).
-    approach_km = 0.0
-    used_idx, used_coord, forced = [], [], []
-    for lat, lon, any_idx, road_idx in (
-        (lat_a, lon_a, origin_idx, road_origin_idx),
-        (lat_b, lon_b, destination_idx, road_dest_idx),
-    ):
-        if component_of[any_idx] == component_of[road_idx]:
-            used_idx.append(any_idx)
-            used_coord.append((lat, lon))
-            forced.append(False)
-            continue
-        road_coord = combined.nodes[road_idx]
-        straight_km = geopy.distance.distance((lat, lon), tuple(road_coord)).km
-        if straight_km > config.MAX_SNAP_APPROACH_KM:
-            return primary  # too remote to force onto the network - keep the original result
-        approach_km += straight_km * 1.2
-        used_idx.append(road_idx)
-        used_coord.append((road_coord[0], road_coord[1]))
-        forced.append(True)
 
-    result = _journey_for_indices(
-        combined, mode_ranges, component_of, used_idx[0], used_idx[1], *used_coord[0], *used_coord[1],
-        cost_factors, hub_type_ranges,
-    )
-    if result["undecidable_reason"] is not None:
-        return primary  # forced-road retry still failed - keep the original result
-
+def _with_approach(result, start_km, end_km, cost_factors):
+    """result plus the two approach legs (point -> entry node at each end): their
+    km go into road_km and total_km, their cost at the short-haul road rate into
+    total_cost_eur_per_tonne, and "road" is written at the matching end of the mode
+    sequence when the leg is at least config.APPROACH_SEQUENCE_MIN_KM and the
+    sequence does not already start/end on road."""
+    approach = start_km + end_km
+    if result["undecidable_reason"] is not None or approach <= 0:
+        return result
     result = dict(result)
-    result["road_km"] = round(result["road_km"] + approach_km, 1)
-    result["total_km"] = round(result["total_km"] + approach_km, 1)
-    # the straight-line approach segment is real road travel not seen by the
-    # graph search (see above) - price it the same way as any other road km,
-    # so total_cost_eur_per_tonne stays consistent with total_km.
-    approach_cost_factors = cost_factors or COST_FACTORS
+    result["road_km"] = round(result["road_km"] + approach, 1)
+    result["total_km"] = round(result["total_km"] + approach, 1)
     result["total_cost_eur_per_tonne"] = round(
-        result["total_cost_eur_per_tonne"] + approach_km * approach_cost_factors["road"], 2
+        result["total_cost_eur_per_tonne"] + approach * (cost_factors or COST_FACTORS)["road"], 2
     )
     seq = result["mode_sequence"] or ""
-    if forced[0] and not seq.startswith("road"):
+    if start_km >= config.APPROACH_SEQUENCE_MIN_KM and not seq.startswith("road"):
         seq = "road," + seq if seq else "road"
-    if forced[1] and not seq.endswith("road"):
+    if end_km >= config.APPROACH_SEQUENCE_MIN_KM and not seq.endswith("road"):
         seq = seq + ",road"
     result["mode_sequence"] = seq
     return result
+
+
+def _with_snaps(result, start_snap, end_snap):
+    """result with the entry/exit PointSnaps added to its "route" (only present
+    when the search ran with_path=True); unchanged otherwise."""
+    if "route" in result:
+        result["route"] = {**result["route"], "start_snap": start_snap, "end_snap": end_snap}
+    return result
+
+
+def journey_for_pair_with_road_fallback(
+    combined, mode_ranges, component_of, road_kdtree, lat_a, lon_a, lat_b, lon_b,
+    origin_snap=None, dest_snap=None, cost_factors=None, hub_type_ranges=(),
+    area_a=None, area_b=None, with_path=False, journey_fn=None,
+):
+    """The pipeline's journey for one pair of points: both endpoints enter the
+    graph where snap_point puts them (pass origin_snap/dest_snap to reuse a snap
+    already resolved once per point, as compute_all_journeys does; None derives it
+    here, with area_a/area_b for the area guard), the search runs between those
+    nodes, and the two approach legs are priced as road and added
+    (_with_approach).
+
+    If that comes back undecidable with "no_path", retries with every endpoint
+    whose snapped node is NOT in the same component as its nearest main-network
+    road node forced onto that road node. This catches a point whose any-mode
+    snap landed on an isolated fragment with the main network out of the road
+    snap's reach (Spain -> a 4-node road fragment, Andorra 41, Guadeloupe 52, DR
+    Congo 12, Australia and New Zealand rail fragments). A forced endpoint further
+    than config.MAX_SNAP_APPROACH_KM from the main network is refused (the
+    original no_path stands): a genuinely remote point must not be teleported onto
+    the network. The retry's approach leg is priced like any other.
+
+    with_path=True adds result["route"] = {"path", "coordinate_path", "edges",
+    "start_snap", "end_snap"} to a decided result (the graph path and the
+    PointSnaps it entered and left through - the retry's forced ones when it
+    was needed); the default leaves the result's fields exactly as before.
+
+    journey_fn(origin_idx, destination_idx, lat_a, lon_a, lat_b, lon_b) -> result
+    replaces the scgraph search (routing_engine.journey_fn); the snapping, retry
+    and approach pricing around it stay this function's."""
+    if journey_fn is None:
+        def journey_fn(o_idx, d_idx, lat_o, lon_o, lat_d, lon_d):
+            return _journey_for_indices(
+                combined, mode_ranges, component_of, o_idx, d_idx, lat_o, lon_o, lat_d, lon_d,
+                cost_factors, hub_type_ranges, with_path,
+            )
+    if origin_snap is None:
+        origin_snap = snap_point(combined, mode_ranges, component_of, road_kdtree, lat_a, lon_a, area_a)
+    if dest_snap is None:
+        dest_snap = snap_point(combined, mode_ranges, component_of, road_kdtree, lat_b, lon_b, area_b)
+    primary = journey_fn(
+        origin_snap.node_idx, dest_snap.node_idx, origin_snap.lat, origin_snap.lon, dest_snap.lat, dest_snap.lon
+    )
+    if primary["undecidable_reason"] != "no_path":
+        return _with_snaps(
+            _with_approach(primary, origin_snap.approach_km, dest_snap.approach_km, cost_factors), origin_snap, dest_snap
+        )
+
+    forced = []
+    for (lat, lon), snap in (((lat_a, lon_a), origin_snap), ((lat_b, lon_b), dest_snap)):
+        if component_of[snap.node_idx] == component_of[snap.road_idx]:
+            forced.append(snap)
+            continue
+        road_lat, road_lon = combined.nodes[snap.road_idx]
+        straight_km = geopy.distance.distance((lat, lon), (road_lat, road_lon)).km
+        if straight_km > config.MAX_SNAP_APPROACH_KM:
+            return primary  # too remote to force onto the network - keep the original result
+        forced.append(PointSnap(snap.road_idx, snap.road_idx, road_lat, road_lon, straight_km * config.CONNECTOR_CIRCUITY))
+
+    result = journey_fn(
+        forced[0].node_idx, forced[1].node_idx, forced[0].lat, forced[0].lon, forced[1].lat, forced[1].lon
+    )
+    if result["undecidable_reason"] is not None:
+        return primary  # forced-road retry still failed - keep the original result
+    return _with_snaps(_with_approach(result, forced[0].approach_km, forced[1].approach_km, cost_factors), *forced)
 
 
 ROLE_KEY_SEP = "|"
@@ -757,6 +888,7 @@ def build_role_points(countries, role_points, cultivation_by_crop=None):
                         "lat": p["lat"],
                         "lon": p["lon"],
                         "source": p["source"],
+                        "area_km2": c.get("area_km2"),
                     }
                 )
     return points
@@ -782,23 +914,24 @@ def role_leg_pairs(points, legs=None):
     ]
 
 
-def replace_unroutable_points(points, countries, combined, road_kdtree, component_of):
-    """Returns (points, replaced_keys). A raster-derived point whose nearest
-    node is off the main network AND whose nearest main-network road node is
-    further than config.MAX_SNAP_APPROACH_KM would make every one of its
-    ~490 journeys undecidable (the road fallback refuses it), so it is replaced
-    by its country centroid - which the centroid run already routes - and
-    flagged source="centroid_fallback_network". Real case: DR Congo's
-    cultivation point. Deterministic for a fixed graph, and run once in the
-    main process before workers start, so every worker sees the same points."""
+def replace_unroutable_points(points, countries, combined, mode_ranges, road_kdtree, component_of):
+    """Returns (points, replaced_keys). A raster-derived point that snap_point
+    leaves off the main network (no road node of it within the snap cap) AND whose
+    nearest main-network road node is further than config.MAX_SNAP_APPROACH_KM
+    would make every one of its ~490 journeys undecidable (the road fallback
+    refuses it), so it is replaced by its country centroid - which the centroid
+    run already routes - and flagged source="centroid_fallback_network". Real
+    case: DR Congo's cultivation point. Deterministic for a fixed graph, and run
+    once in the main process before workers start, so every worker sees the same
+    points."""
     centroids = {c["alpha_2"]: (c["lat"], c["lon"]) for c in countries}
-    node_index = _build_country_node_index(combined, road_kdtree, points)
+    node_index = _build_country_node_index(combined, mode_ranges, component_of, road_kdtree, points)
     main = Counter(component_of).most_common(1)[0][0]
     out, replaced = [], []
     for p in points:
-        any_idx, road_idx = node_index[p["alpha_2"]]
-        if p["source"] == "raster_medoid" and component_of[any_idx] != main:
-            approach_km = geopy.distance.distance((p["lat"], p["lon"]), tuple(combined.nodes[road_idx])).km
+        snap = node_index[p["alpha_2"]]
+        if p["source"] == "raster_medoid" and component_of[snap.node_idx] != main:
+            approach_km = geopy.distance.distance((p["lat"], p["lon"]), tuple(combined.nodes[snap.road_idx])).km
             if approach_km > config.MAX_SNAP_APPROACH_KM:
                 p = {**p, "lat": centroids[p["country"]][0], "lon": centroids[p["country"]][1],
                      "source": "centroid_fallback_network"}
@@ -826,7 +959,7 @@ def prepare_role_run(
     )
     road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
     points = build_role_points(countries, role_points, cultivation_by_crop)
-    points, replaced = replace_unroutable_points(points, countries, combined, road_kdtree, component_of)
+    points, replaced = replace_unroutable_points(points, countries, combined, mode_ranges, road_kdtree, component_of)
     return points, role_leg_pairs(points), replaced
 
 
@@ -885,7 +1018,7 @@ def prepare_role_crop_run(
     )
     road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
     points = build_role_points(countries, role_points, cultivation_by_crop)
-    points, replaced = replace_unroutable_points(points, countries, combined, road_kdtree, component_of)
+    points, replaced = replace_unroutable_points(points, countries, combined, mode_ranges, road_kdtree, component_of)
     origins, alias = dedupe_points_by_coordinates([p for p in points if p["role"] == "cultivation"])
     destinations = [p for p in points if p["role"] in ("processing", "consumption")]
     return origins, destinations, alias, replaced
@@ -1069,23 +1202,20 @@ def _shard_task_stream(shards, node_index, resume, counters):
         yield from _cluster_origin_groups_by_node(_group_pairs_by_origin(remaining), node_index)
 
 
-def _build_country_node_index(combined, road_kdtree, countries):
-    """{alpha_2: (origin_idx, road_idx)} for every country, resolved via
-    closest_idx() exactly once each - a country's coordinate always snaps
-    to the same node regardless of which pair it's being computed for, so
-    compute_all_journeys/retry_undecidable_journeys resolve this ONCE per
-    country up front (O(countries) ~= 245 closest_idx() calls total)
-    instead of once per PAIR each endpoint appears in (O(pairs)*2 ~= 60k
-    calls, almost all of them repeating a lookup already done for an
-    earlier pair)."""
-    road_tree, road_index_map = road_kdtree
-    index = {}
-    for c in countries:
-        point = (c["lat"], c["lon"])
-        origin_idx = combined.geokdtree.closest_idx(point=point)
-        road_idx = road_index_map[road_tree.closest_idx(point=point)]
-        index[c["alpha_2"]] = (origin_idx, road_idx)
-    return index
+def _build_country_node_index(combined, mode_ranges, component_of, road_kdtree, countries):
+    """{alpha_2: PointSnap} for every point, resolved once each - a point always
+    snaps to the same node regardless of which pair it's being computed for, so
+    compute_all_journeys/retry_undecidable_journeys resolve this ONCE per point up
+    front (O(points) snap_point calls) instead of once per PAIR each endpoint
+    appears in (O(pairs)*2 ~= 60k calls, almost all repeating a lookup already
+    done for an earlier pair). A point dict may carry "area_km2" (country points
+    and build_role_points' role points do) for snap_point's area guard."""
+    return {
+        c["alpha_2"]: snap_point(
+            combined, mode_ranges, component_of, road_kdtree, c["lat"], c["lon"], c.get("area_km2")
+        )
+        for c in countries
+    }
 
 
 _worker_state = {}
@@ -1113,7 +1243,7 @@ def _init_worker(ports_list, airports_list, countries, inland_port_coords=(), co
         ports_list, airports_list, inland_port_coords, cost_factors, **kwargs
     )
     road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
-    node_index = _build_country_node_index(combined, road_kdtree, countries)
+    node_index = _build_country_node_index(combined, mode_ranges, component_of, road_kdtree, countries)
     _worker_state.update(
         combined=combined,
         mode_ranges=mode_ranges,
@@ -1149,7 +1279,7 @@ def _evict_origin_cache(combined, *origin_indices):
     copy), so mutating an entry here does evict it. Both the primary
     any-mode origin index and the road-fallback origin index are cleared
     since either can end up with its own cached tree (the fallback re-
-    roots the search at road_origin_idx when it triggers)."""
+    roots the search at the snap's road_idx when it triggers)."""
     cache = combined.graph_object.get_cache()
     for idx in origin_indices:
         cache[idx] = 0
@@ -1172,7 +1302,7 @@ def _compute_journeys_for_node_cluster(task):
     once at the end of the whole cluster (not per origin point) is what
     keeps that reuse from turning into unbounded memory growth over the
     life of the worker (see _evict_origin_cache). Each origin point's own
-    road-fallback tree (road_origin_idx, which can differ per point even
+    road-fallback tree (snap.road_idx, which can differ per point even
     within one node cluster) is still evicted per origin point, same as
     before clustering existed - the fallback-triggered tree is comparatively
     rare, not worth the added complexity of clustering it too."""
@@ -1187,18 +1317,16 @@ def _compute_journeys_for_node_cluster(task):
 
     records = []
     for origin, destinations in origin_subgroups:
-        origin_idx, road_origin_idx = node_index[origin["alpha_2"]]
+        origin_snap = node_index[origin["alpha_2"]]
         for dest in destinations:
-            destination_idx, road_dest_idx = node_index[dest["alpha_2"]]
             result = journey_for_pair_with_road_fallback(
                 combined, mode_ranges, component_of, road_kdtree,
                 origin["lat"], origin["lon"], dest["lat"], dest["lon"],
-                origin_idx=origin_idx, destination_idx=destination_idx,
-                road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
+                origin_snap=origin_snap, dest_snap=node_index[dest["alpha_2"]],
                 cost_factors=cost_factors, hub_type_ranges=hub_type_ranges,
             )
             records.append({"from": origin["alpha_2"], "to": dest["alpha_2"], **result})
-        _evict_origin_cache(combined, road_origin_idx)
+        _evict_origin_cache(combined, origin_snap.road_idx)
     _evict_origin_cache(combined, origin_node_idx)
     return records
 
@@ -1217,7 +1345,7 @@ def _group_pairs_by_origin(pairs):
 def _cluster_origin_groups_by_node(origin_groups, node_index):
     """Re-groups _group_pairs_by_origin's output
     ([(origin_dict, [destination_dict, ...]), ...]) by each origin's
-    resolved any-mode node index (node_index[alpha_2][0]), returning
+    snapped graph node (node_index[alpha_2].node_idx, see snap_point), returning
     [(origin_node_idx, [(origin_dict, destinations), ...]), ...] - a list of
     node-clusters, each possibly containing more than one distinct point
     identity that happens to share a node.
@@ -1240,7 +1368,7 @@ def _cluster_origin_groups_by_node(origin_groups, node_index):
     _group_pairs_by_origin's own first-seen order."""
     clusters = {}
     for origin_dict, destinations in origin_groups:
-        node_idx = node_index[origin_dict["alpha_2"]][0]
+        node_idx = node_index[origin_dict["alpha_2"]].node_idx
         clusters.setdefault(node_idx, []).append((origin_dict, destinations))
     return list(clusters.items())
 
@@ -1392,7 +1520,7 @@ def compute_all_journeys(
         )
         print(f"combined graph built: {len(combined.nodes)} nodes")
         road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
-        node_index = _build_country_node_index(combined, road_kdtree, countries_sorted)
+        node_index = _build_country_node_index(combined, mode_ranges, component_of, road_kdtree, countries_sorted)
 
         failed = []
         # Clustered by NODE (not just by origin point) so any origin points
@@ -1408,14 +1536,12 @@ def compute_all_journeys(
         with make_writer() as out, tqdm(total=n_pairs, initial=initial) as pbar:
             for origin_node_idx, origin_subgroups in make_tasks(node_index):
                 for origin, destinations in origin_subgroups:
-                    origin_idx, road_origin_idx = node_index[origin["alpha_2"]]
+                    origin_snap = node_index[origin["alpha_2"]]
                     for dest in destinations:
-                        destination_idx, road_dest_idx = node_index[dest["alpha_2"]]
                         result = journey_for_pair_with_road_fallback(
                             combined, mode_ranges, component_of, road_kdtree,
                             origin["lat"], origin["lon"], dest["lat"], dest["lon"],
-                            origin_idx=origin_idx, destination_idx=destination_idx,
-                            road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
+                            origin_snap=origin_snap, dest_snap=node_index[dest["alpha_2"]],
                             cost_factors=cost_factors, hub_type_ranges=hub_type_ranges,
                         )
                         record = {"from": origin["alpha_2"], "to": dest["alpha_2"], **result}
@@ -1426,7 +1552,7 @@ def compute_all_journeys(
                             failed.append(record)
                         out.write(record)
                         pbar.update(1)
-                    _evict_origin_cache(combined, road_origin_idx)
+                    _evict_origin_cache(combined, origin_snap.road_idx)
                 _evict_origin_cache(combined, origin_node_idx)
     else:
         print(f"warming the combined-graph cache in the main process before spawning {workers} workers...")
@@ -1442,7 +1568,7 @@ def compute_all_journeys(
         # separate tree caches, so same-node origins MUST be merged into one
         # task here, not left to chance during dispatch.
         road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
-        node_index = _build_country_node_index(combined, road_kdtree, countries_sorted)
+        node_index = _build_country_node_index(combined, mode_ranges, component_of, road_kdtree, countries_sorted)
         del combined, road_kdtree  # only needed here to warm the cache and resolve node_index; each worker loads its own copy
         print(f"dispatching {n_pairs if n_pairs is not None else '?'} pairs across {workers} workers, "
               f"clustered by shared graph node...")
@@ -1528,18 +1654,15 @@ def retry_undecidable_journeys(
     )
     print(f"combined graph built: {len(combined.nodes)} nodes")
     road_kdtree = build_mode_kdtree(combined, mode_ranges, "road", component_of)
-    node_index = _build_country_node_index(combined, road_kdtree, countries_by_a2.values())
+    node_index = _build_country_node_index(combined, mode_ranges, component_of, road_kdtree, countries_by_a2.values())
 
     resolved = 0
     with _BatchedJsonlWriter(jsonl_path) as out:
         for from_a2, to_a2 in tqdm(no_path_pairs):
             a, b = countries_by_a2[from_a2], countries_by_a2[to_a2]
-            origin_idx, road_origin_idx = node_index[from_a2]
-            destination_idx, road_dest_idx = node_index[to_a2]
             result = journey_for_pair_with_road_fallback(
                 combined, mode_ranges, component_of, road_kdtree, a["lat"], a["lon"], b["lat"], b["lon"],
-                origin_idx=origin_idx, destination_idx=destination_idx,
-                road_origin_idx=road_origin_idx, road_dest_idx=road_dest_idx,
+                origin_snap=node_index[from_a2], dest_snap=node_index[to_a2],
                 cost_factors=cost_factors, hub_type_ranges=hub_type_ranges,
             )
             if result["undecidable_reason"] == "no_path":

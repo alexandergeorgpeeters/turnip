@@ -32,14 +32,18 @@ requiring a curated "representative port per country" table.
   complete graph over all ~5,280 airports would be ~27.9M edges and made a
   single per-origin shortest-path tree take ~67 s instead of ~3 s.
 - **Inland waterway**: built locally (unlike the other three, which are
-  fetched pre-built) from HydroRIVERS v1.0, filtered to a global
-  discharge-based size class (`ORD_FLOW`, `WATERWAY_MAX_ORD_FLOW`, currently
-  ≤4 = discharge ≥100 m³/s) as a proxy for "plausibly barge-navigable for
-  freight" — this project's own choice over curating specific named river
-  systems. (Not `ORD_CLAS`, despite the name: that field is a topological
-  "which branch of the basin" indicator, not a size class — see `config.py`'s
-  comment.) An accepted imperfect proxy: also keeps some non-navigable
-  stretches (rapids, waterfalls), since HydroRIVERS has no navigability flag.
+  fetched pre-built) from HydroRIVERS v1.0. Which reaches count is
+  `WATERWAY_SELECTION`: `"whitelist"` (default) keeps only the river systems
+  curated in `data/raw/navigable_rivers.csv` (Europe from the UNECE E-waterway
+  network, the US from the USACE commercially navigable network, the rest from
+  the Golden Inland Waterways of Wang et al. 2020), each up to its own
+  discharge class, resolved to HydroRIVERS `MAIN_RIV` ids - see [decision
+  0017](../decisions/0017-navigable-river-whitelist.md). `"discharge"` is the
+  older global size-class proxy (`ORD_FLOW`, `WATERWAY_MAX_ORD_FLOW`, ≤4 =
+  discharge ≥100 m³/s), which cannot tell the Niger or Syr Darya from the Main
+  or Oder. (`ORD_FLOW`, not `ORD_CLAS`, despite the name: that field is a
+  topological "which branch of the basin" indicator - see `config.py`'s
+  comment.)
 - These five networks are merged into one `GeoGraph` via `scgraph`'s
   `merge_with_other_geograph`, connected **only** at real hub coordinates:
   710 World Port Index ports (all Major, Minor ports not deduped away by a
@@ -79,6 +83,10 @@ requiring a curated "representative port per country" table.
     picked between them on a marginal road-km difference. A country is never
     left with zero Major/Minor ports by this rule (its best candidate is
     kept if every Minor port would otherwise be dropped by a foreign Major).
+
+## Hub connector caps
+
+`scgraph`'s merge joins every hub to the nearest node of every network however far, which made an island or inland port a phantom ferry priced at a land rate: Hawaii to San Francisco as 4,472 km of "rail", Iceland's port to a rail node 1,200 km away, Wuhan and Manaus joined to the sea 800-1,400 km away. After the merges, `journey.prune_long_connector_edges` deletes every connector-to-network edge whose straight length exceeds `HUB_CONNECT_MAX_KM` (road 150, rail 50, waterway 25, sea 250 km; connector-to-connector transfer edges and air are never pruned). The graph cache records the caps and the waterway selection and is rebuilt when they change. Details and measured edge counts: [decision 0016](../decisions/0016-point-snap-and-connector-caps.md).
 
 ## Sea: no Northern Sea Route
 

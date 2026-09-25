@@ -6,6 +6,11 @@ Mississippi, ...), accepted as an imperfect proxy in the same spirit as this
 project's other documented simplifications (see config.py's comment on
 WATERWAY_MAX_ORD_FLOW for why ORD_FLOW, not ORD_CLAS, and how the threshold
 was chosen).
+What "plausibly navigable" means is config.WATERWAY_SELECTION: "whitelist"
+(the default - only the river systems curated in config.NAVIGABLE_RIVERS_CSV,
+each up to its own discharge class, resolved to HydroRIVERS MAIN_RIV ids) or
+"discharge" (the ORD_FLOW threshold alone, which cannot tell the Niger or Syr
+Darya from the Main or Oder). See load_navigable_rivers / filter_whitelisted_rivers.
 See network_graph.load_waterway_geograph() for how this plugs into the
 combined journey graph.
 
@@ -22,6 +27,8 @@ native size; build_waterway_geograph then caches that filtered GeoJSON so the
 expensive read only ever happens once.
 """
 
+import csv
+import hashlib
 import zipfile
 
 from transport import config
@@ -51,6 +58,95 @@ def filter_navigable_rivers(shp_path, max_ord_flow):
     return gpd.read_file(shp_path, columns=["ORD_FLOW"], where=f"ORD_FLOW <= {max_ord_flow}")
 
 
+def selection_fingerprint(selection=None, navigable_rivers_path=None):
+    """Short string naming WHICH waterway network config selects: "discharge:<max
+    ORD_FLOW>", or "whitelist:<hash of the CSV bytes>" - so editing the whitelist
+    changes it. journey's graph cache stores it and is rebuilt when it differs, and
+    the whitelist's cached GeoJSON file name carries the hash, so neither needs to
+    be deleted by hand after a whitelist edit."""
+    selection = config.WATERWAY_SELECTION if selection is None else selection
+    if selection == "discharge":
+        return f"discharge:{config.WATERWAY_MAX_ORD_FLOW}"
+    path = config.NAVIGABLE_RIVERS_CSV if navigable_rivers_path is None else navigable_rivers_path
+    try:
+        digest = hashlib.sha1(open(path, "rb").read()).hexdigest()[:10]
+    except OSError:
+        digest = "missing"
+    return f"whitelist:{digest}"
+
+
+def load_navigable_rivers(path=None):
+    """The curated whitelist: one dict per row of config.NAVIGABLE_RIVERS_CSV -
+    {system, anchor_lat, anchor_lon, max_ord_flow, source, note} (lat/lon float,
+    max_ord_flow int). A system is a whole HydroRIVERS river system (basin),
+    named by one anchor point on its main stem; max_ord_flow is the smallest
+    discharge class (see WATERWAY_MAX_ORD_FLOW's comment) kept in it, so a
+    system's navigable main stem and big tributaries stay while its headwaters
+    go. Rows whose system starts with "#" are skipped (commented-out candidates)."""
+    path = config.NAVIGABLE_RIVERS_CSV if path is None else path
+    entries = []
+    with open(path, encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f):
+            if not row["system"] or row["system"].lstrip().startswith("#"):
+                continue
+            entries.append(
+                {
+                    "system": row["system"].strip(),
+                    "anchor_lat": float(row["anchor_lat"]),
+                    "anchor_lon": float(row["anchor_lon"]),
+                    "max_ord_flow": int(row["max_ord_flow"]),
+                    "source": row.get("source", ""),
+                    "note": row.get("note", ""),
+                }
+            )
+    return entries
+
+
+def resolve_main_rivers(shp_path, entries, half_box_deg=0.15):
+    """{system: MAIN_RIV} - the river system each anchor sits on. MAIN_RIV is
+    HydroRIVERS' id of the most downstream reach of a river system, shared by
+    every reach of it (main stem and tributaries). The anchor resolves to the
+    highest-discharge reach within half_box_deg of it, so an anchor a little off
+    the river still lands on the main stem rather than a creek. Raises if no
+    reach is near an anchor (a wrong coordinate must fail loudly, not silently
+    drop a system)."""
+    import geopandas as gpd
+
+    resolved = {}
+    for e in entries:
+        lat, lon = e["anchor_lat"], e["anchor_lon"]
+        near = gpd.read_file(
+            shp_path,
+            columns=["MAIN_RIV", "DIS_AV_CMS"],
+            bbox=(lon - half_box_deg, lat - half_box_deg, lon + half_box_deg, lat + half_box_deg),
+        )
+        if near.empty:
+            raise ValueError(f"no HydroRIVERS reach within {half_box_deg} deg of the anchor of {e['system']!r} ({lat}, {lon})")
+        resolved[e["system"]] = int(near.loc[near["DIS_AV_CMS"].idxmax(), "MAIN_RIV"])
+    return resolved
+
+
+def filter_whitelisted_rivers(shp_path, entries, main_rivers=None):
+    """GeoDataFrame of the LineStrings of every whitelisted system: a reach is
+    kept when its MAIN_RIV is a whitelisted system's and its ORD_FLOW is at most
+    that system's max_ord_flow (the most permissive one when two entries share a
+    system). The loosest entry's threshold is pushed down as a GDAL attribute
+    filter, like filter_navigable_rivers, so the global shapefile is never
+    materialized at native size. main_rivers: a precomputed {system: MAIN_RIV}
+    (resolve_main_rivers is run when None). Columns: MAIN_RIV, ORD_FLOW, geometry (file order)."""
+    import geopandas as gpd
+
+    if main_rivers is None:
+        main_rivers = resolve_main_rivers(shp_path, entries)
+    limit = {}
+    for e in entries:
+        main = main_rivers[e["system"]]
+        limit[main] = max(limit.get(main, 0), e["max_ord_flow"])
+    gdf = gpd.read_file(shp_path, columns=["MAIN_RIV", "ORD_FLOW"], where=f"ORD_FLOW <= {max(limit.values())}")
+    keep = gdf["MAIN_RIV"].map(limit)
+    return gdf[keep.notna() & (gdf["ORD_FLOW"] <= keep)].reset_index(drop=True)
+
+
 def build_waterway_geograph(
     shp_path=None,
     filtered_geojson_path=None,
@@ -58,6 +154,8 @@ def build_waterway_geograph(
     precision=None,
     pct_to_keep=None,
     use_cache=True,
+    selection=None,
+    navigable_rivers_path=None,
 ):
     """Filter HydroRIVERS to max_ord_flow (extracting the raw zip first if
     needed), cache the filtered GeoJSON, and build a GeoGraph from it via
@@ -70,16 +168,26 @@ def build_waterway_geograph(
     from scgraph.geograph import GeoGraph
 
     shp_path = config.HYDRORIVERS_SHP if shp_path is None else shp_path
-    filtered_geojson_path = (
-        config.WATERWAY_FILTERED_GEOJSON if filtered_geojson_path is None else filtered_geojson_path
-    )
+    selection = config.WATERWAY_SELECTION if selection is None else selection
+    if selection not in ("whitelist", "discharge"):
+        raise ValueError(f"unknown waterway selection {selection!r} (use 'whitelist' or 'discharge')")
+    if filtered_geojson_path is None:
+        if selection == "whitelist":  # the file name carries the whitelist hash: an edited CSV never reuses a stale cache
+            digest = selection_fingerprint(selection, navigable_rivers_path).split(":")[1]
+            base = config.WATERWAY_NAVIGABLE_GEOJSON
+            filtered_geojson_path = base.with_name(f"{base.stem}_{digest}{base.suffix}")
+        else:
+            filtered_geojson_path = config.WATERWAY_FILTERED_GEOJSON
     max_ord_flow = config.WATERWAY_MAX_ORD_FLOW if max_ord_flow is None else max_ord_flow
     precision = config.WATERWAY_GEOJSON_PRECISION if precision is None else precision
     pct_to_keep = config.WATERWAY_GEOJSON_PCT_TO_KEEP if pct_to_keep is None else pct_to_keep
 
     if not (use_cache and filtered_geojson_path.exists()):
         ensure_extracted()
-        gdf = filter_navigable_rivers(shp_path, max_ord_flow)
+        if selection == "whitelist":
+            gdf = filter_whitelisted_rivers(shp_path, load_navigable_rivers(navigable_rivers_path))
+        else:
+            gdf = filter_navigable_rivers(shp_path, max_ord_flow)
         filtered_geojson_path.parent.mkdir(parents=True, exist_ok=True)
         gdf.to_file(filtered_geojson_path, driver="GeoJSON")
 

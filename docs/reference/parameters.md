@@ -3,7 +3,9 @@
 > **What this is:** the tunable constants of the model, in one table with meaning, unit and where they act. `src/transport/config.py` is the source of truth for values and carries the reasoning in comments; this page is the index.
 > **Read this when:** you want to retune something and need to know what else it touches, and whether a cache or checkpoint goes stale.
 
-**After changing a cost parameter** (first two groups): no graph-cache rebuild, but per-class checkpoints and outputs are stale - rerun. **After changing a graph parameter:** delete `combined_graph_cache.pkl` and rerun; run `scripts/spike_graph_scale_check.py` if the hub set changed.
+The webapp edits the cost-model constants at run time without touching `config.py` (`cost_model.CostParams`, validated; [webapp guide](../guides/webapp.md)); this page is where a value you like there gets made permanent, in `config.py`.
+
+**After changing a cost parameter** (first two groups): no graph-cache rebuild, but per-class checkpoints and outputs are stale - rerun. **After changing a graph parameter:** delete `combined_graph_cache.pkl` and rerun (not needed after `HUB_CONNECT_MAX_KM` or the waterway whitelist - the cache records those and rebuilds itself); run `scripts/spike_graph_scale_check.py` if the hub set changed.
 
 ## Cost model ([../explanation/generalized-cost.md](../explanation/generalized-cost.md))
 
@@ -29,9 +31,13 @@
 | `AIR_SPOKE_LINKS` | 3 | Hubs each spoke links to. |
 | `AIR_CIRCUITY_FACTOR` | 1.05 | Great-circle to flown distance. |
 | `INLAND_PORT_SNAP_KM` | 15 | UN/LOCODE port counts as inland only within this of the waterway network. |
-| `WATERWAY_MAX_ORD_FLOW` | 4 | HydroRIVERS size class kept (discharge >= 100 m3/s). |
+| `WATERWAY_SELECTION` | `whitelist` | `whitelist` = river systems in `data/raw/navigable_rivers.csv`; `discharge` = the `ORD_FLOW` filter below ([../decisions/0017-navigable-river-whitelist.md](../decisions/0017-navigable-river-whitelist.md)). The cache follows the CSV's hash, no manual delete. |
+| `WATERWAY_MAX_ORD_FLOW` | 4 | HydroRIVERS size class kept in `discharge` mode (discharge >= 100 m3/s). |
+| `HUB_CONNECT_MAX_KM` | road 150, rail 50, waterway 25, sea 250 | Longest straight-line km a hub connector may reach to join a network; longer edges are deleted after the merges. Changing it rebuilds the graph cache automatically ([../decisions/0016-point-snap-and-connector-caps.md](../decisions/0016-point-snap-and-connector-caps.md)). |
 | `ARCTIC_EXCLUSION_LAT_MIN`, `_LON_MIN`, `_LON_MAX` | 68, 60, -170 | Static box that removes the Northern Sea Route. |
-| `MAX_SNAP_APPROACH_KM` | 150 | Longest straight-line snap onto the main network before a pair is `no_path`. |
+| `MAX_SNAP_APPROACH_KM` | 200 | Longest straight-line snap of a point onto the nearest main-network road node; also the cap of the no_path retry. |
+| `SNAP_MIN_KM`, `SNAP_AREA_FACTOR` | 25, 2.0 | Area guard: the snap cap of a small country is `max(SNAP_MIN_KM, SNAP_AREA_FACTOR x sqrt(area_km2))`, at most `MAX_SNAP_APPROACH_KM`. |
+| `CONNECTOR_CIRCUITY`, `APPROACH_SEQUENCE_MIN_KM` | 1.2, 1.0 | Circuity of the point-to-node approach (same as the merge); shortest approach written into the mode sequence. |
 
 ## Role points and self-distance ([../explanation/role-legs.md](../explanation/role-legs.md))
 

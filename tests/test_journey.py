@@ -120,8 +120,8 @@ def test_road_fallback_snaps_to_main_network_within_cap_and_keeps_good_endpoint(
 
 def test_journey_for_pair_with_road_fallback_precomputed_indices_match_derived():
     # coordinate-reuse (efficiency plan item 1): compute_all_journeys now
-    # resolves each country's node indices ONCE (via _build_country_node_index)
-    # and passes them in, instead of letting journey_for_pair_with_road_fallback
+    # resolves each country's snap ONCE (via _build_country_node_index)
+    # and passes it in, instead of letting journey_for_pair_with_road_fallback
     # re-derive them from lat/lon on every pair. Passing precomputed indices
     # must give byte-identical results to leaving them unset (the old, still-
     # supported behavior for other callers).
@@ -140,13 +140,10 @@ def test_journey_for_pair_with_road_fallback_precomputed_indices_match_derived()
         combined, ranges, component_of, road_kdtree, 0.0, 0.0, 0.5, 5.5
     )
 
-    tree, index_map = road_kdtree
     with_precomputed = journey.journey_for_pair_with_road_fallback(
         combined, ranges, component_of, road_kdtree, 0.0, 0.0, 0.5, 5.5,
-        origin_idx=combined.geokdtree.closest_idx(point=(0.0, 0.0)),
-        destination_idx=combined.geokdtree.closest_idx(point=(0.5, 5.5)),
-        road_origin_idx=index_map[tree.closest_idx(point=(0.0, 0.0))],
-        road_dest_idx=index_map[tree.closest_idx(point=(0.5, 5.5))],
+        origin_snap=journey.snap_point(combined, ranges, component_of, road_kdtree, 0.0, 0.0),
+        dest_snap=journey.snap_point(combined, ranges, component_of, road_kdtree, 0.5, 5.5),
     )
     assert with_precomputed == derived
 
@@ -161,13 +158,17 @@ def test_build_country_node_index_matches_individual_lookups():
         {"alpha_2": "BB", "lat": 0.0, "lon": 9.9},
     ]
 
-    index = journey._build_country_node_index(combined, road_kdtree, countries)
+    index = journey._build_country_node_index(combined, ranges, component_of, road_kdtree, countries)
 
     tree, index_map = road_kdtree
     for c in countries:
-        expected_origin = combined.geokdtree.closest_idx(point=(c["lat"], c["lon"]))
-        expected_road = index_map[tree.closest_idx(point=(c["lat"], c["lon"]))]
-        assert index[c["alpha_2"]] == (expected_origin, expected_road)
+        snap = index[c["alpha_2"]]
+        assert snap == journey.snap_point(combined, ranges, component_of, road_kdtree, c["lat"], c["lon"])
+        # both points sit next to a main-network road node: that node is the entry
+        assert snap.node_idx == combined.geokdtree.closest_idx(point=(c["lat"], c["lon"]))
+        assert snap.road_idx == index_map[tree.closest_idx(point=(c["lat"], c["lon"]))]
+        assert (snap.lat, snap.lon) == tuple(combined.nodes[snap.node_idx])
+        assert 0 < snap.approach_km < 30  # ~15 km straight x 1.2
 
 
 def test_batched_jsonl_writer_flushes_full_batches_and_remainder(tmp_path):
@@ -737,7 +738,9 @@ def test_by_crop_fallback_points_collapse_onto_one_tree_via_node_clustering():
     }
     points = journey.build_role_points(countries, table, by_crop)
     pairs = journey.role_leg_pairs(points)
-    node_index = journey._build_country_node_index(combined, road_kdtree, points)
+    node_index = journey._build_country_node_index(
+        combined, ranges, journey.compute_components(combined.graph_object.graph), road_kdtree, points
+    )
 
     clusters = dict(journey._cluster_origin_groups_by_node(journey._group_pairs_by_origin(pairs), node_index))
     sizes = {node: sorted(o["alpha_2"] for o, _ in group) for node, group in clusters.items()}
@@ -795,9 +798,9 @@ def test_cluster_origin_groups_by_node_merges_colliding_origins():
     # AA, so both fell back to AA's centroid, which snaps to the identical
     # graph node. BB|cultivation|corn snaps to a distinct node (9).
     node_index = {
-        "AA|cultivation|corn": (5, 50),
-        "AA|cultivation|wheat": (5, 51),
-        "BB|cultivation|corn": (9, 90),
+        "AA|cultivation|corn": journey.PointSnap(5, 50, 0.0, 0.0, 0.0),
+        "AA|cultivation|wheat": journey.PointSnap(5, 51, 0.0, 0.0, 0.0),
+        "BB|cultivation|corn": journey.PointSnap(9, 90, 0.0, 0.0, 0.0),
     }
     origin_groups = [
         ({"alpha_2": "AA|cultivation|corn"}, ["d1", "d2"]),
@@ -1039,7 +1042,7 @@ def test_replace_unroutable_points_swaps_only_remote_raster_points_for_the_centr
         {"alpha_2": "AA|processing", "country": "AA", "role": "processing", "lat": 0.5, "lon": 10.4, "source": "raster_medoid"},  # on the main network
         {"alpha_2": "AA|consumption", "country": "AA", "role": "consumption", "lat": 0.0, "lon": 0.0, "source": "centroid_fallback"},  # already a centroid
     ]
-    out, replaced = journey.replace_unroutable_points(points, countries, combined, road_kdtree, component_of)
+    out, replaced = journey.replace_unroutable_points(points, countries, combined, ranges, road_kdtree, component_of)
     assert replaced == ["AA|cultivation"]
     assert (out[0]["lat"], out[0]["lon"], out[0]["source"]) == (0.5, 10.2, "centroid_fallback_network")
     assert (out[1]["lat"], out[1]["lon"]) == (0.5, 10.4)
@@ -1131,3 +1134,185 @@ def test_a_direct_flight_pays_one_leg_cost_and_a_chain_pays_one_per_leg():
     scaled, ranges, component_of = _three_airports(260.0)
     chain = journey.journey_for_pair(scaled, ranges, component_of, 0.0, 0.0, 0.0, 2.0, cost_factors=_air_factors())
     assert chain["air_km"] == 200.0 and chain["total_cost_eur_per_tonne"] == pytest.approx(500.0)
+
+
+# --- point snap, approach pricing, hub connector caps ---
+
+
+def _two_road_fragments():
+    """Main road network: nodes 0-1 (~111 km apart on the equator at lon 10-11).
+    Node 2 is a one-node ROAD fragment far from everything; the rail node 3 sits
+    right next to the query point but is an isolated rail fragment (like Georgia's
+    or Angola's), and rail nodes 4-5 are a rail pair away from the point."""
+    combined = GeoGraph(
+        graph=[{1: 111.0}, {0: 111.0}, {}, {}, {5: 50.0}, {4: 50.0}],
+        nodes=[[0.0, 10.0], [0.0, 11.0], [40.0, 40.0], [0.0, 9.9], [30.0, 30.0], [30.0, 31.0]],
+    )
+    ranges = [journey.ModeRange(0, 3, "road"), journey.ModeRange(3, 6, "rail")]
+    component_of = journey.compute_components(combined.graph_object.graph)
+    road_kdtree = journey.build_mode_kdtree(combined, ranges, "road", component_of)
+    return combined, ranges, component_of, road_kdtree
+
+
+def test_snap_point_prefers_a_road_node_of_the_main_network_over_a_nearer_rail_fragment():
+    combined, ranges, component_of, road_kdtree = _two_road_fragments()
+
+    snap = journey.snap_point(combined, ranges, component_of, road_kdtree, 0.0, 9.85)
+
+    assert combined.geokdtree.closest_idx(point=(0.0, 9.85)) == 3  # any-mode nearest: the rail fragment
+    assert snap.node_idx == 0 == snap.road_idx  # snapped onto the main road node ~16 km away instead
+    assert (snap.lat, snap.lon) == (0.0, 10.0)
+    assert snap.approach_km == pytest.approx(16.7 * config.CONNECTOR_CIRCUITY, rel=0.02)
+
+
+def test_snap_point_keeps_a_main_road_node_and_refuses_a_road_beyond_the_cap():
+    combined, ranges, component_of, road_kdtree = _two_road_fragments()
+
+    on_road = journey.snap_point(combined, ranges, component_of, road_kdtree, 0.0, 10.02)
+    assert on_road.node_idx == 0 and on_road.approach_km < 5
+
+    # ~3,300 km from the main road network: beyond the cap the any-mode node is kept
+    far = journey.snap_point(combined, ranges, component_of, road_kdtree, 30.0, 30.5)
+    assert far.node_idx in (4, 5) and far.node_idx != far.road_idx
+
+
+def test_snap_cap_shrinks_with_the_country_area_but_never_below_the_floor():
+    assert journey.snap_cap_km(None) == config.MAX_SNAP_APPROACH_KM
+    assert journey.snap_cap_km(8_500_000) == config.MAX_SNAP_APPROACH_KM  # big country: flat cap
+    assert journey.snap_cap_km(328) == pytest.approx(config.SNAP_AREA_FACTOR * 328 ** 0.5)  # Bonaire-sized
+    assert journey.snap_cap_km(1) == config.SNAP_MIN_KM  # floor
+
+
+def test_snap_point_area_guard_stops_a_tiny_island_snapping_across_the_water():
+    combined, ranges, component_of, road_kdtree = _two_road_fragments()
+    # ~90 km from the road node: inside the flat cap, outside the cap of a 100 km2 island
+    point = (0.0, 9.19)
+    assert journey.snap_point(combined, ranges, component_of, road_kdtree, *point).node_idx == 0
+    guarded = journey.snap_point(combined, ranges, component_of, road_kdtree, *point, area_km2=100)
+    assert guarded.node_idx == 3  # keeps the any-mode node (here the rail fragment)
+
+
+def test_pair_result_includes_the_approach_legs_priced_as_road():
+    combined, ranges, component_of, road_kdtree = _two_road_fragments()
+
+    result = journey.journey_for_pair_with_road_fallback(
+        combined, ranges, component_of, road_kdtree, 0.0, 9.85, 0.0, 11.05, cost_factors=_IDENTITY_COST_FACTORS
+    )
+
+    start = journey.snap_point(combined, ranges, component_of, road_kdtree, 0.0, 9.85).approach_km
+    end = journey.snap_point(combined, ranges, component_of, road_kdtree, 0.0, 11.05).approach_km
+    assert result["undecidable_reason"] is None
+    assert result["mode_sequence"] == "road"
+    assert result["road_km"] == pytest.approx(111.0 + start + end, abs=0.2)
+    assert result["total_km"] == pytest.approx(111.0 + start + end, abs=0.2)
+    # search cost 111 plus the approach at the (identity) road rate: cost tracks km
+    assert result["total_cost_eur_per_tonne"] == pytest.approx(111.0 + start + end, abs=0.2)
+
+
+def test_with_approach_writes_road_only_for_an_approach_worth_listing():
+    base = {
+        "mode_sequence": "sea", "road_km": 0.0, "rail_km": 0.0, "sea_km": 500.0, "air_km": 0.0,
+        "waterway_km": 0.0, "transfer_km": 0.0, "total_km": 500.0, "total_cost_eur_per_tonne": 100.0,
+        "undecidable_reason": None,
+    }
+    out = journey._with_approach(base, 30.0, 0.4, _IDENTITY_COST_FACTORS)
+    assert out["mode_sequence"] == "road,sea"  # 30 km listed, 0.4 km not
+    assert out["road_km"] == 30.4 and out["total_km"] == 530.4
+    assert out["total_cost_eur_per_tonne"] == 130.4
+
+    already_road = journey._with_approach({**base, "mode_sequence": "road,sea"}, 30.0, 0.0, _IDENTITY_COST_FACTORS)
+    assert already_road["mode_sequence"] == "road,sea"
+
+    undecidable = {**base, "undecidable_reason": "no_path"}
+    assert journey._with_approach(undecidable, 30.0, 30.0, _IDENTITY_COST_FACTORS) is undecidable
+
+
+def _hub_graph():
+    """Ranges: road 0-2, connector 2-4, rail 4-6, air 6-7. Connector 2 sits at a port
+    ~1,110 km (weight 1,332 = x1.2) from a road node and 5 km (weight 6) from a rail
+    node; connector 3 has a short road link; connectors 2-3 are joined by a transfer edge."""
+    graph = [
+        {1: 10.0, 3: 12.0},  # road 0
+        {0: 10.0, 2: 1332.0},  # road 1
+        {1: 1332.0, 4: 6.0, 3: 0.0, 6: 0.0},  # connector 2
+        {0: 12.0, 2: 0.0},  # connector 3
+        {2: 6.0, 5: 40.0},  # rail 4
+        {4: 40.0},  # rail 5
+        {2: 0.0},  # air 6
+    ]
+    nodes = [[0.0, 0.0], [0.0, 0.1], [10.0, 10.0], [0.0, 0.05], [10.0, 10.04], [10.0, 10.4], [10.0, 10.0]]
+    ranges = [
+        journey.ModeRange(0, 2, "road"), journey.ModeRange(2, 4, "connector"),
+        journey.ModeRange(4, 6, "rail"), journey.ModeRange(6, 7, "air"),
+    ]
+    return graph, nodes, ranges
+
+
+def test_prune_long_connector_edges_removes_only_over_cap_connector_edges():
+    graph, _nodes, ranges = _hub_graph()
+
+    removed = journey.prune_long_connector_edges(graph, ranges, {"road": 150, "rail": 50})
+
+    assert removed == {"road": 1}
+    assert 1 not in graph[2] and 2 not in graph[1]  # the 1,110 km road link, both directions
+    assert graph[2][4] == 6.0  # short rail link kept
+    assert graph[3][0] == 12.0  # short road link kept
+    assert graph[2][3] == 0.0 and graph[2][6] == 0.0  # transfer and air edges untouched
+    assert graph[0][1] == 10.0  # same-mode network edges untouched
+
+
+def test_prune_long_connector_edges_leaves_uncapped_modes_alone():
+    graph, _nodes, ranges = _hub_graph()
+    assert journey.prune_long_connector_edges(graph, ranges, {"rail": 1}) == {"rail": 1}
+    assert graph[2][1] == 1332.0  # road not in caps: not pruned
+
+
+def _fake_build(calls, graph_factory):
+    def build(ports, airports, inland, connector_caps=None):
+        calls.append(connector_caps)
+        graph, nodes, ranges = graph_factory()
+        return GeoGraph(graph=graph, nodes=nodes), ranges, journey.compute_components(graph), []
+    return build
+
+
+def _write_cache(cache, fingerprint):
+    import pickle
+
+    graph, nodes, ranges = _hub_graph()
+    entry = {"graph": graph, "nodes": nodes, "mode_ranges": ranges,
+             "component_of": journey.compute_components(graph), "hub_type_ranges": []}
+    if fingerprint is not None:
+        entry["network_fingerprint"] = fingerprint
+    with open(cache, "wb") as f:
+        pickle.dump(entry, f)
+
+
+def test_graph_cache_with_the_current_fingerprint_is_a_hit(tmp_path, monkeypatch):
+    cache = tmp_path / "graph.pkl"
+    monkeypatch.setattr(config, "HUB_CONNECT_MAX_KM", {"road": 150})
+    _write_cache(cache, journey._network_fingerprint())
+    calls = []
+    monkeypatch.setattr(journey, "build_combined_graph", _fake_build(calls, _hub_graph))
+
+    journey.load_or_build_combined_graph([], [], cache_path=cache, cost_factors=_IDENTITY_COST_FACTORS)
+
+    assert calls == []
+
+
+def test_graph_cache_without_or_with_another_fingerprint_is_rebuilt_with_the_current_caps(tmp_path, monkeypatch):
+    import pickle
+
+    cache = tmp_path / "graph.pkl"
+    monkeypatch.setattr(config, "HUB_CONNECT_MAX_KM", {"road": 150})
+    calls = []
+    monkeypatch.setattr(journey, "build_combined_graph", _fake_build(calls, _hub_graph))
+    other_caps = {**journey._network_fingerprint(), "connector_caps": {"road": 999}}
+    other_waterway = {**journey._network_fingerprint(), "waterway": "whitelist:someotherhash"}
+
+    for stale in (None, other_caps, other_waterway):  # legacy cache, other caps, other waterway network
+        calls.clear()
+        _write_cache(cache, stale)
+        journey.load_or_build_combined_graph([], [], cache_path=cache, cost_factors=_IDENTITY_COST_FACTORS)
+        assert calls == [{"road": 150}]  # rebuilt: pruned edges and merged waterway nodes cannot be restored
+        with open(cache, "rb") as f:
+            assert pickle.load(f)["network_fingerprint"] == journey._network_fingerprint()  # and rewritten

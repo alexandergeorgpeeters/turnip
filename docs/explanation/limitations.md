@@ -39,15 +39,19 @@ Computed per country from its land
 
 ## Known limitations
 
-- **`journey` coverage is 100%** of non-self pairs (60,271 / 60,271). It was
-  90.4% until centroids that snapped onto isolated network fragments were
-  fixed (see the road-specific fallback in [routing.md](routing.md)); a pair can still be reported
-  as `journey_undecidable_reason = "no_path"` if a country's centroid is
-  more than `MAX_SNAP_APPROACH_KM` from the main network. Coverage does not
-  imply every route is *realistic*: an endpoint snapped to the main network
-  gets a straight-line road "approach" leg (Spain, Andorra, Guadeloupe, DR
-  Congo, Tanzania: 4-60 km), and route choice still depends on the
-  cost parameters, which are judgment calls (see [generalized-cost.md](generalized-cost.md) section 4).
+- **Centroid coverage is not 100%: Botswana, Canada and Turkmenistan have no
+  route to or from any country** at the centroid level (8,784 `no_path` rows,
+  1,464 per class) in the run before the 200 km snap. Their centroids sit
+  151, 498 and 157 km from the main road network, beyond the old 150 km cap;
+  Botswana, Turkmenistan and most others are within the new 200 km cap; Canada
+  (498 km) is not and now enters at a sea node 164 km away, so its centroid
+  route is unrealistic (Mali, 230 km from a road, enters at an airport 132 km
+  away). The role points already route (they sit 300-2,000 km from the
+  centroid). A pair can still be reported as `journey_undecidable_reason =
+  "no_path"` if a point is more than the snap cap from the main network.
+  Coverage does not imply every route is *realistic*: route choice still
+  depends on the cost parameters, which are judgment calls (see
+  [generalized-cost.md](generalized-cost.md) section 4).
 - **Self-distance models each country as a circular disk** of its real land
   area — a simplification with no internal road/rail network detail, no
   floor for micro-states (Vatican's ~0.49km² area yields a self-distance of
@@ -80,12 +84,9 @@ Computed per country from its land
   road's connector already created there) — expected to be near-zero;
   spot-checked (e.g. Japan↔South Korea showed ~51km) but not exhaustively
   audited across all pairs.
-- **`journey`'s port/airport connector snapping has no distance cap** — if a
-  port or airport is geographically far from any node in the network it's
-  meant to bridge (a small minority of the 812 ports + 2,024 airports:
-  remote islands, polar and inland-river hubs, reported by `scgraph` during
-  the graph build; not re-counted exactly), `merge_with_other_geograph`
-  still bridges it via a long "last mile" edge rather than failing safely.
-  In practice the enormous resulting cost makes the search avoid such edges
-  unless there's truly no cheaper alternative.
+- **Hub connector edges are capped per mode** (`HUB_CONNECT_MAX_KM`, [graph.md](graph.md)),
+  so a remote island or polar hub no longer gets a thousands-of-km "last mile"
+  onto a land network. A hub with no network within its cap is simply not
+  connected to that network; eight countries' seaports (AQ, CX, FK, FM, GL, MP,
+  SH, VU) have no road link at all and are reached by sea or air only.
 - **3 countries excluded** entirely (see Country coverage above on this page).

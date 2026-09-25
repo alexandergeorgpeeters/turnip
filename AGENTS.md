@@ -13,6 +13,7 @@ python scripts/run_pipeline.py --stage postprocess --product-class all          
 python scripts/run_pipeline.py --stage journey --legs roles --workers 2          # role legs (long)
 python scripts/spike_road_rest_time.py --pairs NG-AE,NG-SA                       # routes + costs of chosen pairs, real graph, minutes
 python scripts/plot_product_class_comparison_figure.py --pair all                # figures (need the cached graph)
+python scripts/fetch_data.py; python -m webapp                                   # graph inputs, then the local map app (guides/webapp.md)
 ```
 All stages, flags, resume and runtime: [docs/guides/running.md](docs/guides/running.md). Setup and input data: [docs/guides/setup.md](docs/guides/setup.md).
 
@@ -33,6 +34,10 @@ All stages, flags, resume and runtime: [docs/guides/running.md](docs/guides/runn
 | `rasters.py`, `country_points.py` | Role weight rasters -> representative points and within-country distances |
 | `postprocess.py` | Checkpoints -> wide CSVs (by class, by role, per crop) |
 | `geo.py` | Vectorised great-circle helpers |
+| `cost_model.py` | `CostParams` + the per-class price bundle; `config.py` builds `PRODUCT_CLASSES` from it. Webapp edits parameters through it |
+| `route_service.py`, `routing_engine.py` | Webapp routing: one leg with geometry, hub stops and a cost breakdown; a numpy/scipy engine that prices the km graph in ~0.2 s |
+| `data_sources.py` | Where the four downloadable graph inputs come from (`scripts/fetch_data.py`) |
+| `webapp/` (repo root) | FastAPI app + static Leaflet frontend, `python -m webapp` ([guide](docs/guides/webapp.md)) |
 
 Flow: inputs -> `build_combined_graph` (real km, cached) -> `scale_combined_graph` per product class -> one shortest-path tree per origin -> `postprocess`. Outputs and file formats: [docs/reference/outputs.md](docs/reference/outputs.md). Scripts: [docs/reference/scripts.md](docs/reference/scripts.md).
 
@@ -42,7 +47,9 @@ Flow: inputs -> `build_combined_graph` (real km, cached) -> `scale_combined_grap
 - **Check `component_of` before `get_shortest_path`.** `scgraph`'s exception handler deletes a real node on any failed query; the components check keeps that path unreachable ([routing.md](docs/explanation/routing.md)).
 - **The tree cache is keyed by node index and evicted per origin cluster** (`_evict_origin_cache`); results depend only on the snapped coordinate. Do not hold trees across origins - memory grows ~33 MB per origin per worker.
 - **Road rest time is applied after routing** (`road_free_rebate`), not as an edge weight; air per-flight cost is an edge weight. Reported `total_cost_eur_per_tonne` = `scgraph` length - rebate.
-- **Graph cache** (`data/raw/combined_graph_cache.pkl`): delete after changing the port/airport selection, inland-port coordinates or a `scgraph` dataset; **not** after changing a cost parameter. Run `scripts/spike_graph_scale_check.py` after changing which hubs enter the graph.
+- **Two implementations of the pricing rules:** `journey.scale_combined_graph` (pipeline, scgraph) and `routing_engine.FastGraph.weights` (webapp). Change a rule in both; `tests/test_routing_engine.py` compares them edge by edge and `scripts/spike_fast_engine.py` compares real routes ([0018](docs/decisions/0018-webapp-and-vectorised-engine.md)). The webapp's cost breakdown is asserted to equal the journey cost, so a rule change that skips `route_service.cost_breakdown` fails loudly.
+- **Points enter the graph by `journey.snap_point`**, not by the nearest node of any mode: onto the nearest main-network road node within `MAX_SNAP_APPROACH_KM` (area-guarded), the approach priced as road. Hub connectors longer than `HUB_CONNECT_MAX_KM` are pruned at build time ([routing](docs/explanation/routing.md), decision 0016).
+- **Graph cache** (`data/raw/combined_graph_cache.pkl`): delete after changing the port/airport selection, inland-port coordinates or a `scgraph` dataset; **not** after changing a cost parameter, the connector caps or `data/raw/navigable_rivers.csv` (it records a fingerprint of those and rebuilds itself). Run `scripts/spike_graph_scale_check.py` after changing which hubs enter the graph.
 - Air is hub-and-spoke on purpose (a complete graph over all airports made one tree take ~67 s). Do not add all airports as hubs.
 - Several speed-ups were investigated and rejected with numbers (graph reduction, Contraction Hierarchies/TNR): check [docs/decisions/](docs/decisions/README.md) before retrying one.
 

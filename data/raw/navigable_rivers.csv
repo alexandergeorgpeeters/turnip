@@ -1,0 +1,35 @@
+system,anchor_lat,anchor_lon,max_ord_flow,source,note
+Rhine,51.45,6.75,4,UNECE AGN E-waterway network (Europe),anchor Duisburg; system includes Main Neckar Moselle Aare
+Meuse,50.63,5.57,4,UNECE AGN E-waterway network (Europe),anchor Liege
+Scheldt,51.2,4.4,5,UNECE AGN E-waterway network (Europe),anchor Antwerp; small discharge so a looser class
+Seine,49.44,1.08,4,UNECE AGN E-waterway network (Europe),anchor Rouen
+Rhone,45.75,4.83,4,UNECE AGN E-waterway network (Europe),anchor Lyon; system includes the Saone
+Elbe,53.55,10.0,4,UNECE AGN E-waterway network (Europe),anchor Hamburg; system includes Havel Saale Vltava
+Weser,53.08,8.8,4,UNECE AGN E-waterway network (Europe),anchor Bremen
+Oder,52.35,14.55,4,UNECE AGN E-waterway network (Europe),anchor Frankfurt (Oder)
+Vistula,52.25,21.0,4,UNECE AGN E-waterway network (Europe),anchor Warsaw
+Danube,47.5,19.05,4,UNECE AGN E-waterway network (Europe),anchor Budapest; system includes Sava Tisza Drava
+Po,45.13,10.03,4,UNECE AGN E-waterway network (Europe),anchor Cremona
+Dnieper,50.45,30.5,4,UNECE AGN E-waterway network (Europe),anchor Kyiv
+Don,47.22,39.7,4,UNECE AGN E-waterway network (Europe),anchor Rostov-on-Don
+Volga,55.8,49.1,4,UNECE AGN E-waterway network (Europe),anchor Kazan; system includes Kama Oka
+Neva,59.93,30.4,4,UNECE AGN E-waterway network (Europe),anchor St Petersburg
+Mississippi,38.63,-90.2,4,USACE commercially navigable waterway network (US),anchor St Louis; system includes Ohio Missouri Illinois Tennessee Arkansas
+Columbia,45.65,-122.7,4,USACE commercially navigable waterway network (US),anchor Portland; system includes Snake
+Mobile,30.9,-87.95,4,USACE commercially navigable waterway network (US),anchor Mobile; Alabama and Tombigbee rivers
+St Lawrence,46.8,-71.2,3,USACE and Transport Canada Great Lakes - St Lawrence Seaway (not fetched: verify),anchor Quebec; Great Lakes connecting rivers
+Amazon,-3.13,-60.0,3,Wang et al. 2020 Nat. Commun. 11 (Golden Inland Waterways; the paper names the Amazon),anchor Manaus; full list not retrieved
+Parana,-32.95,-60.65,3,Wang et al. 2020 Nat. Commun. 11 (Golden Inland Waterways; the paper names the Parana),anchor Rosario; system includes Paraguay and Uruguay
+Orinoco,8.13,-63.55,3,Wang et al. 2020 Nat. Commun. 11 (Golden Inland Waterways; the paper names the Orinoco),anchor Ciudad Bolivar
+Sao Francisco,-9.4,-40.5,4,Wang et al. 2020 Nat. Commun. 11 (Golden Inland Waterways; the paper names the Sao Francisco),anchor Petrolina
+Yangtze,30.6,114.3,4,Wang et al. 2020 Nat. Commun. 11 (Golden Inland Waterways; the paper names the Yangtze),anchor Wuhan; system includes Han Gan Xiang
+Pearl (Xi Jiang),23.48,111.28,4,Wang et al. 2020 Nat. Commun. 11 (Golden Inland Waterways; the paper names the Pearl),anchor Wuzhou
+Ganges,25.3,83.0,3,Wang et al. 2020 Nat. Commun. 11 (Golden Inland Waterways; the paper names the Ganges),anchor Varanasi
+Mekong,11.55,104.9,3,Lower Mekong barge traffic in Vietnam and Cambodia (not confirmed against the Wang et al. list),anchor Phnom Penh
+Irrawaddy,21.9,96.1,3,Inland water transport in Myanmar (not confirmed against the Wang et al. list),anchor Mandalay
+#Congo,-4.3,15.3,2,candidate - real freight Kinshasa-Kisangani and the Ubangi but not a Golden Inland Waterway,left out: decide with a bbox clip
+#Niger,13.5,2.1,4,excluded - seasonal navigation only,left out on purpose
+#Nile,15.6,32.5,4,excluded - no commercial freight upstream of Egypt,left out on purpose
+#Syr Darya,44.85,65.5,4,excluded - not navigable for freight,left out on purpose
+#Ob,55.0,83.0,3,candidate - seasonal (ice) freight,left out: no seasonality in the model
+#Lena,62.0,129.7,3,candidate - seasonal (ice) freight,left out: no seasonality in the model

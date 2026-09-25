@@ -44,7 +44,7 @@ which for Chile, Italy or Indonesia can land in the sea). It is snapped to the
 network exactly as a centroid is. Legs routed: C→P, P→U, C→U; **P→C is C→P
 read backwards** (e.g. fertilizer processed, then used in cultivation), so it
 costs no extra routing. A raster point that would be refused by the
-`MAX_SNAP_APPROACH_KM` cap is replaced by its centroid (real case: DR Congo
+`MAX_SNAP_APPROACH_KM` cap (`journey.snap_point` decides, [routing.md](routing.md)) is replaced by its centroid (real case: DR Congo
 cultivation); a role with < 5 weighted cells in a country (Monaco, small
 islands: 71 of 738 points) also uses the centroid. Both are flagged.
 
