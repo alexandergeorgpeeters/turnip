@@ -36,7 +36,7 @@ Outputs, all under `data/validation/`: `observed_lanes.csv` (the evaluation lane
 Agreement by tonnes: bulk ambient 82%, normal ambient 70%, normal refrigerated 80%, fresh refrigerated 34%; all classes 78% (calibration 75%, holdout 82%). Corridors: 7 of 17 pass. What it points at, in tonnes:
 - **Fresh classes routed by air.** The model sends 72% of fresh-refrigerated tonnes by air; 6.5% is observed by air (flowers, some berries). Fresh value of time is too high even for perishables; most fresh vegetables and fish travel by road or sea.
 - **Rail and river beat sea overland.** Ukraine to NL/BE/FR (grain, observed 86-98% sea) and China to NL (observed 87% sea, about 3% rail EU-wide) go by river and rail in the model; predicted rail share 11% against 4.5% observed. Time cost dominates the price: per km rail costs 0.118 EUR/t against 0.100 for sea at normal value of time, and sea adds two 96 h port holds.
-- **No ferry / Ro-Ro.** Great Britain to Ireland is 63-93% road (trucks stay on the ferry) but modelled as sea. See the ferry item in [ROADMAP](../../ROADMAP.md).
+- **No ferry / Ro-Ro (fixed by the model change, not yet re-scored).** Great Britain to Ireland is 63-93% road (trucks stay on the ferry) but the first baseline modelled it as sea. The ferry mode ([decision 0021](../decisions/0021-ro-ro-ferry-mode.md)) counts as road in the predicted arrival mode, because Comext reports a lorry on a ferry as road; the committed CSV and `history.csv` row predate it. The ferry corridors in `corridors.csv` will show FAIL against the stale CSV until the outputs are regenerated.
 - **What it gets right:** sea-dominated bulk from the Americas, Australia and West Africa, which is most of the tonnage.
 
 ## What this does not validate

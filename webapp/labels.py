@@ -28,7 +28,7 @@ def make_hub_labeler(port_list, airport_list, inland_port_list):
     seaports = pack(port_list, "seaport", lambda i: pretty_name(i["name"]))
     airports = pack(airport_list, "", lambda i: i["name"])
     inland = pack(inland_port_list, "inland port", lambda i: i["name"])
-    pools = {"sea_port": [seaports, inland], "hub": [airports, inland]}
+    pools = {"sea_port": [seaports, inland], "hub": [airports, inland], "ferry_terminal": [seaports]}
 
     def label(lat, lon, hub_type):
         best, best_km = None, LABEL_MAX_KM

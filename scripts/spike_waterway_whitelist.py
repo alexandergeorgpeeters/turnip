@@ -8,11 +8,13 @@ before deleting the graph cache:
     the system's max_ord_flow and the bounding box - a wrong anchor shows up as a
     surprising box or a tiny km total; two rows resolving to one MAIN_RIV are flagged;
 (b) compares the whitelist against the old discharge network (ORD_FLOW <= 4): km kept,
-    km dropped, and the systems that are dropped on purpose (Niger, Congo, Nile,
+    km dropped, and the systems that are not Golden Inland Waterways (Meuse, Seine,
     Syr Darya, ...) with their size, so it is visible what the whitelist removes;
-(c) with --graph, builds the waterway GeoGraph from the whitelist and checks a few
-    corridors that must stay connected (Rhine, Danube, Mississippi, Yangtze, Amazon,
-    Parana, Volga).
+(c) with --graph, builds the waterway GeoGraph from the whitelist and checks corridors
+    that must stay connected (Rhine, Danube, Mississippi, Yangtze, Amazon, Parana,
+    Volga) and the corridors of the rivers added from Wang et al. 2020 Table 4 (Congo,
+    Nile, Niger, Indian rivers ...): the length along the network against the great
+    circle shows a river that should be clipped or given a lower max_ord_flow.
 
 Usage: python scripts/spike_waterway_whitelist.py [--graph]
 (reads the ~1.3 GB shapefile a few times: a minute or two, not a pipeline run)
@@ -29,13 +31,18 @@ import geopy.distance  # noqa: E402
 
 from transport import config, journey, waterway  # noqa: E402
 
-# Systems the whitelist leaves out ON PURPOSE (label, lat, lon): rivers that pass the discharge
-# filter but have little or no commercial freight, or seasonal/limited navigation.
+# Systems that are NOT Golden Inland Waterways (label, lat, lon): they pass the discharge filter
+# or the old UNECE/USACE lists but are not in Wang et al. 2020 SM Table 4 (decision 0020).
 DROPPED_ON_PURPOSE = [
-    ("Niger at Niamey", 13.5, 2.1),
+    ("Meuse at Liege", 50.63, 5.57),
+    ("Scheldt at Antwerp", 51.2, 4.4),
+    ("Seine at Rouen", 49.44, 1.08),
+    ("Weser at Bremen", 53.08, 8.8),
+    ("Vistula at Warsaw", 52.25, 21.0),
+    ("Po at Cremona", 45.13, 10.03),
+    ("Neva at St Petersburg", 59.93, 30.4),
+    ("Irrawaddy at Mandalay", 21.9, 96.1),
     ("Syr Darya at Kyzylorda", 44.85, 65.5),
-    ("Nile at Khartoum", 15.6, 32.5),
-    ("Congo at Kinshasa", -4.3, 15.3),
     ("Amu Darya at Termez", 37.25, 67.3),
     ("Zambezi at Tete", -16.15, 33.6),
 ]
@@ -46,14 +53,38 @@ CORRIDORS = [
     ("Constanta", (44.18, 28.65), "Vienna (Danube)", (48.21, 16.37)),
     ("New Orleans", (29.95, -90.07), "St. Louis (Mississippi)", (38.63, -90.20)),
     ("Shanghai", (31.2, 121.5), "Wuhan (Yangtze)", (30.6, 114.3)),
-    ("Belem", (-1.45, -48.5), "Manaus (Amazon)", (-3.13, -60.0)),
+    # Santarem, not Belem: Belem sits on the Para estuary, 299 km from the nearest Amazon-system node
+    # (the Tocantins mouth is closer), so it is not an Amazon corridor end in this data.
+    ("Santarem", (-2.44, -54.7), "Manaus (Amazon)", (-3.13, -60.0)),
     ("Buenos Aires", (-34.6, -58.4), "Rosario (Parana)", (-32.95, -60.65)),
     ("Astrakhan", (46.35, 48.05), "Kazan (Volga)", (55.8, 49.1)),
+]
+
+# Corridors of the rivers added from Table 4 (decision 0020), on the real freight stretches. A leg much
+# longer than the great circle, or NOT CONNECTED, says the anchor, max_ord_flow or a clip needs a look.
+NEW_GIW_CORRIDORS = [
+    ("Nantes", (47.22, -1.55), "Angers (Loire)", (47.47, -0.55)),
+    ("Kinshasa", (-4.3, 15.3), "Kisangani (Congo)", (0.52, 25.2)),
+    ("Alexandria", (31.2, 29.9), "Cairo (Nile)", (30.05, 31.23)),
+    ("Hanoi", (21.03, 105.85), "Haiphong (Red)", (20.85, 106.68)),
+    ("Khabarovsk", (48.48, 135.08), "Komsomolsk (Amur)", (50.55, 137.0)),
+    ("Guwahati", (26.18, 91.75), "Dhubri (Brahmaputra)", (26.02, 89.98)),
+    ("Rajahmundry", (17.0, 81.78), "Godavari mouth", (16.7, 82.3)),
+    ("Vijayawada", (16.52, 80.61), "Krishna mouth", (15.75, 80.9)),
+    ("Cuttack", (20.47, 85.88), "Mahanadi mouth", (20.3, 86.7)),
+    ("Sukkur", (27.7, 68.86), "Hyderabad (Indus)", (25.4, 68.35)),
+    ("Lokoja", (7.8, 6.74), "Niger delta (Warri)", (5.5, 5.75)),
+    ("New Westminster", (49.2, -122.9), "Hope (Fraser)", (49.38, -121.44)),
+    ("Maraba", (-5.37, -49.12), "Tocantins mouth", (-1.9, -49.3)),
+    ("Concepcion del Uruguay", (-32.48, -58.23), "Salto (Uruguay)", (-31.4, -58.0)),
+    ("Mobile", (30.7, -88.04), "Demopolis (Tombigbee)", (32.5, -87.85)),
+    ("Quebec", (46.8, -71.2), "Montreal (St Lawrence)", (45.5, -73.55)),
 ]
 
 
 def main(build_graph):
     import geopandas as gpd
+    from shapely.geometry import box
 
     shp = config.HYDRORIVERS_SHP
     waterway.ensure_extracted()
@@ -85,6 +116,8 @@ def main(build_graph):
     for e in entries:
         m = main_rivers[e["system"]]
         sel = lengths[(lengths["MAIN_RIV"] == m) & (lengths["ORD_FLOW"] <= e["max_ord_flow"])]
+        if e.get("clip"):
+            sel = sel[sel.geometry.intersects(box(*e["clip"]))]
         if sel.empty:
             print(f"{e['system']:34s} {m:10d} {e['max_ord_flow']:5d} {'0':>8s}   (nothing kept - check the anchor)")
             continue
@@ -111,7 +144,7 @@ def main(build_graph):
         print(f"  {len(g.nodes):,} nodes, {time.time() - t0:.0f}s")
         # scgraph deletes a real node when a query fails, so check the components first
         component_of = journey.compute_components(g.graph_object.graph)
-        for a_name, a, b_name, b in CORRIDORS:
+        for a_name, a, b_name, b in CORRIDORS + NEW_GIW_CORRIDORS:
             if component_of[g.geokdtree.closest_idx(point=a)] != component_of[g.geokdtree.closest_idx(point=b)]:
                 print(f"  {a_name} -> {b_name}: NOT CONNECTED")
                 continue

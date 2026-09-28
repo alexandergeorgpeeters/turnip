@@ -3,10 +3,10 @@ import pytest
 from transport import config, journey
 
 
-def test_every_product_class_has_all_five_modes_and_transfer_fee():
+def test_every_product_class_has_all_six_modes_and_transfer_fee():
     for name, factors in config.PRODUCT_CLASSES.items():
-        assert set(factors) >= {"road", "rail", "sea", "air", "waterway", "half_transfer_cost"}, name
-        assert set(factors["half_transfer_cost"]) == {"sea_port", "hub"}, name
+        assert set(factors) >= {"road", "rail", "sea", "air", "waterway", "ferry", "half_transfer_cost"}, name
+        assert set(factors["half_transfer_cost"]) == {"sea_port", "hub", "ferry_terminal"}, name
 
 
 def test_default_product_class_resolves_correctly():
@@ -24,7 +24,7 @@ def test_reefer_surcharge_changes_mode_ratios():
     actually flip which route wins, not just its price."""
     ambient = config.PRODUCT_CLASSES["bulk_ambient"]
     refrigerated = config.PRODUCT_CLASSES["bulk_refrigerated"]
-    modes = ("road", "rail", "sea", "air", "waterway")
+    modes = ("road", "rail", "sea", "air", "waterway", "ferry")
     ambient_ratios = {mode: ambient[mode] / ambient["road"] for mode in modes}
     refrigerated_ratios = {mode: refrigerated[mode] / refrigerated["road"] for mode in modes}
     assert ambient_ratios != refrigerated_ratios
@@ -95,3 +95,15 @@ def test_air_flight_leg_cost_reproduces_the_long_haul_anchor_and_falls_per_km_wi
 
     assert per_km(278) > per_km(1000) > per_km(5000) > per_km(anchor)
     assert per_km(278) > 3 * per_km(anchor)  # a 278 km hop is several times dearer per tonne-km than a long flight
+
+
+def test_ferry_terminal_hold_is_hours_not_the_port_hold():
+    """The point of the ferry mode (decision 0021): a Ro-Ro terminal costs hours, a seaport days."""
+    assert config.TRANSFER_TIME_HOURS["ferry_terminal"] < config.TRANSFER_TIME_HOURS["hub"] < config.TRANSFER_TIME_HOURS["sea_port"]
+    for mode_dict in (config.MODE_SPEED_KMH, config.MODE_MONEY_PER_TKM, config.MODE_REEFER_SURCHARGE):
+        assert "ferry" in mode_dict
+
+
+def test_ferry_sits_between_sea_and_road_on_money_and_speed():
+    assert config.MODE_MONEY_PER_TKM["sea"] < config.MODE_MONEY_PER_TKM["ferry"] < config.MODE_MONEY_PER_TKM["road"]
+    assert config.MODE_SPEED_KMH["sea"] < config.MODE_SPEED_KMH["ferry"] < config.MODE_SPEED_KMH["road"]

@@ -7,8 +7,8 @@
   const duration = (hours) => (hours < 48 ? `${fmt(hours)} h` : `${fmt(hours / 24, 1)} days`);
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-  const MODES = ["road", "rail", "sea", "air", "waterway"];
-  const MODE_DASH = { road: null, rail: "2 6", sea: "9 6", air: "12 4 2 4", waterway: "6 3 1 3" };
+  const MODES = ["road", "rail", "sea", "air", "waterway", "ferry"];
+  const MODE_DASH = { road: null, rail: "2 6", sea: "9 6", air: "12 4 2 4", waterway: "6 3 1 3", ferry: "10 3 2 3 2 3" };
   const ROLE_COLOR = { cultivation: "--r-cultivation", processing: "--r-processing", consumption: "--r-consumption" };
   const ROLE_WORD = { cultivation: "grown", processing: "processed", consumption: "consumed" };
   const DEBOUNCE_MS = 300;
@@ -449,7 +449,7 @@
         <li><b>Road rest</b>: one continuous road run is driven at full speed for a set number of hours and more slowly after that, which makes very long truck runs worse than they look.</li>
       </ol>
       <p>For example, for <b>${esc(cls.label)}</b> goods, moving one tonne 1,000 km costs (EUR): ${MODES.map(line).join("; ")}. Each mode change adds
-      <b>${money(t.hub_stop.sea_port)}</b> at a seaport or <b>${money(t.hub_stop.hub)}</b> at an airport or inland port. Road is cheap per hour and flexible;
+      <b>${money(t.hub_stop.sea_port)}</b> at a seaport, <b>${money(t.hub_stop.hub)}</b> at an airport or inland port or <b>${money(t.hub_stop.ferry_terminal)}</b> at each end of a ferry crossing. Road is cheap per hour and flexible;
       sea and rail are cheap per km but slow and need hubs; air is fast but pays per km and per flight. That is why the route changes with the class:
       raise the value of time and goods move to faster modes, lower the layover and ports become worth using.</p>
       <p>Read the results as <b>relative</b>, not as quotes: the network is coarse, countries are single points, rates are blended world

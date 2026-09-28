@@ -1,35 +1,46 @@
-system,anchor_lat,anchor_lon,max_ord_flow,source,note
-Rhine,51.45,6.75,4,UNECE AGN E-waterway network (Europe),anchor Duisburg; system includes Main Neckar Moselle Aare
-Meuse,50.63,5.57,4,UNECE AGN E-waterway network (Europe),anchor Liege
-Scheldt,51.2,4.4,5,UNECE AGN E-waterway network (Europe),anchor Antwerp; small discharge so a looser class
-Seine,49.44,1.08,4,UNECE AGN E-waterway network (Europe),anchor Rouen
-Rhone,45.75,4.83,4,UNECE AGN E-waterway network (Europe),anchor Lyon; system includes the Saone
-Elbe,53.55,10.0,4,UNECE AGN E-waterway network (Europe),anchor Hamburg; system includes Havel Saale Vltava
-Weser,53.08,8.8,4,UNECE AGN E-waterway network (Europe),anchor Bremen
-Oder,52.35,14.55,4,UNECE AGN E-waterway network (Europe),anchor Frankfurt (Oder)
-Vistula,52.25,21.0,4,UNECE AGN E-waterway network (Europe),anchor Warsaw
-Danube,47.5,19.05,4,UNECE AGN E-waterway network (Europe),anchor Budapest; system includes Sava Tisza Drava
-Po,45.13,10.03,4,UNECE AGN E-waterway network (Europe),anchor Cremona
-Dnieper,50.45,30.5,4,UNECE AGN E-waterway network (Europe),anchor Kyiv
-Don,47.22,39.7,4,UNECE AGN E-waterway network (Europe),anchor Rostov-on-Don
-Volga,55.8,49.1,4,UNECE AGN E-waterway network (Europe),anchor Kazan; system includes Kama Oka
-Neva,59.93,30.4,4,UNECE AGN E-waterway network (Europe),anchor St Petersburg
-Mississippi,38.63,-90.2,4,USACE commercially navigable waterway network (US),anchor St Louis; system includes Ohio Missouri Illinois Tennessee Arkansas
-Columbia,45.65,-122.7,4,USACE commercially navigable waterway network (US),anchor Portland; system includes Snake
-Mobile,30.9,-87.95,4,USACE commercially navigable waterway network (US),anchor Mobile; Alabama and Tombigbee rivers
-St Lawrence,46.8,-71.2,3,USACE and Transport Canada Great Lakes - St Lawrence Seaway (not fetched: verify),anchor Quebec; Great Lakes connecting rivers
-Amazon,-3.13,-60.0,3,Wang et al. 2020 Nat. Commun. 11 (Golden Inland Waterways; the paper names the Amazon),anchor Manaus; full list not retrieved
-Parana,-32.95,-60.65,3,Wang et al. 2020 Nat. Commun. 11 (Golden Inland Waterways; the paper names the Parana),anchor Rosario; system includes Paraguay and Uruguay
-Orinoco,8.13,-63.55,3,Wang et al. 2020 Nat. Commun. 11 (Golden Inland Waterways; the paper names the Orinoco),anchor Ciudad Bolivar
-Sao Francisco,-9.4,-40.5,4,Wang et al. 2020 Nat. Commun. 11 (Golden Inland Waterways; the paper names the Sao Francisco),anchor Petrolina
-Yangtze,30.6,114.3,4,Wang et al. 2020 Nat. Commun. 11 (Golden Inland Waterways; the paper names the Yangtze),anchor Wuhan; system includes Han Gan Xiang
-Pearl (Xi Jiang),23.48,111.28,4,Wang et al. 2020 Nat. Commun. 11 (Golden Inland Waterways; the paper names the Pearl),anchor Wuzhou
-Ganges,25.3,83.0,3,Wang et al. 2020 Nat. Commun. 11 (Golden Inland Waterways; the paper names the Ganges),anchor Varanasi
-Mekong,11.55,104.9,3,Lower Mekong barge traffic in Vietnam and Cambodia (not confirmed against the Wang et al. list),anchor Phnom Penh
-Irrawaddy,21.9,96.1,3,Inland water transport in Myanmar (not confirmed against the Wang et al. list),anchor Mandalay
-#Congo,-4.3,15.3,2,candidate - real freight Kinshasa-Kisangani and the Ubangi but not a Golden Inland Waterway,left out: decide with a bbox clip
-#Niger,13.5,2.1,4,excluded - seasonal navigation only,left out on purpose
-#Nile,15.6,32.5,4,excluded - no commercial freight upstream of Egypt,left out on purpose
-#Syr Darya,44.85,65.5,4,excluded - not navigable for freight,left out on purpose
-#Ob,55.0,83.0,3,candidate - seasonal (ice) freight,left out: no seasonality in the model
-#Lena,62.0,129.7,3,candidate - seasonal (ice) freight,left out: no seasonality in the model
+system,anchor_lat,anchor_lon,max_ord_flow,clip,source,note
+Rhine,51.45,6.75,4,,Wang et al. 2020 SM Table 4 No. 1,anchor Duisburg; system includes Main Neckar Moselle Aare
+Danube,47.5,19.05,4,,Wang et al. 2020 SM Table 4 No. 2,anchor Budapest; system includes Sava Tisza Drava
+Elbe,53.55,10.0,4,,Wang et al. 2020 SM Table 4 No. 3,anchor Hamburg; system includes Havel Saale Vltava
+Rhone,45.75,4.83,4,,Wang et al. 2020 SM Table 4 No. 4,anchor Lyon; system includes the Saone
+Loire,47.22,-1.55,4,,Wang et al. 2020 SM Table 4 No. 5,anchor Nantes; added: not in the pre-2026-09-28 whitelist
+Oder,52.35,14.55,4,,Wang et al. 2020 SM Table 4 No. 6,anchor Frankfurt (Oder)
+Dnieper,50.45,30.5,4,,Wang et al. 2020 SM Table 4 No. 7,anchor Kyiv
+Don,47.22,39.7,4,,Wang et al. 2020 SM Table 4 No. 8,anchor Rostov-on-Don
+Volga,55.8,49.1,4,,Wang et al. 2020 SM Table 4 No. 9,anchor Kazan; system includes Kama Oka
+Yangtze,30.6,114.3,4,,Wang et al. 2020 SM Table 4 No. 10,anchor Wuhan; system includes Han Gan Xiang
+Pearl (Xi Jiang),23.48,111.28,4,,Wang et al. 2020 SM Table 4 No. 11,anchor Wuzhou
+Amur,48.48,135.08,3,,Wang et al. 2020 SM Table 4 No. 12,anchor Khabarovsk; added; ice-bound in winter (no seasonality in the model)
+Red,21.03,105.85,4,,Wang et al. 2020 SM Table 4 No. 13,anchor Hanoi; added (Red River Vietnam)
+Mekong,11.55,104.9,3,,Wang et al. 2020 SM Table 4 No. 14,anchor Phnom Penh
+Ganges,25.3,83.0,3,,Wang et al. 2020 SM Table 4 No. 15,anchor Varanasi
+Brahmaputra,26.18,91.75,3,,Wang et al. 2020 SM Table 4 No. 16,anchor Guwahati; added; spike-check phantom runs
+Godavari,17.0,81.78,4,,Wang et al. 2020 SM Table 4 No. 17,anchor Rajahmundry; added; spike-check phantom runs
+Krishna,16.52,80.61,4,,Wang et al. 2020 SM Table 4 No. 18,anchor Vijayawada; added; spike-check phantom runs
+Mahanadi,20.47,85.88,4,,Wang et al. 2020 SM Table 4 No. 19,anchor Cuttack; added; spike-check phantom runs
+Indus,27.7,68.86,3,,Wang et al. 2020 SM Table 4 No. 20,anchor Sukkur; added; spike-check phantom runs
+Mississippi,38.63,-90.2,4,,Wang et al. 2020 SM Table 4 No. 21,anchor St Louis; system includes Ohio Missouri Illinois Tennessee Arkansas
+Columbia,45.65,-122.7,4,,Wang et al. 2020 SM Table 4 No. 22,anchor Portland; system includes Snake
+Mobile,30.9,-87.95,4,,Wang et al. 2020 SM Table 4 No. 23,anchor Mobile; Alabama and Tombigbee rivers
+St Lawrence,46.8,-71.2,3,,Wang et al. 2020 SM Table 4 No. 24,anchor Quebec; Great Lakes connecting rivers
+Fraser,49.2,-122.9,4,,Wang et al. 2020 SM Table 4 No. 25,anchor New Westminster; added
+Amazon,-3.13,-60.0,3,,Wang et al. 2020 SM Table 4 No. 26,anchor Manaus
+Orinoco,8.13,-63.55,3,,Wang et al. 2020 SM Table 4 No. 27,anchor Ciudad Bolivar
+Parana,-32.95,-60.65,3,,Wang et al. 2020 SM Table 4 No. 28,anchor Rosario; system includes Paraguay
+Sao Francisco,-9.4,-40.5,4,,Wang et al. 2020 SM Table 4 No. 29,anchor Petrolina
+Tocantins,-5.37,-49.12,3,,Wang et al. 2020 SM Table 4 No. 30,anchor Maraba; added
+Uruguay,-32.48,-58.23,3,,Wang et al. 2020 SM Table 4 No. 31,anchor Concepcion del Uruguay; added; may share a MAIN_RIV with the Parana (harmless)
+Congo,-4.3,15.3,3,,Wang et al. 2020 SM Table 4 No. 32,anchor Kinshasa; added; 0017 had excluded it - spike-check phantom runs and clip to the freight stretch if needed
+Nile,30.05,31.23,4,29.0 22.0 34.0 32.0,Wang et al. 2020 SM Table 4 No. 33,anchor Cairo; clipped to Egypt (Lake Nasser to the delta): unclipped four pairs ran 3518 km up the Nile to Sudan (0017's failure mode); no commercial freight upstream of Egypt
+Niger,7.8,6.74,4,4.0 3.5 8.0 8.5,Wang et al. 2020 SM Table 4 No. 34,anchor Lokoja; clipped to Lokoja-Niger delta: unclipped a Mali point ran 3031 km down the Niger to China (0017's failure mode); the Mali-Niger-Nigeria upper river is seasonal
+#Meuse,50.63,5.57,4,,not a GIW (basin under 100000 km2); was UNECE AGN,removed in 0020
+#Scheldt,51.2,4.4,5,,not a GIW (basin under 100000 km2); was UNECE AGN,removed in 0020
+#Seine,49.44,1.08,4,,not a GIW (basin under 100000 km2); was UNECE AGN,removed in 0020
+#Weser,53.08,8.8,4,,not a GIW (basin under 100000 km2); was UNECE AGN,removed in 0020
+#Vistula,52.25,21.0,4,,not a GIW (Table 4 has no Vistula); was UNECE AGN,removed in 0020
+#Po,45.13,10.03,4,,not a GIW (basin under 100000 km2); was UNECE AGN,removed in 0020
+#Neva,59.93,30.4,4,,not a GIW (Table 4 has no Neva); was UNECE AGN,removed in 0020
+#Irrawaddy,21.9,96.1,3,,not a GIW (never confirmed against the paper),removed in 0020
+#Syr Darya,44.85,65.5,4,,not a GIW; not navigable for freight,left out on purpose
+#Ob,55.0,83.0,3,,not a GIW; seasonal (ice) freight,left out: no seasonality in the model
+#Lena,62.0,129.7,3,,not a GIW; seasonal (ice) freight,left out: no seasonality in the model

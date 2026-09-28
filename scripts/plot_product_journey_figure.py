@@ -56,6 +56,7 @@ MODE_STYLE = {
     "rail": {"linestyle": (0, (1, 2)), "linewidth": 2.3},
     "air": {"linestyle": (0, (6, 2, 1, 2)), "linewidth": 2.3},
     "waterway": {"linestyle": (0, (4, 1, 1, 1)), "linewidth": 2.3},
+    "ferry": {"linestyle": (0, (8, 2, 2, 2, 2, 2)), "linewidth": 2.3},
 }
 
 # lat_min, lat_max, lon_min, lon_max of the raster cells drawn on the main map (a country's mainland
@@ -260,9 +261,9 @@ def route_leg(combined, mode_ranges, component_of, a, b, hub_type_ranges=(), cos
     segments = mode_segments(
         journey._edge_modes_and_km(combined, path, mode_ranges, cost_factors, hub_type_ranges), node_coords
     )
-    for mode in ("road", "rail", "sea", "air", "waterway"):
+    for mode in ("road", "rail", "sea", "air", "waterway", "ferry"):
         km = sum(s["km"] for s in segments if s["mode"] == mode)
-        if abs(km - (result[f"{mode}_km"] or 0.0)) > 0.5:
+        if abs(km - (result.get(f"{mode}_km") or 0.0)) > 0.5:
             raise RuntimeError(f"{mode} km from the path ({km:.1f}) does not match the journey ({result[f'{mode}_km']})")
     journey._evict_origin_cache(combined, combined.geokdtree.closest_idx(point=(a[0], a[1])))
     return {

@@ -142,7 +142,7 @@ def test_the_committed_corridor_file_is_well_formed():
     corridors = validation.load_corridors()
     assert {"origin", "destination", "product_class", "must_use", "must_not_use", "max_road_km", "max_rail_km", "note"} <= set(corridors.columns)
     assert set(corridors["product_class"]) <= set(config.PRODUCT_CLASSES)
-    modes = {"road", "rail", "sea", "air", "waterway"}
+    modes = {"road", "rail", "sea", "air", "waterway", "ferry"}
     for column in ("must_use", "must_not_use"):
         for text in corridors[column]:
             assert set(t for t in text.split(";") if t) <= modes

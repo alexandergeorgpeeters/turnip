@@ -82,7 +82,10 @@ def load_navigable_rivers(path=None):
     named by one anchor point on its main stem; max_ord_flow is the smallest
     discharge class (see WATERWAY_MAX_ORD_FLOW's comment) kept in it, so a
     system's navigable main stem and big tributaries stay while its headwaters
-    go. Rows whose system starts with "#" are skipped (commented-out candidates)."""
+    go. An optional `clip` column ("min_lon min_lat max_lon max_lat") keeps only the
+    reaches of that system that touch the box - a Golden Inland Waterway kept as a
+    stretch (parsed to a 4-tuple, None when empty or the column is absent). Rows
+    whose system starts with "#" are skipped (commented-out candidates)."""
     path = config.NAVIGABLE_RIVERS_CSV if path is None else path
     entries = []
     with open(path, encoding="utf-8", newline="") as f:
@@ -95,11 +98,27 @@ def load_navigable_rivers(path=None):
                     "anchor_lat": float(row["anchor_lat"]),
                     "anchor_lon": float(row["anchor_lon"]),
                     "max_ord_flow": int(row["max_ord_flow"]),
+                    "clip": _parse_clip(row.get("clip")),
                     "source": row.get("source", ""),
                     "note": row.get("note", ""),
                 }
             )
     return entries
+
+
+def _parse_clip(text):
+    """(min_lon, min_lat, max_lon, max_lat) from "min_lon min_lat max_lon max_lat",
+    None for an empty cell. A malformed box raises (a silently ignored clip would
+    put a whole river system back in the graph)."""
+    if not text or not text.strip():
+        return None
+    parts = text.split()
+    if len(parts) != 4:
+        raise ValueError(f"clip must be 'min_lon min_lat max_lon max_lat', got {text!r}")
+    min_lon, min_lat, max_lon, max_lat = (float(p) for p in parts)
+    if min_lon >= max_lon or min_lat >= max_lat:
+        raise ValueError(f"clip box is empty or inverted: {text!r}")
+    return min_lon, min_lat, max_lon, max_lat
 
 
 def resolve_main_rivers(shp_path, entries, half_box_deg=0.15):
@@ -133,18 +152,35 @@ def filter_whitelisted_rivers(shp_path, entries, main_rivers=None):
     system). The loosest entry's threshold is pushed down as a GDAL attribute
     filter, like filter_navigable_rivers, so the global shapefile is never
     materialized at native size. main_rivers: a precomputed {system: MAIN_RIV}
-    (resolve_main_rivers is run when None). Columns: MAIN_RIV, ORD_FLOW, geometry (file order)."""
+    (resolve_main_rivers is run when None). An entry's `clip` box then drops the
+    system's reaches that do not touch it; a system with any unclipped entry stays
+    whole, and two clipped entries keep the union of their boxes. Columns: MAIN_RIV,
+    ORD_FLOW, geometry (file order)."""
     import geopandas as gpd
+    from shapely.geometry import box
 
     if main_rivers is None:
         main_rivers = resolve_main_rivers(shp_path, entries)
     limit = {}
+    clips = {}  # MAIN_RIV -> list of boxes, or None once any entry of the system is unclipped
     for e in entries:
         main = main_rivers[e["system"]]
         limit[main] = max(limit.get(main, 0), e["max_ord_flow"])
+        if e.get("clip") is None:
+            clips[main] = None
+        elif clips.get(main, []) is not None:
+            clips.setdefault(main, []).append(box(*e["clip"]))
     gdf = gpd.read_file(shp_path, columns=["MAIN_RIV", "ORD_FLOW"], where=f"ORD_FLOW <= {max(limit.values())}")
     keep = gdf["MAIN_RIV"].map(limit)
-    return gdf[keep.notna() & (gdf["ORD_FLOW"] <= keep)].reset_index(drop=True)
+    mask = keep.notna() & (gdf["ORD_FLOW"] <= keep)
+    for main, boxes in clips.items():
+        if boxes is None:
+            continue
+        touches = gdf.geometry.intersects(boxes[0])
+        for other in boxes[1:]:
+            touches |= gdf.geometry.intersects(other)
+        mask &= ~((gdf["MAIN_RIV"] == main) & ~touches)
+    return gdf[mask].reset_index(drop=True)
 
 
 def build_waterway_geograph(

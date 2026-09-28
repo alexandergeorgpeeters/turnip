@@ -1,6 +1,6 @@
 # The unified journey graph
 
-> **What this is:** how the single multi-modal graph is built - five networks, the hubs that join them, and which ports and airports exist.
+> **What this is:** how the single multi-modal graph is built - six networks (road, rail, sea, air, waterway, Ro-Ro ferry), the hubs that join them, and which ports and airports exist.
 > **Read this when:** you wonder why a route uses a given port or airport, or you change which hubs enter the graph. How the graph is *searched and priced* is in [routing.md](routing.md) and [generalized-cost.md](generalized-cost.md).
 
 One decided route per country pair, found by building a single weighted
@@ -34,17 +34,20 @@ requiring a curated "representative port per country" table.
 - **Inland waterway**: built locally (unlike the other three, which are
   fetched pre-built) from HydroRIVERS v1.0. Which reaches count is
   `WATERWAY_SELECTION`: `"whitelist"` (default) keeps only the river systems
-  curated in `data/raw/navigable_rivers.csv` (Europe from the UNECE E-waterway
-  network, the US from the USACE commercially navigable network, the rest from
-  the Golden Inland Waterways of Wang et al. 2020), each up to its own
-  discharge class, resolved to HydroRIVERS `MAIN_RIV` ids - see [decision
-  0017](../decisions/0017-navigable-river-whitelist.md). `"discharge"` is the
+  in `data/raw/navigable_rivers.csv`: exactly the 34 Golden Inland Waterways of
+  Wang et al. 2020 (Supplementary Table 4), each up to its own discharge class,
+  resolved to HydroRIVERS `MAIN_RIV` ids, optionally clipped to a stretch (the
+  `clip` column) - see [decision 0020](../decisions/0020-golden-inland-waterways.md)
+  (0017 built the mechanism). `"discharge"` is the
   older global size-class proxy (`ORD_FLOW`, `WATERWAY_MAX_ORD_FLOW`, ≤4 =
   discharge ≥100 m³/s), which cannot tell the Niger or Syr Darya from the Main
   or Oder. (`ORD_FLOW`, not `ORD_CLAS`, despite the name: that field is a
   topological "which branch of the basin" indicator - see `config.py`'s
   comment.)
-- These five networks are merged into one `GeoGraph` via `scgraph`'s
+- **Ro-Ro ferry**: a curated list of freight ferry links (`data/raw/ferry_routes.csv`, tier
+  1 = essential, tier 2 = secondary), added after the merges - see "Ro-Ro ferries" below and
+  [decision 0021](../decisions/0021-ro-ro-ferry-mode.md).
+- The five networks above (road, rail, sea, waterway, air) are merged into one `GeoGraph` via `scgraph`'s
   `merge_with_other_geograph`, connected **only** at real hub coordinates:
   710 World Port Index ports (all Major, Minor ports not deduped away by a
   nearby Major, plus Small ports that have no Major/Minor port within
@@ -83,6 +86,17 @@ requiring a curated "representative port per country" table.
     picked between them on a marginal road-km difference. A country is never
     left with zero Major/Minor ports by this rule (its best candidate is
     kept if every Minor port would otherwise be dropped by a foreign Major).
+
+## Ro-Ro ferries
+
+A truck drives onto a Ro-Ro ship: no customs, no container handling, hours of check-in instead of the 96 h a seaport hold charges. Modelled as its own mode (`ferry`) and hub type (`ferry_terminal`), because sea + two port holds cannot represent a strait crossing (Great Britain to Ireland is 63-93% road in Comext, [validation](validation.md)).
+
+- **Data**: `data/raw/ferry_routes.csv`, one row per link with both terminals' coordinates, the sailing km (blank = great circle x `FERRY_CIRCUITY`; a stated km below the great circle is rejected) and a tier. There is no open global Ro-Ro route dataset, so the list is curated like the river whitelist; operators are indicative. `FERRY_TIERS` switches tier 2 off.
+- **Construction** (`journey.add_ferry_network`, after the five merges): each terminal becomes a connector node and a ferry node, and the connector joins the nearest road node *of a real road network* (a road-only component of at least `FERRY_MIN_ROAD_COMPONENT_NODES` = 30 nodes) within `FERRY_ROAD_CONNECT_MAX_KM` (50 km). The nearest road node of a port is often a 4-26 node stub that reaches the rest of its country only through a port hub, so joining it would charge the port hold before the first highway. A terminal with no such road in reach is dropped with its links and a warning. Terminals are **not** merged onto the World Port Index connector at the same coordinates: that would charge half the 96 h port hold on each road approach edge, which is exactly what a ferry avoids. Rail is not connected (road Ro-Ro only).
+- **Pricing**: no new rule. Ferry edges are priced by mode and the connectors carry the `ferry_terminal` hub fee, so a crossing pays one fee at each terminal (`TRANSFER_TIME_HOURS["ferry_terminal"]` hours x value of time), and both pricing implementations only needed the new mode.
+- **Road rest**: a ferry ends a road run, so the 12 h of free full-speed driving restart after a crossing (the crossing is the driver's rest).
+- **Validation**: Comext has no ferry code and reports a lorry on a ferry as road, so `ferry_km` counts as road in the predicted arrival mode.
+- The graph cache records the ferry network (tiers, CSV hash, circuity, terminal cap) and rebuilds when it changes.
 
 ## Hub connector caps
 

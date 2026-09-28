@@ -23,6 +23,8 @@ Format: Context, Decision, Alternatives rejected, Consequences, Links. Status is
 | [0014](0014-per-crop-cultivation.md) | Per-crop cultivation: architecture and scale design | accepted, not yet run | role legs, scale |
 | [0015](0015-flat-cost-factor-product-classes.md) | Flat cost-factor product classes | superseded by 0011 | cost model (historical) |
 | [0016](0016-point-snap-and-connector-caps.md) | Point snap onto the road network, hub connector caps | accepted | graph realism, routing |
-| [0017](0017-navigable-river-whitelist.md) | Waterway network from a navigable-river whitelist | accepted | graph, modes |
+| [0017](0017-navigable-river-whitelist.md) | Waterway network from a navigable-river whitelist | accepted; source list superseded in part by 0020 | graph, modes |
 | [0018](0018-webapp-and-vectorised-engine.md) | Local webapp on a vectorised routing engine | accepted | tooling, performance |
 | [0019](0019-validation-against-comext.md) | Validate modal choice against Eurostat Comext | accepted | validation, cost model |
+| [0020](0020-golden-inland-waterways.md) | The waterway network is exactly the 34 Golden Inland Waterways | accepted | graph, modes |
+| [0021](0021-ro-ro-ferry-mode.md) | Ro-Ro ferry mode | accepted, parameters unsourced | graph, modes, cost model, validation |

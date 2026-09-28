@@ -1,6 +1,6 @@
 # 0017 - Waterway network from a navigable-river whitelist
 
-- **Status:** accepted (whitelist entries flagged "not confirmed" in the CSV still to verify)
+- **Status:** accepted; the source list is superseded in part by [0020](0020-golden-inland-waterways.md) (the CSV is now exactly the 34 Golden Inland Waterways; the whitelist mechanism, fingerprint and cache behaviour here still hold)
 - **Area:** graph, modes
 
 ## Context

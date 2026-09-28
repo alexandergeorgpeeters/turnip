@@ -33,10 +33,13 @@ CORRIDORS_CSV = observed.VALIDATION_DIR / "corridors.csv"
 
 def arrival_mode(km_by_mode):
     """The mode a shipment arrives by, from km per mode ({"road": .., "rail": .., "sea": ..,
-    "air": .., "waterway": ..}): air if the flight is the longest leg, sea if there is any sea
-    leg (the port is in or next to the destination), otherwise the longest land mode. A proxy
-    for the mode at the border of the declaring state: v1 of docs/explanation/validation.md."""
-    km = {m: _km(km_by_mode.get(m)) for m in ("road", "rail", "sea", "air", "waterway")}
+    "air": .., "waterway": .., "ferry": ..}): air if the flight is the longest leg, sea if there is
+    any sea leg (the port is in or next to the destination), otherwise the longest land mode. A proxy
+    for the mode at the border of the declaring state: v1 of docs/explanation/validation.md.
+    Ferry km count as ROAD: Comext reports a lorry on a Ro-Ro ferry as road (it has no ferry code),
+    and the model's ferry is a truck crossing (decision 0021)."""
+    km = {m: _km(km_by_mode.get(m)) for m in ("road", "rail", "sea", "air", "waterway", "ferry")}
+    km["road"] += km.pop("ferry")
     if km["air"] > 0 and km["air"] >= max(km["sea"], km["road"], km["rail"]):
         return "air"
     if km["sea"] > 0:
@@ -64,9 +67,9 @@ def predictions_from_csv(lanes, journeys):
     j = journeys.rename(columns={"origin_iso2": "partner", "destination_iso2": "reporter"})
     j = j[j["journey_undecidable_reason"].isna()] if "journey_undecidable_reason" in j else j
     merged = lanes[LANE_KEYS].merge(j, on=LANE_KEYS, how="inner")
-    km_columns = {m: f"journey_{m}_km" for m in ("road", "rail", "sea", "air", "waterway")}
-    merged["predicted_mode"] = [
-        arrival_mode({m: row[c] for m, c in km_columns.items()}) for row in merged.to_dict("records")
+    km_columns = {m: f"journey_{m}_km" for m in ("road", "rail", "sea", "air", "waterway", "ferry")}
+    merged["predicted_mode"] = [  # .get: a journeys CSV written before the ferry mode has no ferry column
+        arrival_mode({m: row.get(c) for m, c in km_columns.items()}) for row in merged.to_dict("records")
     ]
     merged["total_km"] = merged["journey_total_km"]
     merged["cost_eur_per_tonne"] = merged["journey_total_cost_eur_per_tonne"]

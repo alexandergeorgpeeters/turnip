@@ -8,7 +8,7 @@ it).
 """
 from dataclasses import dataclass, fields, replace
 
-MODES = ("road", "rail", "sea", "air", "waterway")
+MODES = ("road", "rail", "sea", "air", "waterway", "ferry")
 
 
 @dataclass(frozen=True)

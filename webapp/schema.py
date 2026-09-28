@@ -3,8 +3,8 @@ units, plausible ranges and plain-language help. The default VALUES are never
 repeated here - they come from config.DEFAULT_COST_PARAMS."""
 from transport import config
 
-MODE_LABELS = {"road": "Road", "rail": "Rail", "sea": "Sea", "air": "Air", "waterway": "Inland waterway"}
-HUB_LABELS = {"sea_port": "Seaport", "hub": "Airport or inland port"}
+MODE_LABELS = {"road": "Road", "rail": "Rail", "sea": "Sea", "air": "Air", "waterway": "Inland waterway", "ferry": "Ro-Ro ferry"}
+HUB_LABELS = {"sea_port": "Seaport", "hub": "Airport or inland port", "ferry_terminal": "Ferry terminal"}
 URGENCY_LABELS = {
     "bulk": ("Bulk", "Keeps for weeks; waiting costs almost nothing (grain, sugar, green coffee)."),
     "normal": ("Normal", "Ordinary goods: time has a moderate price."),
@@ -61,7 +61,7 @@ def param_groups():
         },
         {
             "id": "transfer", "title": "Layover at hubs",
-            "help": "Hours a shipment waits at every mode change (customs, vessel dwell, handling), priced at the value of time. Seaports are far slower than other hubs.",
+            "help": "Hours a shipment waits at every mode change (customs, vessel dwell, handling), priced at the value of time. Seaports are far slower than other hubs; a ferry terminal (check-in, next sailing, unloading) is charged at each end of a crossing.",
             "params": [
                 {"key": f"transfer_hours.{h}", "label": label, "unit": "hours", "min": 0, "max": 1000, "step": 1}
                 for h, label in HUB_LABELS.items()

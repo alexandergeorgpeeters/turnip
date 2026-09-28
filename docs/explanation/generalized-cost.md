@@ -43,7 +43,7 @@ one number per class:
 
 | Axis | What it represents | Mechanism |
 |---|---|---|
-| **Mode** (5) | road, rail, sea, air, waterway | fixed speed + €/tkm per mode |
+| **Mode** (6) | road, rail, sea, air, waterway, ferry | fixed speed + €/tkm per mode |
 | **Urgency** (3) | bulk, normal, fresh | value of time (VOT), €/tonne-hour |
 | **Temperature** (2) | ambient, refrigerated | surcharge on €/tkm |
 
@@ -111,6 +111,7 @@ journey model is international (e.g. crop imports from outside Europe).
 | Sea | 26 km/h (~14 knots) | Covers both container and bulk cargo with one figure. Container-fleet average sailing speed has fallen under slow-steaming economics — 13.8 knots was the Q1 2023 fleet average ([Splash247](https://splash247.com/containerships-moving-at-all-time-low-speeds/)); bulk carriers run 11–16 knots loaded ([cargo-ship speed overview](https://www.quora.com/What-is-the-average-speed-of-a-cargo-ship-between-ports)). 14 knots sits inside both ranges. |
 | Air | 850 km/h | Standard freighter cruise speed — a physical constant, not region-dependent. `AIR_CIRCUITY_FACTOR` (already in `config.py`, 1.05) separately handles the great-circle-vs-real-route gap; this parameter is pure cruise speed. |
 | Inland waterway | 15 km/h | Barge cruising speed is governed by hull-speed physics and typical river-current conditions rather than regulatory regime, so — unlike rail — this figure travels reasonably well outside Europe. Directly sourced: "the average speed of inland vessels is around 15 km/h" ([REWWay, inland waterway logistics research/education body](https://www.rewway.at/en/are-inland-vessels-too-slow-be-competitive/)). |
+| Ro-Ro ferry | 32 km/h (~17 knots) | **Judgment call, not sourced to a single study.** Ro-Pax service speeds are 18-24 knots, but the effective average over a crossing is lower (berthing, pilotage, river and harbour approaches; Rotterdam-Hull takes 11-12 h for about 330 km). 17 knots is the middle of that gap. Between sea (26) and road (65). See [decision 0021](../decisions/0021-ro-ro-ferry-mode.md). |
 
 ### 2.2 Mode: money_per_km (€/tonne-km)
 
@@ -121,6 +122,7 @@ journey model is international (e.g. crop imports from outside Europe).
 | Sea | 0.004 | Bansal et al., *npj Sustainable Mobility and Transport* 2025, peer-reviewed cross-modal unit-cost study ([Nature](https://www.nature.com/articles/s44333-025-00028-6), [PMC](https://pmc.ncbi.nlm.nih.gov/articles/PMC11953041/)): ocean vessels, mean $0.004/tonne-km ($0.002–0.007, 10th–90th percentile), $(2021) — treating $≈€ for order-of-magnitude purposes. |
 | Air | 0.55 | Back-calculated from current market air-freight rates (~$3.50–6.50/kg on major intercontinental lanes — [FreightAmigo 2026](https://www.freightamigo.com/en/blog/logistics/air-freight-rates-and-costs/), [Suaid Global 2026](https://suaidglobal.com/insights/air-freight-cost-per-kg/)) over a representative long-haul distance (~8,500 km) → ≈$0.5–0.6/tkm. **Flagged tension**: the same Bansal et al. 2025 study gives aircraft at $0.844/tkm as a broader average across all route lengths — since this model's air legs are long-haul hub-and-spoke, the market-rate anchor was judged more representative, but this is a judgment call, not a clean single-source pull. **Resolved by a per-flight cost**: 0.55 is now the all-in price *at* `AIR_ANCHOR_KM` = 8,500 km, and every flight leg (each air-air edge of the hub-and-spoke graph) additionally carries a fixed `AIR_FIXED_COST_EUR_PER_TONNE` = 400 EUR/tonne (landing, handling, ground time; money only) with the marginal rate lowered to (0.55 x 8,500 - 400) / 8,500 = 0.503 so an 8,500 km flight costs exactly what it did. The effective cost per tonne-km therefore falls with distance (about 1.9 at 278 km, 0.9 at 1,000 km, 0.81 at 1,300 km - close to the 0.844 all-lengths average - and 0.55 at 8,500 km), which stops short air hops from acting as the cheapest "ferry" over water or network gaps. The 400 is a judgment call (250-1,000 is defensible from the cited rates; normal classes are insensitive between 250 and 400). |
 | Inland waterway | 0.022 | Same PLANCO/BAfG 2007 study, Rhine Big Motor Vessel: 1.95–2.73 c€/tkm across 200–1,000 km. |
+| Ro-Ro ferry | 0.055 | **Judgment call, not yet sourced against operator tariffs.** Placed between sea (0.004) and road (0.10): a Ro-Ro trailer tariff includes the ship's cost of carrying the vehicle (deadweight of a trailer, deck space) that a container on a container ship does not. Sanity check: Rotterdam-Hull (~330 km) comes to ~18 EUR/tonne, ~450 EUR per 25 t trailer before the terminal fee. To source: 2-3 operator tariffs per link class. |
 
 **Caveat carried forward for all three PLANCO/BAfG-sourced figures (road,
 rail, waterway):** this is a single 2007 German study. It's solid for
@@ -183,12 +185,14 @@ time-sensitivity.
 | Waterway | +30% | Same as rail — not independently sourced, road's figure applied as a conservative placeholder. |
 | Sea | +75% | Sourced: ocean reefer container slots run 50–100% above dry container rates on comparable lanes ([HZ Containers](https://hz-containers.com/en/news/reefer-container-vs-dry-container-the-ultimate-guide-to-their-differences/), [Xeneta market updates](https://www.xeneta.com/blog/weekly-container-rate-update-week-42-2022)), spiking to 2–3× in peak season. 75% is the non-peak baseline midpoint. |
 | Air | 0% | Explicit decision: many perishables fly without active refrigeration, relying on transit speed alone rather than a powered reefer unit, making a separate air reefer premium conceptually weaker than for road/sea. |
+| Ro-Ro ferry | +15% | **Judgment call.** A reefer trailer plugs into the ship's power at no separate slot premium, so less than road's +30%; not independently sourced. |
 
 ### 2.5 Transfer time (hours, per mode-change hub use)
 
 | Hub type | Transfer time | Justification |
 |---|---|---|
 | Any mode-change hub except a sea port (rail yard, airport, road↔waterway) | 18 h | Rail: current AAR/Class I system-wide average terminal dwell time ([Class I railroad performance metrics](https://www.traxtech.com/blog/current-class-i-railroad-performance-metrics)), 21.4h — rounded to the same figure applied uniformly per the user's simplification. Air: midpoint of the documented 12–24h consolidation/screening/export-customs window before cargo is tendered to the airline ([CLIMB air freight guide](https://climbtheladder.com/how-long-does-air-freight-take-and-what-impacts-speed/)), separate from the aircraft's own 1–3h ground turnaround. |
+| Ferry terminal (Ro-Ro: drive on / drive off) | 4 h **per terminal**, so 8 h per crossing | **Judgment call.** No customs or container handling for a truck on a Ro-Ro: check-in 1.5-2 h before departure, the average wait for the next sailing, and unloading. Too high for a frequent Channel crossing, too low for a once-daily Baltic link; one number by design (charging by hub type is the only form a static edge weight allows). Sweep 2-8 h with `scripts/validate_sweep.py`. See [decision 0021](../decisions/0021-ro-ro-ferry-mode.md). |
 | Sea port (loading onto/off sea freight) | 96 h (4 days) | Average container dwell time in the terminal yard between discharge and pickup at *efficient* ports is 3–5 days, rising to 7–10+ days at congested ones ([Kpler port congestion guide](https://www.kpler.com/blog/port-congestion-guide-measurement-causes-impact)). 4 days (96h) is the efficient-port baseline. Chosen over the alternative, much smaller figure of ~18h average vessel-*berth* turnaround alone ([UNCTAD Review of Maritime Transport 2019](https://unctad.org/system/files/official-document/rmt2019ch3_en.pdf)), because the cargo's actual door-to-door experience — including customs and yard time before an onward road/rail leg can begin — is what the model should capture, not just crane-operation time. |
 
 ---
@@ -197,17 +201,20 @@ time-sensitivity.
 
 | Category | Values |
 |---|---|
-| Mode speed | Road 65, Rail 30, Sea 26, Air 850, Waterway 15 (km/h) |
-| Mode money_per_km | Road 0.10, Rail 0.035, Sea 0.004, Air 0.55, Waterway 0.022 (€/tkm) |
+| Mode speed | Road 65, Rail 30, Sea 26, Air 850, Waterway 15, Ferry 32 (km/h) |
+| Mode money_per_km | Road 0.10, Rail 0.035, Sea 0.004, Air 0.55, Waterway 0.022, Ferry 0.055 (€/tkm) |
 | Urgency VOT | Bulk 0.5, Normal 2.5, Fresh 50 (€/t·h) |
-| Temperature surcharge | Road/Rail/Waterway +30%, Sea +75%, Air 0% |
-| Transfer time | Any hub 18h, except sea port 96h |
+| Temperature surcharge | Road/Rail/Waterway +30%, Sea +75%, Air 0%, Ferry +15% |
+| Transfer time | Any hub 18h, except sea port 96h and ferry terminal 4h (per terminal) |
 
 ## 4. Known limitations and open items
 
 - Rail/waterway reefer surcharges and rail/air/waterway's shared 18h
   transfer time are placeholders/roundings, not independently sourced —
   see §2.4–2.5.
+- The ferry's speed, rate, reefer surcharge and terminal time are judgment
+  calls (§2.1-2.5), not yet sourced against operator tariffs or schedules;
+  the terminal time is one number for every link whatever its frequency.
 - Road rest time: resolved. Long single-leg road hauls turned out to be
   common (110 of 144 sampled `normal_ambient` routes had a road run over
   780 km, e.g. Nigeria→UAE as one 8,255 km truck run), so §2.1's road
@@ -255,7 +262,7 @@ time-sensitivity.
 ### 5.2 Product classes
 
 Cargo varies along 3 independent axes — **mode**
-(5: road/rail/sea/air/waterway, already per-edge), **urgency** (3:
+(6: road/rail/sea/air/waterway/ferry, already per-edge), **urgency** (3:
 bulk/normal/fresh, the VOT), **temperature** (2: ambient/refrigerated, a
 surcharge on the money term only) — giving `config.PRODUCT_CLASSES`'s 6
 urgency×temperature classes (e.g. `bulk_ambient`, `fresh_refrigerated`),

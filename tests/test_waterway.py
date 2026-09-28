@@ -112,8 +112,32 @@ def test_load_navigable_rivers_parses_rows_and_skips_commented_candidates(tmp_pa
 
     entries = waterway.load_navigable_rivers(path)
 
-    assert entries == [{"system": "Rhine", "anchor_lat": 51.45, "anchor_lon": 6.75, "max_ord_flow": 4,
+    assert entries == [{"system": "Rhine", "anchor_lat": 51.45, "anchor_lon": 6.75, "max_ord_flow": 4, "clip": None,
                         "source": "UNECE", "note": "anchor Duisburg"}]
+
+
+def test_load_navigable_rivers_parses_the_optional_clip_box(tmp_path):
+    path = tmp_path / "navigable_rivers.csv"
+    path.write_text(
+        "system,anchor_lat,anchor_lon,max_ord_flow,clip,source,note\n"
+        "Congo,-4.3,15.3,2,15.0 -5.0 26.0 3.0,GIW,stretch\n"
+        "Rhine,51.45,6.75,4,,GIW,whole\n",
+        encoding="utf-8",
+    )
+
+    entries = waterway.load_navigable_rivers(path)
+
+    assert entries[0]["clip"] == (15.0, -5.0, 26.0, 3.0)
+    assert entries[1]["clip"] is None
+
+
+@pytest.mark.parametrize("bad", ["1 2 3", "5 0 1 3", "a b c d"])
+def test_load_navigable_rivers_rejects_a_malformed_clip(tmp_path, bad):
+    path = tmp_path / "navigable_rivers.csv"
+    path.write_text(f"system,anchor_lat,anchor_lon,max_ord_flow,clip,source,note\nX,0,0,4,{bad},s,n\n", encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        waterway.load_navigable_rivers(path)
 
 
 def _river_fixture(tmp_path):
@@ -161,6 +185,28 @@ def test_filter_whitelisted_rivers_uses_the_loosest_class_when_two_rows_share_a_
     entries = [
         {"system": "A", "anchor_lat": 0.0, "anchor_lon": 0.0, "max_ord_flow": 2},
         {"system": "A tributary", "anchor_lat": 1.0, "anchor_lon": 1.0, "max_ord_flow": 4},
+    ]
+
+    kept = waterway.filter_whitelisted_rivers(path, entries)
+
+    assert sorted(kept["ORD_FLOW"]) == [2, 4]
+
+
+def test_filter_whitelisted_rivers_clip_keeps_only_reaches_touching_the_box(tmp_path):
+    path = _river_fixture(tmp_path)
+    # the ORD_FLOW 2 reach runs (0,0)-(0,1) and the tributary (0,1)-(1,1); the box covers only lon > 0.5
+    entries = [{"system": "A", "anchor_lat": 1.0, "anchor_lon": 0.0, "max_ord_flow": 4, "clip": (0.5, 0.5, 2.0, 2.0)}]
+
+    kept = waterway.filter_whitelisted_rivers(path, entries)
+
+    assert sorted(kept["ORD_FLOW"]) == [4]  # the main stem at lon 0 is outside the box
+
+
+def test_filter_whitelisted_rivers_an_unclipped_entry_keeps_the_whole_system(tmp_path):
+    path = _river_fixture(tmp_path)
+    entries = [
+        {"system": "A", "anchor_lat": 1.0, "anchor_lon": 0.0, "max_ord_flow": 4, "clip": (0.5, 0.5, 2.0, 2.0)},
+        {"system": "A again", "anchor_lat": 0.0, "anchor_lon": 0.0, "max_ord_flow": 4, "clip": None},
     ]
 
     kept = waterway.filter_whitelisted_rivers(path, entries)

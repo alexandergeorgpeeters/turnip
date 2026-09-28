@@ -15,4 +15,8 @@ CN,NL,bulk_ambient,sea,rail,,,"Comext: 87% of Chinese goods into NL by sea, rail
 EC,NL,normal_refrigerated,sea,air,,,Comext: Ecuadorian bananas into NL 90% sea
 ZA,NL,normal_refrigerated,sea,air,,,Comext: South African citrus into NL mostly sea
 KE,NL,fresh_refrigerated,air,,,,Comext: Kenyan cut flowers 100% air
-MA,ES,fresh_refrigerated,,air,,,"Comext: Moroccan tomatoes 82% road (ferry) and 18% sea, no air"
+MA,ES,fresh_refrigerated,ferry,air,,,"Comext: Moroccan tomatoes 82% road (ferry) and 18% sea, no air"
+GB,IE,normal_ambient,ferry,air;sea,,,"Comext: GB-IE is 63-93% road (lorries stay on the ferry); the model must cross by Ro-Ro, not by container ship"
+NL,GB,normal_ambient,ferry,air,,,"Ro-Ro across the North Sea or Channel (Hull/Harwich-Rotterdam, Dover-Calais); no flight"
+IE,FR,normal_ambient,ferry,air,,,"Direct Ro-Ro (Rosslare/Dublin-Cherbourg, Dublin-Zeebrugge) or the UK land bridge; no flight"
+DK,SE,normal_ambient,,sea;air,,,"ROADMAP: went by sea to the Oslofjord; must be land or ferry once Helsingor-Helsingborg / the Oresund crossing exists"

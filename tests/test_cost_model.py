@@ -32,13 +32,13 @@ def test_editing_a_parameter_changes_only_what_it_should():
     before = cost_model.build_class_bundle(DEFAULTS, "normal", "ambient")
     after = cost_model.build_class_bundle(slower, "normal", "ambient")
     assert after["rail"] > before["rail"]
-    for key in ("road", "sea", "air", "waterway", "road_long", "half_transfer_cost"):
+    for key in ("road", "sea", "air", "waterway", "ferry", "road_long", "half_transfer_cost"):
         assert after[key] == before[key]
 
 
 def test_from_dict_merges_nested_values_and_leaves_base_untouched():
     edited = DEFAULTS.from_dict({"transfer_hours": {"hub": 24}, "road_free_hours": 8}, DEFAULTS)
-    assert edited.transfer_hours == {"sea_port": 96, "hub": 24}
+    assert edited.transfer_hours == {"sea_port": 96, "hub": 24, "ferry_terminal": 4}
     assert edited.road_free_hours == 8
     assert DEFAULTS.transfer_hours["hub"] == 18  # the defaults are not mutated
 
@@ -82,7 +82,9 @@ def test_class_cost_table_matches_the_bundle_per_1000_km():
     for mode in cost_model.MODES:
         assert table["modes"][mode]["total"] == pytest.approx(bundle[mode] * 1000)
         assert table["modes"][mode]["money"] + table["modes"][mode]["time"] == pytest.approx(table["modes"][mode]["total"])
-    assert table["hub_stop"] == {"sea_port": pytest.approx(96 * 2.5), "hub": pytest.approx(18 * 2.5)}
+    assert table["hub_stop"] == {
+        "sea_port": pytest.approx(96 * 2.5), "hub": pytest.approx(18 * 2.5), "ferry_terminal": pytest.approx(4 * 2.5)
+    }
     assert table["road_free_km"] == 780
 
 

@@ -83,7 +83,11 @@ ARCTIC_EXCLUSION_LON_MAX = -170.0  # box wraps the antimeridian through to here
 
 # doc sec 2.1 - blended global averages, not EU-only (this is an
 # international model, not a single-region one).
-MODE_SPEED_KMH = {"road": 65, "rail": 30, "sea": 26, "air": 850, "waterway": 15}
+# ferry (Ro-Ro, docs/decisions/0021-ro-ro-ferry-mode.md): about 17 knots average
+# over a crossing - Ro-Pax service speed is 18-24 kn, berthing, pilotage and river
+# approaches (Rotterdam-Hull is 11-12 h for ~330 km) pull the average down. This
+# project's own judgment call.
+MODE_SPEED_KMH = {"road": 65, "rail": 30, "sea": 26, "air": 850, "waterway": 15, "ferry": 32}
 
 # doc sec 2.2, EUR/tonne-km. road/rail/waterway sourced from the 2007
 # PLANCO/BAfG study; sea/air this project's own placement within real-world
@@ -91,7 +95,10 @@ MODE_SPEED_KMH = {"road": 65, "rail": 30, "sea": 26, "air": 850, "waterway": 15}
 # air's 0.55 is the all-in price per tonne-km AT AIR_ANCHOR_KM (it was
 # back-calculated from ~8,500 km lanes); the marginal per-km rate actually
 # used is derived from it in cost_model.mode_cost_per_km, see AIR_FIXED_COST_EUR_PER_TONNE.
-MODE_MONEY_PER_TKM = {"road": 0.10, "rail": 0.035, "sea": 0.004, "air": 0.55, "waterway": 0.022}
+# ferry's 0.055 is this project's own placement between sea and road, in the range of
+# Ro-Ro trailer tariffs (Rotterdam-Hull ~18 EUR/tonne, ~450 EUR per 25 t trailer, before
+# the terminal fee); not yet sourced against operator tariffs.
+MODE_MONEY_PER_TKM = {"road": 0.10, "rail": 0.035, "sea": 0.004, "air": 0.55, "waterway": 0.022, "ferry": 0.055}
 
 # Air cost per flight leg (landing, handling, ground time; money only, no VOT
 # term), EUR/tonne. Every air-air edge in the graph is exactly one flight leg
@@ -112,7 +119,8 @@ AIR_ANCHOR_KM = 8500
 # much higher than the others (mature reefer *containers* still cost more
 # per slot than dry cargo) - air already prices at a premium with no
 # separate reefer service tier, so 0.0.
-MODE_REEFER_SURCHARGE = {"road": 0.30, "rail": 0.30, "waterway": 0.30, "sea": 0.75, "air": 0.0}
+# ferry's 0.15: a reefer trailer plugs into ship power, so less than road's own 0.30.
+MODE_REEFER_SURCHARGE = {"road": 0.30, "rail": 0.30, "waterway": 0.30, "sea": 0.75, "air": 0.0, "ferry": 0.15}
 
 # EUR/tonne-hour value of time per urgency tier. doc sec 2.3: bulk's is
 # near-zero (a week's delay costs almost nothing per tonne); fresh's is the
@@ -130,7 +138,14 @@ URGENCY_VOT_EUR_PER_TONNE_HOUR = {"bulk": 0.5, "normal": 2.5, "fresh": 50}
 # deliberate choice (see the implementation plan): it's the only version
 # that can be baked into static graph edge weights, so the router can
 # actually route around expensive port transfers.
-TRANSFER_TIME_HOURS = {"sea_port": 96, "hub": 18}
+#
+# "ferry_terminal" is a Ro-Ro terminal (ferry.py): a truck drives on, there is no
+# customs or container handling, so hours instead of days. It is charged per
+# TERMINAL (loading and unloading each), 4 h = check-in 1.5-2 h + the average wait
+# for the next sailing + unloading, so a crossing pays 8 h. High for the Channel
+# (frequent sailings), low for a once-daily Baltic link; one number on purpose
+# (docs/decisions/0021-ro-ro-ferry-mode.md). Judgment call: sweep 2-8 h.
+TRANSFER_TIME_HOURS = {"sea_port": 96, "hub": 18, "ferry_terminal": 4}
 
 # Road rest time (EU 561/2006-style driving limits, in spirit): one continuous
 # road run - a maximal stretch of road edges, approach edges included, ended by
@@ -272,6 +287,29 @@ APPROACH_SEQUENCE_MIN_KM = 1.0
 # node). Air connector edges are 0 km and never pruned. The graph cache stores the
 # caps it was built with and is rebuilt or upgraded when they differ.
 HUB_CONNECT_MAX_KM = {"road": 150, "rail": 50, "waterway": 25, "sea": 250}
+
+# --- Ro-Ro ferry mode (see ferry.py, docs/decisions/0021-ro-ro-ferry-mode.md) ---
+# Curated freight ferry links (like NAVIGABLE_RIVERS_CSV): terminals and sailing km.
+FERRY_ROUTES_CSV = RAW_DIR / "ferry_routes.csv"
+# Which tiers of the CSV enter the graph: 1 = essential freight links, 2 = secondary.
+# Drop 2 for a lean network.
+FERRY_TIERS = (1, 2)
+# Sailing km = great-circle km x this, for a link whose CSV row gives no km.
+FERRY_CIRCUITY = 1.10
+# A ferry terminal joins the nearest ROAD node of a real road network only within this
+# straight-line km; a terminal with none in reach is dropped with its links, with a warning.
+# world_highways is a coarse (major-highway) network: at 25 km the first real-graph run
+# dropped Holyhead (30 km), Gedser (46), Roedby (33), Grenaa (26) and Swinoujscie (25),
+# all real freight terminals on minor roads; 50 keeps them (tighter than HUB_CONNECT_MAX_KM["road"]).
+FERRY_ROAD_CONNECT_MAX_KM = 50
+# "A real road network" = a road-only connected component of at least this many nodes. The
+# nearest road node of 26 of the 120 terminals was on a port stub of 4-26 nodes (Tunis,
+# Harwich, Trelleborg, Civitavecchia, Travemuende ...), joined to the rest of its country only
+# through a port hub: a truck at such a terminal pays the 96 h port hold to reach the
+# highways, and Tunisia -> Italy went by road to Algiers. 30 skips every stub seen and keeps
+# every real island network (Malta 169, Iceland 47); Torshavn (Faroe, 36 nodes far away) is
+# the one terminal left with nothing in reach.
+FERRY_MIN_ROAD_COMPONENT_NODES = 30
 
 # --- raster inputs for role-specific representative points (see rasters.py) ---
 # Raw downloads (gitignored, re-fetch per README). Each role's weight grid is

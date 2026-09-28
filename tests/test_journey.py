@@ -1268,7 +1268,7 @@ def test_prune_long_connector_edges_leaves_uncapped_modes_alone():
 
 
 def _fake_build(calls, graph_factory):
-    def build(ports, airports, inland, connector_caps=None):
+    def build(ports, airports, inland, connector_caps=None, ferry_network=None):
         calls.append(connector_caps)
         graph, nodes, ranges = graph_factory()
         return GeoGraph(graph=graph, nodes=nodes), ranges, journey.compute_components(graph), []
@@ -1306,10 +1306,13 @@ def test_graph_cache_without_or_with_another_fingerprint_is_rebuilt_with_the_cur
     monkeypatch.setattr(config, "HUB_CONNECT_MAX_KM", {"road": 150})
     calls = []
     monkeypatch.setattr(journey, "build_combined_graph", _fake_build(calls, _hub_graph))
+    monkeypatch.setattr(journey.ferry, "load_ferry_network", lambda *a, **k: ([], []))  # no real CSV in a mechanics test
     other_caps = {**journey._network_fingerprint(), "connector_caps": {"road": 999}}
     other_waterway = {**journey._network_fingerprint(), "waterway": "whitelist:someotherhash"}
+    other_ferry = {**journey._network_fingerprint(), "ferry": "tiers:1;circuity:1.1;road:25;csv:someotherhash"}
+    no_ferry_key = {k: v for k, v in journey._network_fingerprint().items() if k != "ferry"}  # written before the ferry mode
 
-    for stale in (None, other_caps, other_waterway):  # legacy cache, other caps, other waterway network
+    for stale in (None, other_caps, other_waterway, other_ferry, no_ferry_key):  # legacy, other caps / waterway / ferry network
         calls.clear()
         _write_cache(cache, stale)
         journey.load_or_build_combined_graph([], [], cache_path=cache, cost_factors=_IDENTITY_COST_FACTORS)

@@ -266,3 +266,24 @@ def test_role_crop_outputs_same_country_missing_and_filter(tmp_path):
 
     only_wheat = postprocess.write_role_crop_outputs(lookup, by_crop, alias, within, shards, tmp_path / "out2", crops=["wheat"])
     assert [p.name for p in (tmp_path / "out2").glob("*.csv")] == ["wheat.csv"] and only_wheat["crops"] == 1
+
+
+def test_ferry_km_flows_into_the_wide_rows_and_defaults_to_zero_for_older_checkpoints():
+    """journey_ferry_km is a wide column; a checkpoint row written before the ferry mode has no
+    ferry_km key and reads as 0 km, not a crash and not None."""
+    assert "journey_ferry_km" in postprocess.WIDE_COLUMNS
+    lookup = {
+        "BE": {"alpha_3": "BEL", "name": "Belgium", "area_km2": 30528.0},
+        "GB": {"alpha_3": "GBR", "name": "United Kingdom", "area_km2": 243610.0},
+    }
+    base = {"mode_sequence": "road,ferry,road", "road_km": 100.0, "rail_km": 0.0, "sea_km": 0.0, "air_km": 0.0,
+            "waterway_km": 0.0, "transfer_km": 0.0, "total_km": 142.0, "undecidable_reason": None}
+    with_ferry = {"BE": {"GB": {**base, "ferry_km": 42.0}}}
+    old_checkpoint = {"BE": {"GB": dict(base)}}
+
+    rows, _ = postprocess.build_expanded_rows(lookup, with_ferry)
+    old_rows, _ = postprocess.build_expanded_rows(lookup, old_checkpoint)
+
+    assert {r["journey_ferry_km"] for r in rows if r["origin_iso2"] != r["destination_iso2"]} == {42.0}
+    assert {r["journey_ferry_km"] for r in old_rows if r["origin_iso2"] != r["destination_iso2"]} == {0.0}
+    assert all(r["journey_ferry_km"] == 0.0 for r in rows if r["origin_iso2"] == r["destination_iso2"])  # self rows

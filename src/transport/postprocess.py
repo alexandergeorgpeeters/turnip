@@ -26,6 +26,7 @@ WIDE_COLUMNS = ID_COLUMNS + [
     "journey_sea_km",
     "journey_air_km",
     "journey_waterway_km",
+    "journey_ferry_km",
     "journey_transfer_km",
     "journey_total_km",
     "journey_total_cost_eur_per_tonne",
@@ -39,6 +40,7 @@ JOURNEY_UNDECIDABLE_FIELDS = {
     "sea_km": None,
     "air_km": None,
     "waterway_km": None,
+    "ferry_km": None,
     "transfer_km": None,
     "total_km": None,
     "total_cost_eur_per_tonne": None,
@@ -127,6 +129,7 @@ def build_expanded_rows(countries_lookup, journeys_nested=None, cost_factors=Non
                     "sea_km": 0.0,
                     "air_km": 0.0,
                     "waterway_km": 0.0,
+                    "ferry_km": 0.0,
                     "transfer_km": 0.0,
                     "total_km": d["road"],
                     "total_cost_eur_per_tonne": compute_self_cost(d["road"], cost_factors),
@@ -153,6 +156,7 @@ def build_expanded_rows(countries_lookup, journeys_nested=None, cost_factors=Non
                     "journey_sea_km": j["sea_km"],
                     "journey_air_km": j["air_km"],
                     "journey_waterway_km": j["waterway_km"],
+                    "journey_ferry_km": j.get("ferry_km", 0.0),
                     "journey_transfer_km": j["transfer_km"],
                     "journey_total_km": j["total_km"],
                     "journey_total_cost_eur_per_tonne": j.get("total_cost_eur_per_tonne"),
@@ -186,7 +190,7 @@ def within_country_journey(alpha_2, role_a, role_b, within, area_km2, cost_facto
         km, source = compute_self_distance(area_km2)["road"], "within_disk_fallback"
     return (
         {"mode_sequence": "road", "road_km": km, "rail_km": 0.0, "sea_km": 0.0, "air_km": 0.0,
-         "waterway_km": 0.0, "transfer_km": 0.0, "total_km": km,
+         "waterway_km": 0.0, "ferry_km": 0.0, "transfer_km": 0.0, "total_km": km,
          "total_cost_eur_per_tonne": compute_self_cost(km, cost_factors)},
         source,
     )
@@ -227,6 +231,7 @@ def build_role_rows(countries_lookup, journeys_nested, within):
                         "journey_sea_km": j["sea_km"],
                         "journey_air_km": j["air_km"],
                         "journey_waterway_km": j["waterway_km"],
+                        "journey_ferry_km": j.get("ferry_km", 0.0),
                         "journey_transfer_km": j["transfer_km"],
                         "journey_total_km": j["total_km"],
                         "journey_total_cost_eur_per_tonne": j.get("total_cost_eur_per_tonne"),
@@ -289,6 +294,7 @@ def _role_crop_row(countries_lookup, origin, origin_role, destination, destinati
         "journey_sea_km": j["sea_km"],
         "journey_air_km": j["air_km"],
         "journey_waterway_km": j["waterway_km"],
+        "journey_ferry_km": j.get("ferry_km", 0.0),
         "journey_transfer_km": j["transfer_km"],
         "journey_total_km": j["total_km"],
         "journey_total_cost_eur_per_tonne": j.get("total_cost_eur_per_tonne"),
@@ -418,7 +424,7 @@ def build_class_rows(countries_lookup, classes_nested):
                     j = {
                         "mode_sequence": "road" if d["road"] is not None else None,
                         "road_km": d["road"], "rail_km": 0.0, "sea_km": 0.0, "air_km": 0.0,
-                        "waterway_km": 0.0, "transfer_km": 0.0, "total_km": d["road"],
+                        "waterway_km": 0.0, "ferry_km": 0.0, "transfer_km": 0.0, "total_km": d["road"],
                         "total_cost_eur_per_tonne": compute_self_cost(d["road"], cost_factors),
                     }
                 else:
@@ -441,6 +447,7 @@ def build_class_rows(countries_lookup, classes_nested):
                         "journey_sea_km": j["sea_km"],
                         "journey_air_km": j["air_km"],
                         "journey_waterway_km": j["waterway_km"],
+                        "journey_ferry_km": j.get("ferry_km", 0.0),
                         "journey_transfer_km": j["transfer_km"],
                         "journey_total_km": j["total_km"],
                         "journey_total_cost_eur_per_tonne": j.get("total_cost_eur_per_tonne"),

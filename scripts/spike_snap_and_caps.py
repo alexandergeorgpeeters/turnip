@@ -127,7 +127,7 @@ def main(cls, skip_sample):
                 print(f"  {o}->{d}: {r['undecidable_reason']}")
             else:
                 print(f"  {o}->{d}: {r['mode_sequence']:32s} {r['total_km']:8,.0f} km  {r['total_cost_eur_per_tonne']:7,.0f} EUR/t"
-                      f"   road {r['road_km']:,.0f} rail {r['rail_km']:,.0f} sea {r['sea_km']:,.0f} air {r['air_km']:,.0f} ww {r['waterway_km']:,.0f}")
+                      f"   road {r['road_km']:,.0f} rail {r['rail_km']:,.0f} sea {r['sea_km']:,.0f} air {r['air_km']:,.0f} ww {r['waterway_km']:,.0f} ferry {r['ferry_km']:,.0f}")
         origin = journey.snap_point(combined, mode_ranges, component_of, road_kdtree, by_code[o]["lat"], by_code[o]["lon"], by_code[o].get("area_km2"))
         journey._evict_origin_cache(combined, origin.node_idx, origin.road_idx)
 
@@ -151,6 +151,7 @@ def main(cls, skip_sample):
                 origin_snap=snap_a, cost_factors=factors, hub_type_ranges=hub_type_ranges, area_b=b.get("area_km2"),
             )
             if not r["undecidable_reason"]:
+                r["_pair"] = f"{o}-{d}"
                 rows.append(r)
         journey._evict_origin_cache(combined, snap_a.node_idx, snap_a.road_idx)
     n = len(rows)
@@ -158,7 +159,12 @@ def main(cls, skip_sample):
     print(f"  {n} pairs in {time.time() - t0:.0f}s (before the change: {BASELINE['pairs']})")
     print(f"  pairs with an air leg:            {pct('air_km', 0):5.1f}%   (before {BASELINE['air_pct']}%)")
     print(f"  waterway over 2,000 km:           {pct('waterway_km', 2000):5.1f}%   (before {BASELINE['waterway_gt2000_pct']}%)")
+    print(f"  pairs with a ferry crossing:      {pct('ferry_km', 0):5.1f}%   (ferry over 2,000 km: {pct('ferry_km', 2000):.1f}%)")
     print(f"  road over 5,000 km:               {pct('road_km', 5000):5.1f}%   (before {BASELINE['road_gt5000_pct']}%)")
+    longest = sorted(rows, key=lambda r: r["waterway_km"], reverse=True)[:8]
+    print("  longest waterway runs:", [(r["_pair"], round(r["waterway_km"])) for r in longest])
+    longest = sorted(rows, key=lambda r: r["ferry_km"], reverse=True)[:8]
+    print("  longest ferry runs:   ", [(r["_pair"], round(r["ferry_km"])) for r in longest])
     print(f"  median cost EUR/t:                {float(np.median([r['total_cost_eur_per_tonne'] for r in rows])):7,.0f}   (before {BASELINE['median_cost']:,})")
 
 

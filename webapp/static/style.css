@@ -19,6 +19,7 @@
   --m-sea: #1f77b4;
   --m-air: #c23b5b;
   --m-waterway: #1f9d8b;
+  --m-ferry: #7a8a1c;
   --m-hub: #8a8f94;
   --r-cultivation: #3a8a3a;
   --r-processing: #c98a12;
@@ -31,7 +32,7 @@
     --bg: #14181b; --surface: #1d2327; --surface-2: #262d32; --text: #e7eaec; --muted: #9aa5ad;
     --line: #38424a; --accent: #6db3e3; --accent-text: #0c1a24; --danger: #ff8a80; --danger-bg: #2b1a19;
     --ocean: #1a2730; --land: #2b3238; --land-line: #4a545c; --changed: #4a3f12;
-    --m-road: #f0a04b; --m-rail: #a58cf0; --m-sea: #5aaee6; --m-air: #ee6f8c; --m-waterway: #47cbb8;
+    --m-road: #f0a04b; --m-rail: #a58cf0; --m-sea: #5aaee6; --m-air: #ee6f8c; --m-waterway: #47cbb8; --m-ferry: #b9c94e;
     --r-cultivation: #6fca6f; --r-processing: #e8b33f; --r-consumption: #6db3e3;
     --money: #7fb0d1; --time: #e6a25a;
   }
@@ -108,11 +109,11 @@ button:focus-visible, select:focus-visible, input:focus-visible, .file-button:fo
 .seq { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
 .pill { border-radius: 999px; padding: 1px 10px; font-size: 0.8rem; color: #fff; }
 .pill.road { background: var(--m-road); } .pill.rail { background: var(--m-rail); } .pill.sea { background: var(--m-sea); }
-.pill.air { background: var(--m-air); } .pill.waterway { background: var(--m-waterway); } .pill.hub { background: var(--m-hub); }
+.pill.air { background: var(--m-air); } .pill.waterway { background: var(--m-waterway); } .pill.ferry { background: var(--m-ferry); } .pill.hub { background: var(--m-hub); }
 .stack { display: flex; height: 16px; border-radius: 4px; overflow: hidden; background: var(--surface-2); margin: 6px 0 2px; }
 .stack span { display: block; height: 100%; }
 .stack span.road { background: var(--m-road); } .stack span.rail { background: var(--m-rail); } .stack span.sea { background: var(--m-sea); }
-.stack span.air { background: var(--m-air); } .stack span.waterway { background: var(--m-waterway); } .stack span.hub { background: var(--m-hub); }
+.stack span.air { background: var(--m-air); } .stack span.waterway { background: var(--m-waterway); } .stack span.ferry { background: var(--m-ferry); } .stack span.hub { background: var(--m-hub); }
 .split { display: flex; gap: 14px; font-size: 0.82rem; color: var(--muted); margin-bottom: 6px; }
 .split b { color: var(--text); }
 .sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; }

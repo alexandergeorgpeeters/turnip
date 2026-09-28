@@ -27,6 +27,7 @@ import math
 import multiprocessing
 import pickle
 import time
+import warnings
 from collections import Counter, deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,7 +38,7 @@ from geokdtree import GeoKDTree
 from scgraph.geograph import GeoGraph
 from tqdm import tqdm
 
-from transport import config, network_graph, waterway
+from transport import config, ferry, network_graph, waterway
 
 _NOT_CONNECTED_MARKER = "not connected"
 
@@ -52,6 +53,7 @@ _UNDECIDABLE_FIELDS = {
     "sea_km": None,
     "air_km": None,
     "waterway_km": None,
+    "ferry_km": None,
     "transfer_km": None,
     "total_km": None,
     "total_cost_eur_per_tonne": None,
@@ -62,14 +64,14 @@ _UNDECIDABLE_FIELDS = {
 class ModeRange:
     start: int  # inclusive
     end: int  # exclusive
-    mode: str  # "sea" | "road" | "rail" | "air" | "waterway" | "connector"
+    mode: str  # "sea" | "road" | "rail" | "air" | "waterway" | "ferry" | "connector"
 
 
 @dataclass
 class HubTypeRange:
     start: int  # inclusive
     end: int  # exclusive
-    hub_type: str  # "sea_port" | "hub"
+    hub_type: str  # "sea_port" | "hub" | "ferry_terminal"
 
 
 def _compute_hub_type_ranges(mode_ranges, n_port_coords):
@@ -83,7 +85,9 @@ def _compute_hub_type_ranges(mode_ranges, n_port_coords):
     see build_combined_graph - the port_coords PREFIX) and "hub" for the
     remainder (the appended inland-only points, no sea access). The air-merge
     connector range is always "hub" (airport_coords never coincides with a
-    seaport). n_port_coords must be len(port_coords) at graph-build time."""
+    seaport). The ferry connector range (add_ferry_network) is always
+    "ferry_terminal": a Ro-Ro terminal with its own hub fee, never a WPI port hub.
+    n_port_coords must be len(port_coords) at graph-build time."""
     out = []
     for i, r in enumerate(mode_ranges):
         if r.mode != "connector":
@@ -93,6 +97,8 @@ def _compute_hub_type_ranges(mode_ranges, n_port_coords):
             out.append(HubTypeRange(r.start, r.end, "sea_port"))
         elif created_by == "air":
             out.append(HubTypeRange(r.start, r.end, "hub"))
+        elif created_by == "ferry":
+            out.append(HubTypeRange(r.start, r.end, "ferry_terminal"))
         elif created_by == "waterway":
             n_sea = min(n_port_coords, r.end - r.start)
             if n_sea:
@@ -161,7 +167,101 @@ def prune_long_connector_edges(graph, mode_ranges, caps=None):
     return dict(removed)
 
 
-def build_combined_graph(ports_list, airports_list, inland_port_coords=(), connector_caps=None):
+def _road_component_of(graph, road_range):
+    """{road node index: size of its road-only connected component} - a BFS over the
+    edges that stay inside road_range (no connector, sea, rail ...), so a port stub of
+    4 road nodes reads 4 even though the port hub joins it to the whole graph."""
+    size_of = {}
+    for start in range(road_range.start, road_range.end):
+        if start in size_of:
+            continue
+        members, stack = [start], [start]
+        size_of[start] = 0
+        while stack:
+            u = stack.pop()
+            for v in graph[u]:
+                if road_range.start <= v < road_range.end and v not in size_of:
+                    size_of[v] = 0
+                    members.append(v)
+                    stack.append(v)
+        for u in members:
+            size_of[u] = len(members)
+    return size_of
+
+
+def add_ferry_network(combined, mode_ranges, terminals, links, max_road_km=None, min_road_nodes=None):
+    """Append the Ro-Ro ferry network to `combined` (real km) and return the new
+    GeoGraph; mode_ranges gets two ranges appended, [connector, ferry], so
+    _compute_hub_type_ranges types the connectors "ferry_terminal". terminals/links
+    are ferry.build_network's output.
+
+    Each terminal becomes a connector node and a ferry node at its coordinate: connector
+    <-> ferry node (0.001 km, an approach edge) and connector <-> the nearest road node of
+    a real road network within max_road_km (default config.FERRY_ROAD_CONNECT_MAX_KM;
+    straight-line km x config.CONNECTOR_CIRCUITY, an approach edge priced as road). "Real"
+    means a road-only component of at least min_road_nodes nodes (default
+    config.FERRY_MIN_ROAD_COMPONENT_NODES): the nearest road node of a port is often a
+    4-node stub joined to its country only through a port hub, and a truck starting there
+    would pay the 96 h port hold before reaching a highway. Each link is a
+    ferry <-> ferry edge of its sailing km, both ways. A road -> ferry -> road path
+    pays one full ferry_terminal fee per terminal (half on each of its two approach
+    edges) and never the sea_port hold, which is why a terminal is NOT merged onto the
+    WPI port connector at its coordinates. A terminal with no such road node within reach
+    is dropped with its links, with a warning naming it. Rail is not connected (road
+    Ro-Ro only, decision 0021)."""
+    if not terminals:
+        return combined
+    max_road_km = config.FERRY_ROAD_CONNECT_MAX_KM if max_road_km is None else max_road_km
+    min_road_nodes = config.FERRY_MIN_ROAD_COMPONENT_NODES if min_road_nodes is None else min_road_nodes
+    graph, nodes = combined.graph_object.graph, combined.nodes
+    road_range = next(r for r in mode_ranges if r.mode == "road")
+    size_of = _road_component_of(graph, road_range)
+    index_map = [i for i, size in size_of.items() if size >= min_road_nodes]
+    if not index_map:
+        warnings.warn(f"no road component of {min_road_nodes} nodes or more: no ferry terminal can join the road network", stacklevel=2)
+        return combined
+    tree = GeoKDTree(points=[nodes[i] for i in index_map])
+
+    kept, dropped = {}, []
+    for i, t in enumerate(terminals):
+        road_idx = index_map[tree.closest_idx(point=(t["lat"], t["lon"]))]
+        km = geopy.distance.distance((t["lat"], t["lon"]), tuple(nodes[road_idx])).km
+        if km <= max_road_km:
+            kept[i] = (road_idx, km * config.CONNECTOR_CIRCUITY)
+        else:
+            dropped.append(f"{t['name']} ({km:.0f} km)")
+    if dropped:
+        warnings.warn(
+            f"ferry terminals with no road node of a real road network (>= {min_road_nodes} nodes) within {max_road_km} km, "
+            "dropped with their links: "
+            + ", ".join(dropped),
+            stacklevel=2,
+        )
+    if not kept:
+        return combined
+
+    order = sorted(kept)
+    position = {i: k for k, i in enumerate(order)}
+    connector_start = len(nodes)
+    ferry_start = connector_start + len(order)
+    for _ in range(2):  # connector nodes, then ferry nodes, same order
+        nodes.extend([terminals[i]["lat"], terminals[i]["lon"]] for i in order)
+    graph.extend({} for _ in range(2 * len(order)))
+    for i in order:
+        connector, ferry_node = connector_start + position[i], ferry_start + position[i]
+        road_idx, road_km = kept[i]
+        graph[connector][ferry_node] = graph[ferry_node][connector] = 0.001
+        graph[connector][road_idx] = graph[road_idx][connector] = road_km
+    for a, b, km in links:
+        if a in kept and b in kept:
+            fa, fb = ferry_start + position[a], ferry_start + position[b]
+            graph[fa][fb] = graph[fb][fa] = km
+    mode_ranges.append(ModeRange(connector_start, ferry_start, "connector"))
+    mode_ranges.append(ModeRange(ferry_start, ferry_start + len(order), "ferry"))
+    return GeoGraph(graph=graph, nodes=nodes)
+
+
+def build_combined_graph(ports_list, airports_list, inland_port_coords=(), connector_caps=None, ferry_network=None):
     """One-time, expensive construction. Returns (combined_geograph,
     mode_ranges, component_of, hub_type_ranges) IN REAL KM - no cost scaling
     at all. See scale_combined_graph for turning this into a product-class-
@@ -203,7 +303,10 @@ def build_combined_graph(ports_list, airports_list, inland_port_coords=(), conne
     merge_with_other_geograph call appends its own copy. inland_port_coords
     defaults to empty so existing callers keep working unmodified; air
     merged in via airport coordinates (disjoint from ports - air never
-    bridges directly to sea)."""
+    bridges directly to sea).
+
+    ferry_network: (terminals, links) from ferry.load_ferry_network, added after the
+    five merges by add_ferry_network; None (the default) builds a graph without ferries."""
     sea = network_graph.exclude_arctic_edges(network_graph.load_sea_geograph())
     road = network_graph.load_road_geograph()
     rail = network_graph.load_rail_geograph()
@@ -220,6 +323,8 @@ def build_combined_graph(ports_list, airports_list, inland_port_coords=(), conne
     _do_merge(combined, rail, port_coords, "rail", mode_ranges)
     _do_merge(combined, waterway, waterway_coords, "waterway", mode_ranges)
     _do_merge(combined, air, airport_coords, "air", mode_ranges)
+    if ferry_network is not None:
+        combined = add_ferry_network(combined, mode_ranges, *ferry_network)
 
     # After the merges, before the components: a hub that lost its only link to a
     # network must not keep that network in the same component.
@@ -349,7 +454,8 @@ def load_or_build_km_graph(
     The cache also records a network fingerprint - the hub connector caps it was
     pruned with (config.HUB_CONNECT_MAX_KM) and which waterway network it was built
     from (waterway.selection_fingerprint: the discharge threshold, or a hash of the
-    navigable-rivers whitelist). A cache without it, or with a different one, is a
+    navigable-rivers whitelist) and which ferry network (ferry.fingerprint: tiers, a
+    hash of the routes CSV, the sailing circuity and the terminal road cap). A cache without it, or with a different one, is a
     miss and is rebuilt: pruned edges cannot be restored and the merged waterway
     nodes cannot be swapped, so there is no in-place upgrade."""
     fingerprint = _network_fingerprint()
@@ -368,7 +474,7 @@ def load_or_build_km_graph(
         hub_type_ranges = cached["hub_type_ranges"]
     else:
         combined_km, mode_ranges, component_of, hub_type_ranges = build_combined_graph(
-            ports_list, airports_list, inland_port_coords, fingerprint["connector_caps"]
+            ports_list, airports_list, inland_port_coords, fingerprint["connector_caps"], ferry.load_ferry_network()
         )
         _write_graph_cache(cache_path, combined_km, mode_ranges, component_of, hub_type_ranges, fingerprint)
 
@@ -377,8 +483,13 @@ def load_or_build_km_graph(
 
 def _network_fingerprint():
     """What the cached graph's topology depends on besides the port/airport/rail/
-    road/sea inputs: the hub connector caps and the selected waterway network."""
-    return {"connector_caps": dict(config.HUB_CONNECT_MAX_KM), "waterway": waterway.selection_fingerprint()}
+    road/sea inputs: the hub connector caps, the selected waterway network and the
+    selected ferry network."""
+    return {
+        "connector_caps": dict(config.HUB_CONNECT_MAX_KM),
+        "waterway": waterway.selection_fingerprint(),
+        "ferry": ferry.fingerprint(),
+    }
 
 
 def _write_graph_cache(cache_path, combined_km, mode_ranges, component_of, hub_type_ranges, fingerprint):
@@ -429,7 +540,7 @@ def node_to_mode(idx, mode_ranges):
 def _edge_modes_and_km(combined, path, mode_ranges, cost_factors=None, hub_type_ranges=()):
     """List of (mode, real_km) per traversed edge in `path` (a node-index
     list from get_shortest_path(output_path=True)). mode is one of
-    "road"/"rail"/"sea"/"air"/"transfer". Real km is recovered by dividing
+    "road"/"rail"/"sea"/"air"/"waterway"/"ferry"/"transfer". Real km is recovered by dividing
     the stored (cost-scaled) weight back by that mode's cost factor - except:
     an approach/last-mile edge (exactly one endpoint is "connector") first
     has half its hub's transfer fee (cost_factors["half_transfer_cost"][hub_type])
@@ -481,7 +592,7 @@ def _edge_modes_and_km(combined, path, mode_ranges, cost_factors=None, hub_type_
 
 
 def _totals_from_edges(edges):
-    totals = {"road": 0.0, "rail": 0.0, "sea": 0.0, "air": 0.0, "waterway": 0.0, "transfer": 0.0}
+    totals = {"road": 0.0, "rail": 0.0, "sea": 0.0, "air": 0.0, "waterway": 0.0, "ferry": 0.0, "transfer": 0.0}
     for mode, km in edges:
         totals[mode] += km
     return totals
@@ -597,6 +708,7 @@ def _result_from_edges(edges, length, factors):
         "sea_km": round(totals["sea"], 1),
         "air_km": round(totals["air"], 1),
         "waterway_km": round(totals["waterway"], 1),
+        "ferry_km": round(totals["ferry"], 1),
         "transfer_km": round(totals["transfer"], 1),
         "total_km": round(sum(totals.values()), 1),
         # length is the total generalized cost of the path (EUR per tonne - see

@@ -79,7 +79,7 @@ def class_label(class_name):
 
 def mode_breakdown(result):
     """'sea 8,385 · rail 1,196 · road 811 km' - modes with distance, longest first."""
-    parts = sorted(((result[f"{m}_km"], m) for m in ("road", "rail", "sea", "air", "waterway") if result[f"{m}_km"]), reverse=True)
+    parts = sorted(((result[f"{m}_km"], m) for m in ("road", "rail", "sea", "air", "waterway", "ferry") if result.get(f"{m}_km")), reverse=True)
     return " · ".join(f"{m} {km:,.0f}" for km, m in parts) + " km"
 
 
@@ -205,7 +205,7 @@ def render(name, ctx, legs):
         ax.annotate(mode_breakdown(r), (0, 1), xycoords="axes fraction", xytext=(0, 2), textcoords="offset points",
                     ha="left", va="bottom", fontsize=8.5, color=base.INK_MUTED)
 
-    used = [m for m in ("road", "rail", "sea", "air", "waterway")
+    used = [m for m in ("road", "rail", "sea", "air", "waterway", "ferry")
             if any(s["mode"] == m for leg in legs.values() for s in leg["segments"])]
     handles = [Line2D([], [], color=base.INK, label=m, **pjf.MODE_STYLE[m]) for m in used]
     handles += [
