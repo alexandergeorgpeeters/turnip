@@ -126,6 +126,8 @@ def main(args):
         for split in ("all", "calibration", "holdout"):
             for cls, value in reports[split]["agree_tonnes_%"].items():
                 row[f"{split}:{cls}"] = round(value, 1)
+        for cls, value in reports["all"]["agree_strict_tonnes_%"].items():  # a ferry route counted as road only
+            row[f"strict:{cls}"] = round(value, 1)
         validation.append_history(row)
         print(f"\nappended a row to {validation.HISTORY_CSV.relative_to(ROOT)}", flush=True)
 

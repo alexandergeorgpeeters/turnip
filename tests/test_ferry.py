@@ -1,3 +1,4 @@
+import pandas as pd
 import pytest
 from scgraph.geograph import GeoGraph
 
@@ -225,12 +226,54 @@ def test_a_ferry_hub_stop_is_charged_ferry_terminal_hours():
     )
 
 
-# --- validation: Comext reports a Ro-Ro lorry as road ---
+# --- validation: Comext reports a Ro-Ro lorry as road or as sea ---
 
 
-def test_ferry_km_count_as_road_in_the_arrival_mode():
-    assert validation.arrival_mode({"road": 100, "ferry": 500}) == "road"
-    assert validation.arrival_mode({"ferry": 300}) == "road"
-    assert validation.arrival_mode({"road": 100, "rail": 250, "ferry": 200}) == "road"  # 300 road km against 250 rail
+def test_ferry_km_count_as_road_and_a_substantial_crossing_is_a_ferry_route():
+    assert validation.arrival_mode({"road": 100, "ferry": 500}) == "ferry"  # ferry over 25% of the trip
+    assert validation.arrival_mode({"ferry": 300}) == "ferry"
+    assert validation.arrival_mode({"road": 100, "rail": 250, "ferry": 200}) == "ferry"  # 300 road km against 250 rail
     assert validation.arrival_mode({"road": 100, "rail": 200, "ferry": 50}) == "rail"
     assert validation.arrival_mode({"road": 100, "ferry": 500, "sea": 1}) == "sea"  # any sea leg still wins
+    assert validation.arrival_mode({"road": 100, "ferry": 500, "air": 900}) == "air"
+
+
+def test_a_small_ferry_hop_on_a_long_overland_route_stays_road():
+    """Algiers-Marseille (830 km) at the end of a 5,000 km truck run is a road route: crediting it
+    with Comext's sea would hide the overland-instead-of-sea error."""
+    assert validation.arrival_mode({"road": 5067, "ferry": 830}) == "road"
+    assert validation.arrival_mode({"road": 8736, "ferry": 261}) == "road"
+    assert validation.arrival_mode({"road": 750, "ferry": 250}) == "ferry"  # exactly the 25% threshold
+
+
+def _lane(partner, dominant, tonnes=100.0):
+    return {"partner": partner, "reporter": "XX", "product_class": "normal_ambient", "tonnes": tonnes,
+            "dominant_mode": dominant,
+            **{f"tonnes_{m}": (tonnes if m == dominant else 0.0) for m in ("sea", "rail", "road", "air", "waterway")}}
+
+
+def _predictions(rows):
+    return pd.DataFrame([{"partner": p, "reporter": "XX", "product_class": "normal_ambient", "predicted_mode": m,
+                          "total_km": 1.0, "cost_eur_per_tonne": 1.0} for p, m in rows])
+
+
+def test_a_ferry_prediction_agrees_with_observed_road_or_sea_but_not_rail_or_air():
+    lanes = pd.DataFrame([_lane("A", "road"), _lane("B", "sea"), _lane("C", "rail"), _lane("D", "air")])
+    predictions = _predictions([("A", "ferry"), ("B", "ferry"), ("C", "ferry"), ("D", "ferry")])
+
+    merged = validation.merge_lanes(lanes, predictions)
+
+    assert list(merged["agree"]) == [True, True, False, False]
+    assert list(merged["agree_strict"]) == [True, False, False, False]  # strict: the ferry counts as road only
+
+
+def test_non_ferry_predictions_are_scored_exactly_and_the_report_carries_both_scores():
+    lanes = pd.DataFrame([_lane("A", "sea", 300.0), _lane("B", "road", 100.0), _lane("C", "sea", 100.0)])
+    predictions = _predictions([("A", "road"), ("B", "road"), ("C", "ferry")])  # A wrong, B right, C ferry on a sea lane
+
+    report = validation.score_lanes(lanes, predictions)
+
+    assert report.loc["ALL", "agree_tonnes_%"] == pytest.approx(100 * 200 / 500)  # B and C
+    assert report.loc["ALL", "agree_strict_tonnes_%"] == pytest.approx(100 * 100 / 500)  # only B
+    assert report.loc["ALL", "pred_ferry_%"] == pytest.approx(100 * 100 / 500)
+    assert report.loc["ALL", "pred_road_%"] == pytest.approx(100 * 400 / 500)
