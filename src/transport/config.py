@@ -1,5 +1,6 @@
 """Constants for the transport journey pipeline."""
 
+import os
 import pathlib
 
 from transport import cost_model
@@ -73,32 +74,46 @@ ARCTIC_EXCLUSION_LON_MIN = 60.0  # deg E
 ARCTIC_EXCLUSION_LON_MAX = -170.0  # box wraps the antimeridian through to here
 
 # --- generalized cost model (see docs/explanation/generalized-cost.md) ---
-# Replaces the old flat *_COST_FACTOR multipliers: every mode's edge weight
-# is now a real EUR-per-tonne cost (money + time-value-of-money), not a
-# unitless "prefer this mode" ratio. Units: MODE_MONEY_PER_TKM and the
-# derived per-km cost are EUR/tonne-km; VOT is EUR/tonne-hour - so the
-# combined generalized cost is EUR PER TONNE (this pipeline has no
-# shipment-weight axis anywhere else), not an absolute shipment cost - see
-# journey.py's "total_cost_eur_per_tonne" field.
+# Every mode's edge weight is a real EUR-per-tonne cost (money + time-value-of-
+# money): rates and the derived per-km cost are EUR/tonne-km, VOT is
+# EUR/tonne-hour, so the generalized cost is EUR PER TONNE (this pipeline has no
+# shipment-weight axis anywhere else) - see journey.py's
+# "total_cost_eur_per_tonne" field.
+#
+# The numbers themselves are NOT here: the registry COST_PARAMETERS_CSV is the
+# one place to change a cost parameter. One row per dotted key
+# ("speed_kmh.sea", "transfer_hours.sea_port", "road_free_hours") with its
+# value, plausible range (low/high), unit, source and note; a missing or unknown
+# key fails at import. The justification of each number is in
+# docs/explanation/generalized-cost.md sec 2.
+PARAMS_DIR = DATA_DIR / "params"
+COST_PARAMETERS_CSV = PARAMS_DIR / "cost_parameters.csv"
+# COST_PARAM_META[key] = {"low", "high", "unit", "source", "note"} of the registry.
+DEFAULT_COST_PARAMS, COST_PARAM_META = cost_model.read_params_csv(COST_PARAMETERS_CSV)
 
-# doc sec 2.1 - blended global averages, not EU-only (this is an
-# international model, not a single-region one).
-# ferry (Ro-Ro, docs/decisions/0021-ro-ro-ferry-mode.md): about 17 knots average
-# over a crossing - Ro-Pax service speed is 18-24 kn, berthing, pilotage and river
-# approaches (Rotterdam-Hull is 11-12 h for ~330 km) pull the average down. This
-# project's own judgment call.
-MODE_SPEED_KMH = {"road": 65, "rail": 30, "sea": 26, "air": 850, "waterway": 15, "ferry": 32}
+# An alternative parameter set for a whole process tree: a CSV of the keys it
+# changes (data/params/candidate_*.csv), applied over the registry. Set by
+# scripts/run_pipeline.py --params BEFORE this module is imported; an
+# environment variable because the pipeline reads the module globals below and
+# its Windows workers are spawned, so each one re-imports this module.
+COST_PARAMS_ENV = "TRANSPORT_COST_PARAMS"
+COST_PARAMS_FILE = os.environ.get(COST_PARAMS_ENV) or None
+if COST_PARAMS_FILE:
+    DEFAULT_COST_PARAMS = cost_model.read_params_csv(COST_PARAMS_FILE, base=DEFAULT_COST_PARAMS)[0]
 
-# doc sec 2.2, EUR/tonne-km. road/rail/waterway sourced from the 2007
-# PLANCO/BAfG study; sea/air this project's own placement within real-world
-# freight-rate ranges (sea ~10-15x cheaper than air per tonne-km).
-# air's 0.55 is the all-in price per tonne-km AT AIR_ANCHOR_KM (it was
-# back-calculated from ~8,500 km lanes); the marginal per-km rate actually
-# used is derived from it in cost_model.mode_cost_per_km, see AIR_FIXED_COST_EUR_PER_TONNE.
-# ferry's 0.055 is this project's own placement between sea and road, in the range of
-# Ro-Ro trailer tariffs (Rotterdam-Hull ~18 EUR/tonne, ~450 EUR per 25 t trailer, before
-# the terminal fee); not yet sourced against operator tariffs.
-MODE_MONEY_PER_TKM = {"road": 0.10, "rail": 0.035, "sea": 0.004, "air": 0.55, "waterway": 0.022, "ferry": 0.055}
+
+def load_cost_params(path):
+    """The parameter set of a CSV (full, or only the keys it changes) on top of
+    DEFAULT_COST_PARAMS - what the validation scripts' --params takes."""
+    return cost_model.read_params_csv(path, base=DEFAULT_COST_PARAMS)[0]
+
+
+# The parameters by their historical names (read-only views of DEFAULT_COST_PARAMS).
+MODE_SPEED_KMH = DEFAULT_COST_PARAMS.speed_kmh
+# EUR/tonne-km. air's is the all-in price per tonne-km AT AIR_ANCHOR_KM; the
+# marginal per-km rate actually used is derived from it in
+# cost_model.mode_money_and_time_per_km, see AIR_FIXED_COST_EUR_PER_TONNE.
+MODE_MONEY_PER_TKM = DEFAULT_COST_PARAMS.money_per_tkm
 
 # Air cost per flight leg (landing, handling, ground time; money only, no VOT
 # term), EUR/tonne. Every air-air edge in the graph is exactly one flight leg
@@ -106,46 +121,31 @@ MODE_MONEY_PER_TKM = {"road": 0.10, "rail": 0.035, "sea": 0.004, "air": 0.55, "w
 # additive edge weight: leg_cost = AIR_FIXED_COST + marginal_rate * km, where
 # the marginal rate is chosen so a flight of AIR_ANCHOR_KM still costs exactly
 # MODE_MONEY_PER_TKM["air"] * AIR_ANCHOR_KM. The effective per-km cost then
-# falls with distance on its own (~1.9 EUR/tkm at 278 km, ~0.9 at 1,000 km,
-# 0.55 at 8,500 km) - short air hops stop being the cheapest "ferry". A judgment
-# call anchored on the 0.55 (long-haul) vs 0.844 (all route lengths) tension
-# in docs/explanation/generalized-cost.md sec 2.2; normal classes are insensitive
-# between ~250 and 400.
-AIR_FIXED_COST_EUR_PER_TONNE = 400
-AIR_ANCHOR_KM = 8500
+# falls with distance on its own - short air hops stop being the cheapest
+# "ferry" (docs/decisions/0013-air-per-flight-cost.md).
+AIR_FIXED_COST_EUR_PER_TONNE = DEFAULT_COST_PARAMS.air_fixed_eur_per_tonne
+AIR_ANCHOR_KM = DEFAULT_COST_PARAMS.air_anchor_km
 
 # Multiplier added to MODE_MONEY_PER_TKM's money term when temperature ==
-# "refrigerated" (0.0 for "ambient"). doc sec 2.4: sea's reefer surcharge is
-# much higher than the others (mature reefer *containers* still cost more
-# per slot than dry cargo) - air already prices at a premium with no
-# separate reefer service tier, so 0.0.
-# ferry's 0.15: a reefer trailer plugs into ship power, so less than road's own 0.30.
-MODE_REEFER_SURCHARGE = {"road": 0.30, "rail": 0.30, "waterway": 0.30, "sea": 0.75, "air": 0.0, "ferry": 0.15}
+# "refrigerated" (0.0 for "ambient").
+MODE_REEFER_SURCHARGE = DEFAULT_COST_PARAMS.reefer_surcharge
 
-# EUR/tonne-hour value of time per urgency tier. doc sec 2.3: bulk's is
-# near-zero (a week's delay costs almost nothing per tonne); fresh's is the
-# single most judgment-heavy number in the whole model (a literature-
-# anchored estimate for highly perishable, high-value produce - see the doc
-# for the derivation and crossover-vs-road table).
-URGENCY_VOT_EUR_PER_TONNE_HOUR = {"bulk": 0.5, "normal": 2.5, "fresh": 50}
+# EUR/tonne-hour value of time per urgency tier.
+URGENCY_VOT_EUR_PER_TONNE_HOUR = DEFAULT_COST_PARAMS.vot_eur_per_tonne_hour
 
-# Hours a shipment is held at a mode-change hub before continuing. doc sec
-# 2.5: sea ports are far slower (customs, vessel dwell time) than any other
-# hub type. hub_type is derived from WHERE a hub physically is (a real
-# seaport vs not), not which two modes are transferring there - see
-# journey._compute_hub_type_ranges. This "any hub at a seaport pays the slow
-# rate regardless of which two modes cross there" simplification was a
-# deliberate choice (see the implementation plan): it's the only version
-# that can be baked into static graph edge weights, so the router can
-# actually route around expensive port transfers.
+# Hours a shipment is held at a mode-change hub before continuing. hub_type is
+# derived from WHERE a hub physically is (a real seaport vs not), not which two
+# modes are transferring there - see journey._compute_hub_type_ranges. This
+# "any hub at a seaport pays the slow rate regardless of which two modes cross
+# there" simplification was a deliberate choice: it's the only version that can
+# be baked into static graph edge weights, so the router can actually route
+# around expensive port transfers.
 #
 # "ferry_terminal" is a Ro-Ro terminal (ferry.py): a truck drives on, there is no
 # customs or container handling, so hours instead of days. It is charged per
-# TERMINAL (loading and unloading each), 4 h = check-in 1.5-2 h + the average wait
-# for the next sailing + unloading, so a crossing pays 8 h. High for the Channel
-# (frequent sailings), low for a once-daily Baltic link; one number on purpose
-# (docs/decisions/0021-ro-ro-ferry-mode.md). Judgment call: sweep 2-8 h.
-TRANSFER_TIME_HOURS = {"sea_port": 96, "hub": 18, "ferry_terminal": 4}
+# TERMINAL (loading and unloading each), so a crossing pays it twice; one number
+# on purpose (docs/decisions/0021-ro-ro-ferry-mode.md).
+TRANSFER_TIME_HOURS = DEFAULT_COST_PARAMS.transfer_hours
 
 # Road rest time (EU 561/2006-style driving limits, in spirit): one continuous
 # road run - a maximal stretch of road edges, approach edges included, ended by
@@ -156,26 +156,11 @@ TRANSFER_TIME_HOURS = {"sea_port": 96, "hub": 18, "ferry_terminal": 4}
 # the graph is priced at the long-haul rate and journey.py rebates the free
 # distance on the chosen route (see cost_model.build_class_bundle and
 # journey.road_free_rebate).
-ROAD_FREE_HOURS = 12
-ROAD_LONG_HAUL_SPEED_FACTOR = 0.5
+ROAD_FREE_HOURS = DEFAULT_COST_PARAMS.road_free_hours
+ROAD_LONG_HAUL_SPEED_FACTOR = DEFAULT_COST_PARAMS.road_long_haul_speed_factor
 
 TEMPERATURES = ("ambient", "refrigerated")
-URGENCIES = ("bulk", "normal", "fresh")
-
-
-# The defaults above as one object; the arithmetic lives in cost_model.py so
-# the webapp can price the same graph under edited parameters.
-DEFAULT_COST_PARAMS = cost_model.CostParams(
-    speed_kmh=MODE_SPEED_KMH,
-    money_per_tkm=MODE_MONEY_PER_TKM,
-    reefer_surcharge=MODE_REEFER_SURCHARGE,
-    vot_eur_per_tonne_hour=URGENCY_VOT_EUR_PER_TONNE_HOUR,
-    transfer_hours=TRANSFER_TIME_HOURS,
-    air_fixed_eur_per_tonne=AIR_FIXED_COST_EUR_PER_TONNE,
-    air_anchor_km=AIR_ANCHOR_KM,
-    road_free_hours=ROAD_FREE_HOURS,
-    road_long_haul_speed_factor=ROAD_LONG_HAUL_SPEED_FACTOR,
-)
+URGENCIES = cost_model.URGENCIES
 
 
 # 6 classes - the full urgency x temperature cross product, e.g.

@@ -60,7 +60,9 @@ python scripts/run_pipeline.py --stage postprocess --product-class all          
 on restart (`--no-resume` to force a clean recompute). The checkpoint's
 schema isn't versioned — if `journey.py`'s output shape changes, back
 up/remove the checkpoint first rather than resuming into a
-mismatched format. **Delete the per-class checkpoints after any cost-model change** - resuming would keep the old costs and routes.
+mismatched format. **Move the per-class checkpoints aside after any cost-model change** - resuming would keep the old costs and routes. A checkpoint started since this check exists has a sidecar `<checkpoint>.meta.json` with the fingerprint of the cost numbers it was built with, and resuming it with other numbers stops with an error; an older checkpoint has none and only prints a warning.
+
+`--params data/params/candidate_a.csv` runs the pipeline under an alternative cost parameter set (a CSV of the keys it changes, applied over `data/params/cost_parameters.csv`). It writes the same checkpoint and output files as a default run, so move those aside first; the check above refuses to mix the two.
 
 Progress shows live as a `tqdm` bar (pair-level, with ETA, whether running
 sequentially or with `--workers`) in whichever terminal you run it in. To
@@ -68,7 +70,7 @@ check progress from elsewhere — a second terminal, or after the run has
 finished — `python scripts/check_journey_progress.py` reports how many
 unique pairs are checkpointed so far and, once a run completes,
 `data/raw/journey_run_stats.json` (elapsed time, pairs computed, worker
-count) written by `journey.compute_all_journeys` at the end.
+count, cost and parameter fingerprints) written by `journey.compute_all_journeys` at the end.
 
 ## Runtime and memory
 
@@ -83,7 +85,7 @@ Current graph, measured by `scripts/spike_graph_scale_check.py`:
   (`data/raw/combined_graph_cache.pkl`, ~78 MB, loads in a few seconds).
   Delete the cache after any change to the port/airport selection or a
   `scgraph` dataset version - it is not auto-invalidated. Changing a
-  generalized-cost parameter (`config.py`'s `MODE_*`/`URGENCY_*` values)
+  generalized-cost parameter (`data/params/cost_parameters.csv`)
   does NOT require deleting it - cost factors are applied in memory on top
   of this cached real-km graph, not baked into it.
 - **First shortest-path tree per origin**: ~2-3 s (x ~245 origins is what

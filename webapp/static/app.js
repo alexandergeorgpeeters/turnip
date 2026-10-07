@@ -344,16 +344,26 @@
 
   // ---------- danger zone ----------
   function effective(key) { return key in S.overrides ? S.overrides[key] : defaultsFlat[key]; }
+  // The plausible range of the parameter registry (low/high; null where it has none yet).
+  function plausible(p) { return p.low == null || p.high == null ? "" : ` · plausible ${p.low}-${p.high}`; }
+  function outsidePlausible(field) {
+    const value = effective(field.dataset.key);
+    const low = parseFloat(field.dataset.low), high = parseFloat(field.dataset.high);
+    return (!Number.isNaN(low) && value < low) || (!Number.isNaN(high) && value > high);
+  }
   function renderGroups() {
     $("#groups").innerHTML = meta.param_groups.map((g) => `<div class="group"><h3>${esc(g.title)}</h3><p>${esc(g.help)}</p>${g.params.map((p) => `
-      <div class="field" data-key="${p.key}"><label for="f-${p.key}">${esc(p.label)}</label>
+      <div class="field" data-key="${p.key}" data-low="${p.low ?? ""}" data-high="${p.high ?? ""}"><label for="f-${p.key}">${esc(p.label)}</label>
         <span class="ctl"><button type="button" class="reset" title="Back to the default (${esc(defaultsFlat[p.key])})">reset</button>
         <input id="f-${p.key}" type="number" inputmode="decimal" min="${p.min}" max="${p.max}" step="${p.step}" value="${effective(p.key)}"></span>
-        <span class="unit">${esc(p.unit)} · default ${esc(defaultsFlat[p.key])}</span></div>`).join("")}</div>`).join("");
+        <span class="unit">${esc(p.unit)} · default ${esc(defaultsFlat[p.key])}${esc(plausible(p))}</span></div>`).join("")}</div>`).join("");
     document.querySelectorAll(".field").forEach((field) => {
       const key = field.dataset.key;
       const input = $("input", field);
-      const sync = () => field.classList.toggle("changed", key in S.overrides);
+      const sync = () => {
+        field.classList.toggle("changed", key in S.overrides);
+        field.classList.toggle("outside", outsidePlausible(field));
+      };
       sync();
       input.addEventListener("input", () => {
         const value = parseFloat(input.value);
@@ -370,6 +380,7 @@
       const key = field.dataset.key;
       $("input", field).value = effective(key);
       field.classList.toggle("changed", key in S.overrides);
+      field.classList.toggle("outside", outsidePlausible(field));
     });
   }
   function updateBadge() {

@@ -1,6 +1,6 @@
 # Generalized Cost for the Transport Journey Model
 
-> **What this is:** the generalized-cost model - the formula, every parameter with its justification, and how it is applied in the graph. **Status: implemented** (`config.py`, `journey.scale_combined_graph`).
+> **What this is:** the generalized-cost model - the formula, every parameter with its justification, and how it is applied in the graph. **Status: implemented** (values in `data/params/cost_parameters.csv`, arithmetic in `cost_model.py`, applied by `journey.scale_combined_graph`).
 > **Read this when:** you change a cost parameter, wonder why a mode wins a lane, or add a product class. The graph is in [graph.md](graph.md); the search mechanics in [routing.md](routing.md); how the constants are indexed in [../reference/parameters.md](../reference/parameters.md); why it was adopted in [../decisions/0011-generalized-cost-model.md](../decisions/0011-generalized-cost-model.md).
 
 ## Purpose
@@ -199,6 +199,8 @@ time-sensitivity.
 
 ## 3. Summary table (all parameters)
 
+The values in force are the `value` column of `data/params/cost_parameters.csv` ([parameters](../reference/parameters.md)); this table and section 2 are the values that justification was written for.
+
 | Category | Values |
 |---|---|
 | Mode speed | Road 65, Rail 30, Sea 26, Air 850, Waterway 15, Ferry 32 (km/h) |
@@ -247,7 +249,7 @@ time-sensitivity.
   + VOT(urgency) / speed(mode)]`, a real EUR-per-tonne figure combining
   freight cost and the time-value of the cargo, plus a one-time
   `transfer_time(hub_type) × VOT(urgency)` fee at every mode-change hub (18h
-  at any hub, 96h at a real sea port — `config.py`'s `MODE_SPEED_KMH`,
+  at any hub, 96h at a real sea port — the registry's values, exposed as `config.py`'s `MODE_SPEED_KMH`,
   `MODE_MONEY_PER_TKM`, `MODE_REEFER_SURCHARGE`, `URGENCY_VOT_EUR_PER_TONNE_HOUR`,
   `TRANSFER_TIME_HOURS`). This is what makes the search prefer rail over a
   marginally shorter road route, cheap sea legs over expensive long-haul

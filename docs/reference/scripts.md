@@ -25,8 +25,8 @@
 | Script | Purpose |
 |---|---|
 | `make_comext_query.py` | Writes the Easy Comext batch-query XML (27 member states, food HS groups, 5 modes, 2021-25) from an exported template. |
-| `validate_model.py` | Scores the model's modal choice against Comext lanes (`--predictions csv\|live`, `--edit`, `--top`, `--pairs`); prints agreement, mode shares, biggest disagreements and corridor checks; appends to `data/validation/history.csv`. |
-| `validate_sweep.py` | Cross product of cost-parameter values (`--grid name=v1,v2`), each scored live on calibration and holdout lanes. |
+| `validate_model.py` | Scores the model's modal choice against Comext lanes (`--predictions csv\|live`, `--params`, `--edit`, `--top`, `--pairs`); prints agreement, mode shares, biggest disagreements and corridor checks; appends to `data/validation/history.csv`. |
+| `validate_sweep.py` | Cross product of cost-parameter values (`--grid name=v1,v2`), each scored live on calibration and holdout lanes; `--params` sweeps around an alternative set. |
 
 ## Figures ([../explanation/worked-examples.md](../explanation/worked-examples.md))
 

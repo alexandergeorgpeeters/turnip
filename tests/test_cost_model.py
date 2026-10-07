@@ -91,3 +91,55 @@ def test_class_cost_table_matches_the_bundle_per_1000_km():
 def test_from_dict_rejects_a_non_object_for_a_nested_parameter():
     with pytest.raises(ValueError, match="must be an object"):
         DEFAULTS.from_dict({"speed_kmh": 5}, DEFAULTS)
+
+
+def test_flat_keys_round_trip_and_reject_a_missing_or_unknown_key():
+    flat = DEFAULTS.to_flat()
+    assert list(flat) == cost_model.flat_keys() and len(flat) == 28
+    assert flat["speed_kmh.road"] == 65 and flat["road_free_hours"] == 12
+    assert cost_model.CostParams.from_flat(flat) == DEFAULTS
+    with pytest.raises(ValueError, match="missing.*speed_kmh.sea"):
+        cost_model.CostParams.from_flat({k: v for k, v in flat.items() if k != "speed_kmh.sea"})
+    with pytest.raises(ValueError, match="unknown.*speed_kmh.boat"):
+        cost_model.CostParams.from_flat({**flat, "speed_kmh.boat": 5})
+
+
+def test_from_flat_over_a_base_changes_only_the_given_keys_and_validates():
+    edited = cost_model.CostParams.from_flat({"transfer_hours.sea_port": 24, "air_anchor_km": 9000}, DEFAULTS)
+    assert edited.transfer_hours == {**DEFAULTS.transfer_hours, "sea_port": 24} and edited.air_anchor_km == 9000
+    assert edited.speed_kmh == DEFAULTS.speed_kmh
+    with pytest.raises(ValueError):
+        cost_model.CostParams.from_flat({"speed_kmh.boat": 5}, DEFAULTS)
+    with pytest.raises(ValueError):
+        cost_model.CostParams.from_flat({"speed_kmh.sea": -1}, DEFAULTS)
+
+
+def _write_params_csv(path, rows, header="key,value,low,high,unit,source,note"):
+    path.write_text("\n".join([header, *rows]) + "\n", encoding="utf-8")
+    return path
+
+
+def test_read_params_csv_keeps_ints_and_floats_apart_and_reads_the_range(tmp_path):
+    rows = [f"{key},{value!r},,,,," for key, value in DEFAULTS.to_flat().items()]
+    rows[0] = 'speed_kmh.road,65,50,80,km/h,"a source, with a comma",a note'
+    params, meta = cost_model.read_params_csv(_write_params_csv(tmp_path / "full.csv", rows))
+    assert params == DEFAULTS and params.fingerprint() == DEFAULTS.fingerprint()  # 65 stays an int, 0.0 a float
+    assert isinstance(params.speed_kmh["road"], int) and isinstance(params.reefer_surcharge["air"], float)
+    assert meta["speed_kmh.road"] == {"low": 50, "high": 80, "unit": "km/h", "source": "a source, with a comma", "note": "a note"}
+    assert meta["speed_kmh.sea"]["low"] is None and meta["speed_kmh.sea"]["high"] is None
+
+
+def test_read_params_csv_partial_file_needs_a_base_and_bad_files_are_rejected(tmp_path):
+    partial = _write_params_csv(tmp_path / "candidate.csv", ["transfer_hours.sea_port,48.0,"], header="key,value,note")
+    params, _meta = cost_model.read_params_csv(partial, base=DEFAULTS)
+    assert params.transfer_hours["sea_port"] == 48 and params.fingerprint() != DEFAULTS.fingerprint()
+    with pytest.raises(ValueError, match="missing"):
+        cost_model.read_params_csv(partial)
+    for rows in (
+        ["speed_kmh.sea,26,,,,,", "speed_kmh.sea,30,,,,,"],  # duplicate key
+        ["speed_kmh.sea,fast,,,,,"],  # not a number
+        ["speed_kmh.sea,26,40,20,,,"],  # low > high
+        ["speed_kmh.boat,26,,,,,"],  # unknown key
+    ):
+        with pytest.raises(ValueError):
+            cost_model.read_params_csv(_write_params_csv(tmp_path / "bad.csv", rows), base=DEFAULTS)

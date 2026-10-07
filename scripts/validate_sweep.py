@@ -4,10 +4,11 @@ Routes the biggest observed lanes live (route_service, the fast engine) under ev
 the --grid values and reports dominant-mode agreement per setting, on the calibration lanes and on
 the holdout lanes (partners the choice was not made on). It tells which parameters the observed
 modal split can actually distinguish, and how far a parameter can move before the score drops; it
-does not change config.py. Method: docs/explanation/validation.md.
+does not change the parameter registry. Method: docs/explanation/validation.md.
 
 Usage: python scripts/validate_sweep.py --grid transfer_hours.sea_port=24,48,96 --grid speed_kmh.sea=26,32,38
            [--top 40] [--classes bulk_ambient,normal_refrigerated] [--label sea_side]
+           [--params data/params/candidate_a.csv]   (sweep around that set instead of the defaults)
 Each setting costs about a minute at --top 40 (four classes); the graph is loaded once. Writes
 data/validation/sweep_<label>.csv (label defaults to the grid's parameter names).
 """
@@ -46,9 +47,10 @@ def main(args):
     service, role_points, areas, tqdm = validate_model.live_service()
     print(f"\n{len(combos)} settings x {len(lanes)} lanes ({(lanes['split'] == 'holdout').sum()} holdout)", flush=True)
 
+    base = config.load_cost_params(args.params) if args.params else config.DEFAULT_COST_PARAMS
     rows = []
     for combo in tqdm(combos, desc="settings"):
-        params = validation.parse_edits([f"{k}={v}" for k, v in combo.items()], config.DEFAULT_COST_PARAMS)
+        params = validation.parse_edits([f"{k}={v}" for k, v in combo.items()], base)
         t0 = time.time()
         predictions = validation.predict_live(service, lanes, params, role_points, areas)
         row = {**combo, "seconds": round(time.time() - t0)}
@@ -78,4 +80,5 @@ if __name__ == "__main__":
     parser.add_argument("--classes", default=None)
     parser.add_argument("--top", type=int, default=40, help="biggest lanes per class to route")
     parser.add_argument("--label", default="")
+    parser.add_argument("--params", default=None, help="CSV of cost parameters (only the keys it changes) to sweep around")
     main(parser.parse_args())

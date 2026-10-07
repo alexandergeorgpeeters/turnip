@@ -158,3 +158,14 @@ def test_hub_labeler_names_the_nearest_matching_hub_within_range():
     assert label(51.44, 6.75, "hub") == "Duisburg (DE) inland port"
     assert label(25.25, 55.37, "sea_port") is None  # an airport is not a seaport
     assert label(0.0, 0.0, "hub") is None
+
+
+def test_schema_takes_the_plausible_range_from_the_registry(monkeypatch):
+    params = {p["key"]: p for group in schema.param_groups() for p in group["params"]}
+    assert set(params) == set(config.COST_PARAM_META)  # every registry key is editable, and nothing else
+    meta = {**config.COST_PARAM_META, "speed_kmh.sea": {"low": 20, "high": 40}}
+    monkeypatch.setattr(config, "COST_PARAM_META", meta)
+    params = {p["key"]: p for group in schema.param_groups() for p in group["params"]}
+    assert (params["speed_kmh.sea"]["low"], params["speed_kmh.sea"]["high"]) == (20, 40)
+    assert (params["speed_kmh.sea"]["min"], params["speed_kmh.sea"]["max"]) == (1, 2000)  # the hard limits stay
+    assert params["speed_kmh.road"]["low"] == config.COST_PARAM_META["speed_kmh.road"]["low"]

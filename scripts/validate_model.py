@@ -10,12 +10,15 @@ Predictions come from
   --predictions csv   the committed transport_distances_by_class.csv (centroid legs, seconds; as
                       stale as that file), or
   --predictions live  the real graph through route_service under the default cost parameters plus
-                      any --edit (role points, one search per new origin; minutes; needs the cached
+                      any --params / --edit (role points, one search per new origin; minutes; needs the cached
                       graph data/raw/combined_graph_cache.pkl).
 
 Usage: python scripts/validate_model.py [--predictions csv|live] [--comext data/external/comext2.zip]
            [--years 2024 2025] [--coverage 0.9] [--classes bulk_ambient,normal_refrigerated]
-           [--top 40] [--pairs UA-NL,EC-NL] [--edit transfer_hours.sea_port=24] [--label text] [--no-history]
+           [--top 40] [--pairs UA-NL,EC-NL] [--params data/params/candidate_a.csv]
+           [--edit transfer_hours.sea_port=24] [--label text] [--no-history]
+--params is a CSV of cost parameters (only the keys it changes) applied over the registry
+data/params/cost_parameters.csv; --edit is applied on top of it.
 Without the Comext zip the lane file data/validation/observed_lanes.csv (written by every run that
 reads the zip, committed) is used.
 """
@@ -88,15 +91,16 @@ def main(args):
     if args.top:
         lanes = lanes.sort_values("tonnes", ascending=False).groupby("product_class").head(args.top)
 
-    params = validation.parse_edits(args.edit, config.DEFAULT_COST_PARAMS)
+    base = config.load_cost_params(args.params) if args.params else config.DEFAULT_COST_PARAMS
+    params = validation.parse_edits(args.edit, base)
     journeys = None
     if BY_CLASS_CSV.exists():
         journeys = pd.read_csv(BY_CLASS_CSV, keep_default_na=False, na_values=[""])
     if args.predictions == "csv":
         if journeys is None:
             sys.exit(f"{BY_CLASS_CSV} not found; use --predictions live")
-        if args.edit:
-            print("note: --edit has no effect on --predictions csv (the file is precomputed)")
+        if args.edit or args.params:
+            print("note: --edit and --params have no effect on --predictions csv (the file is precomputed)")
         predictions = validation.predictions_from_csv(lanes, journeys)
     else:
         service, role_points, areas, tqdm = live_service()
@@ -122,6 +126,7 @@ def main(args):
     if not args.no_history:
         row = {"label": args.label, "predictions": args.predictions, "git": validation.git_state(),
                "params": validation.params_fingerprint(params), "edits": ";".join(args.edit or []),
+               "params_file": Path(args.params).name if args.params else "",
                "years": "-".join(map(str, args.years)), "lanes": len(lanes), "corridors": corridors_passed}
         for split in ("all", "calibration", "holdout"):
             for cls, value in reports[split]["agree_tonnes_%"].items():
@@ -142,6 +147,7 @@ if __name__ == "__main__":
     parser.add_argument("--classes", default=None, help="comma-separated product classes")
     parser.add_argument("--pairs", default=None, help="only these lanes, e.g. UA-NL,EC-NL (partner-declaring state)")
     parser.add_argument("--top", type=int, default=None, help="only the N biggest lanes per class (quick live checks)")
+    parser.add_argument("--params", default=None, help="CSV of cost parameters (only the keys it changes) for --predictions live, e.g. data/params/candidate_a.csv")
     parser.add_argument("--edit", action="append", default=None, help="cost parameter edit for --predictions live, e.g. transfer_hours.sea_port=24")
     parser.add_argument("--label", default="")
     parser.add_argument("--no-history", action="store_true")

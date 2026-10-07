@@ -11,6 +11,7 @@ data/raw/journeys_role_pairs.jsonl
 data/raw/journeys_role_raw.json
 data/raw/journeys_pairs_*.jsonl
 data/raw/journeys_raw_*.json
+data/raw/*.meta.json
 data/raw/journeys_role_crop/
 data/raw/*.bak
 

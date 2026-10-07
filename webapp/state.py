@@ -1,6 +1,4 @@
 """Everything the API needs, loaded once at startup."""
-import hashlib
-import json
 import time
 from dataclasses import dataclass, field
 
@@ -23,7 +21,7 @@ class AppState:
 
 def model_id(params):
     """Short fingerprint of a parameter set, so a shared scenario says which numbers it means."""
-    return hashlib.sha1(json.dumps(params.to_dict(), sort_keys=True).encode()).hexdigest()[:8]
+    return params.fingerprint()[:8]
 
 
 def load_state(progress=print):

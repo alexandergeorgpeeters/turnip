@@ -59,8 +59,8 @@ The untagged legacy paths in `config.py` (`journeys_pairs.jsonl`, `journeys_raw.
 | File | Produced by | When it is stale |
 |---|---|---|
 | `data/raw/combined_graph_cache.pkl` (~109 MB) | any journey run | after changing the port/airport selection, inland-port coordinates or a `scgraph` dataset version - delete it. **Not** after changing a cost parameter, and not after changing `HUB_CONNECT_MAX_KM`, the waterway whitelist or the ferry routes/constants: the cache stores a fingerprint of all three and rebuilds itself. |
-| `data/raw/journeys_pairs_<class>.jsonl`, `journeys_raw_<class>.json` | `--stage journey` | after any change to the cost model or the graph: delete before resuming, the schema is not versioned. |
+| `data/raw/journeys_pairs_<class>.jsonl`, `journeys_raw_<class>.json` | `--stage journey` | after any change to the cost model or the graph: delete before resuming, the schema is not versioned. A sidecar `<checkpoint>.jsonl.meta.json` (`_cost.meta.json` in the per-crop shard folder) holds the fingerprint of the cost numbers; resuming with other numbers stops with an error. |
 | `data/raw/journeys_role_pairs.jsonl`, `journeys_role_raw.json` | `--legs roles` | same. |
 | `data/raw/journeys_role_crop/` | per-crop run | same; `_point_aliases.json` is merged across runs. |
-| `data/raw/journey_run_stats.json` | every `compute_all_journeys` | overwritten each run (elapsed time, pairs computed, workers). |
+| `data/raw/journey_run_stats.json` | every `compute_all_journeys` | overwritten each run (elapsed time, pairs computed, workers, cost and parameter fingerprints). |
 | `data/external/` | you | third-party inputs and extracted rasters, see [../guides/setup.md](../guides/setup.md). |

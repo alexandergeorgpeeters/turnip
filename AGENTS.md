@@ -15,19 +15,20 @@ python scripts/spike_road_rest_time.py --pairs NG-AE,NG-SA                      
 python scripts/plot_product_class_comparison_figure.py --pair all                # figures (need the cached graph)
 python scripts/fetch_data.py; python -m webapp                                   # graph inputs, then the local map app (guides/webapp.md)
 python scripts/validate_model.py                                                 # score modal choice vs Comext trade (seconds; explanation/validation.md)
+python scripts/validate_model.py --predictions live --top 40 --params data/params/candidate_a.csv   # score an alternative cost parameter set (minutes)
 ```
 All stages, flags, resume and runtime: [docs/guides/running.md](docs/guides/running.md). Setup and input data: [docs/guides/setup.md](docs/guides/setup.md).
 
 ## Project rules
 - **Do not launch full pipeline runs yourself.** Give the user the command (with `--workers` and the live tqdm bar); they run it. Validate changes on small samples (a spike script, a few pairs), not full runs.
 - Commit and push only when asked. Never commit generated multi-GB outputs (they are gitignored).
-- Cost-model changes make checkpoints (`data/raw/journeys_pairs_<class>.jsonl`) and committed outputs stale; say so in the summary rather than silently leaving them.
+- Cost-model changes make checkpoints (`data/raw/journeys_pairs_<class>.jsonl`) and committed outputs stale; say so in the summary rather than silently leaving them. A checkpoint records the cost fingerprint it was built with (`<name>.jsonl.meta.json`) and a resume with other numbers stops with an error; checkpoints older than that sidecar only warn.
 - On Windows, piped Python stdout is buffered (use `flush=True` in scripts); keep open file handles < 512.
 
 ## Layout (`src/transport/`)
 | Module | Responsibility |
 |---|---|
-| `config.py` | All constants and file paths; cost model parameters; `PRODUCT_CLASSES` |
+| `config.py` | All constants and file paths; loads the cost parameters from `data/params/cost_parameters.csv`; `PRODUCT_CLASSES` |
 | `country_list.py` | 246 ISO countries with centroid and area -> `data/raw/country_list.csv` |
 | `ports.py`, `airports.py`, `inland_ports.py`, `waterway.py` | Hub and network inputs (World Port Index, OurAirports, UN/LOCODE, HydroRIVERS) |
 | `ferry.py` | Ro-Ro ferry links (`data/raw/ferry_routes.csv`) -> terminals and sailing edges; `journey.add_ferry_network` puts them in the graph |
@@ -36,7 +37,7 @@ All stages, flags, resume and runtime: [docs/guides/running.md](docs/guides/runn
 | `rasters.py`, `country_points.py` | Role weight rasters -> representative points and within-country distances |
 | `postprocess.py` | Checkpoints -> wide CSVs (by class, by role, per crop) |
 | `geo.py` | Vectorised great-circle helpers |
-| `cost_model.py` | `CostParams` + the per-class price bundle; `config.py` builds `PRODUCT_CLASSES` from it. Webapp edits parameters through it |
+| `cost_model.py` | `CostParams` (dotted keys, fingerprint, `read_params_csv`) + the per-class price bundle; `config.py` builds `PRODUCT_CLASSES` from it. Webapp edits parameters through it |
 | `route_service.py`, `routing_engine.py` | Webapp routing: one leg with geometry, hub stops and a cost breakdown; a numpy/scipy engine that prices the km graph in ~0.2 s |
 | `data_sources.py` | Where the four downloadable graph inputs come from (`scripts/fetch_data.py`) |
 | `observed.py`, `validation.py` | Comext observed modal split by lane; predicted arrival mode, scoring, corridors, run history ([validation](docs/explanation/validation.md)) |
@@ -59,7 +60,8 @@ Flow: inputs -> `build_combined_graph` (real km, cached) -> `scale_combined_grap
 
 ## Conventions
 - Tests are synthetic (tiny hand-built graphs and grids, no real data, no network); figure scripts keep pure helpers importable without matplotlib. Match this when adding tests.
-- Numbers and constants live in `config.py`; do not copy values into docs - link to [docs/reference/parameters.md](docs/reference/parameters.md).
+- The cost parameters (speeds, rates, VOT, hub holds, road rule, air) live in the registry `data/params/cost_parameters.csv` (value, plausible range, source), one row per dotted key; change a value there, never in code. Every other constant lives in `config.py`. Do not copy values into docs - link to [docs/reference/parameters.md](docs/reference/parameters.md).
+- **The registry is type-sensitive:** `65` and `65.0` give different parameter fingerprints (`CostParams.fingerprint`, the `params` column of `data/validation/history.csv`). `tests/test_config.py` locks the default fingerprint; update it together with a deliberate value change. An alternative set is a small CSV of the keys it changes (`data/params/candidate_*.csv`), passed as `--params` to `run_pipeline.py`, `validate_model.py` or `validate_sweep.py`.
 
 ## Where to look
 | Task | Doc |

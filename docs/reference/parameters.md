@@ -1,24 +1,40 @@
 # Parameter index
 
-> **What this is:** the tunable constants of the model, in one table with meaning, unit and where they act. `src/transport/config.py` is the source of truth for values and carries the reasoning in comments; this page is the index.
+> **What this is:** the tunable constants of the model, in one table with meaning, unit and where they act. The cost parameters have their own registry, `data/params/cost_parameters.csv` (value, plausible range, unit, source); for everything else `src/transport/config.py` is the source of truth and carries the reasoning in comments. This page is the index.
 > **Read this when:** you want to retune something and need to know what else it touches, and whether a cache or checkpoint goes stale.
 
-The webapp edits the cost-model constants at run time without touching `config.py` (`cost_model.CostParams`, validated; [webapp guide](../guides/webapp.md)); this page is where a value you like there gets made permanent, in `config.py`.
+The webapp edits the cost parameters at run time without touching any file (`cost_model.CostParams`, validated; [webapp guide](../guides/webapp.md)); a value you like there is made permanent in `data/params/cost_parameters.csv`.
 
-**After changing a cost parameter** (first two groups): no graph-cache rebuild, but per-class checkpoints and outputs are stale - rerun. **After changing a graph parameter:** delete `combined_graph_cache.pkl` and rerun (not needed after `HUB_CONNECT_MAX_KM`, the waterway whitelist or the ferry routes/constants - the cache records those and rebuilds itself); run `scripts/spike_graph_scale_check.py` if the hub set changed.
+**After changing a cost parameter:** no graph-cache rebuild, but per-class checkpoints and outputs are stale - move the checkpoints aside and rerun (a checkpoint written since the cost fingerprint exists refuses to resume with other numbers; an older one only warns). **After changing a graph parameter:** delete `combined_graph_cache.pkl` and rerun (not needed after `HUB_CONNECT_MAX_KM`, the waterway whitelist or the ferry routes/constants - the cache records those and rebuilds itself); run `scripts/spike_graph_scale_check.py` if the hub set changed.
 
 ## Cost model ([../explanation/generalized-cost.md](../explanation/generalized-cost.md))
 
+The 28 cost numbers are rows of `data/params/cost_parameters.csv`, the one place to change them:
+
+| Column | Meaning |
+|---|---|
+| `key` | Dotted name, the same one `--edit`, `--grid` and the webapp use (`speed_kmh.sea`, `transfer_hours.sea_port`, `road_free_hours`). |
+| `value` | The number the model uses. Written as it should be read: `65` is an integer, `0.5` a float, and the two give different parameter fingerprints. |
+| `low`, `high` | Plausible range (empty until researched). The search space of a calibration and the range the webapp shows; not a validity limit. |
+| `unit`, `source`, `note` | Unit, where the value comes from, and what to know before changing it. The full justification is in [generalized-cost](../explanation/generalized-cost.md) section 2. |
+
+A missing or unknown key fails when `config.py` is imported. `config.py` exposes the loaded values under the names in the table below, so code reads `config.MODE_SPEED_KMH["sea"]` as before. To try another set without editing the registry, write a CSV with only the keys it changes (`data/params/candidate_a.csv`) and pass it as `--params` to `scripts/run_pipeline.py`, `scripts/validate_model.py` or `scripts/validate_sweep.py`.
+
+| Keys | Name in `config.py` | Meaning |
+|---|---|---|
+| `speed_kmh.<mode>` | `MODE_SPEED_KMH` | Speed for the time-value term (road: first `road_free_hours` of a run). |
+| `money_per_tkm.<mode>` | `MODE_MONEY_PER_TKM` | EUR per tonne-km; air's is the all-in price at `air_anchor_km`. |
+| `reefer_surcharge.<mode>` | `MODE_REEFER_SURCHARGE` | Fraction added to the money term when refrigerated. |
+| `vot_eur_per_tonne_hour.<urgency>` | `URGENCY_VOT_EUR_PER_TONNE_HOUR` | Value of time. Fresh is the most judgment-heavy number. |
+| `transfer_hours.<hub type>` | `TRANSFER_TIME_HOURS` | Hours held at a mode-change hub, charged as `hours x VOT`. A ferry terminal is charged at each end of a crossing. |
+| `road_free_hours`, `road_long_haul_speed_factor` | `ROAD_FREE_HOURS`, `ROAD_LONG_HAUL_SPEED_FACTOR` | Rest-time rule per continuous road run ([../decisions/0012-road-rest-time.md](../decisions/0012-road-rest-time.md)). |
+| `air_fixed_eur_per_tonne`, `air_anchor_km` | `AIR_FIXED_COST_EUR_PER_TONNE`, `AIR_ANCHOR_KM` | Per-flight-leg cost and the anchor distance ([../decisions/0013-air-per-flight-cost.md](../decisions/0013-air-per-flight-cost.md)). |
+
+Built from them, in `config.py`:
+
 | Constant | Value | Meaning |
 |---|---|---|
-| `MODE_SPEED_KMH` | road 65, rail 30, sea 26, air 850, waterway 15, ferry 32 | Speed for the time-value term (road: first `ROAD_FREE_HOURS` of a run). Ferry: about 17 kn average over a crossing. |
-| `MODE_MONEY_PER_TKM` | road 0.10, rail 0.035, sea 0.004, air 0.55, waterway 0.022, ferry 0.055 | EUR per tonne-km; air's is the all-in price at `AIR_ANCHOR_KM`. Ferry's is a judgment call between sea and road, not yet sourced against tariffs. |
-| `MODE_REEFER_SURCHARGE` | road/rail/waterway 0.30, sea 0.75, air 0, ferry 0.15 | Multiplier added to the money term when refrigerated (a reefer trailer plugs into ship power). |
-| `URGENCY_VOT_EUR_PER_TONNE_HOUR` | bulk 0.5, normal 2.5, fresh 50 | Value of time. Fresh is the most judgment-heavy number. |
-| `TRANSFER_TIME_HOURS` | sea_port 96, hub 18, ferry_terminal 4 | Hours held at a mode-change hub, charged as `hours x VOT`. A ferry terminal charges its 4 h at each end of a crossing (8 h per crossing; sweep 2-8). |
-| `ROAD_FREE_HOURS`, `ROAD_LONG_HAUL_SPEED_FACTOR` | 12, 0.5 | Rest-time rule per continuous road run ([../decisions/0012-road-rest-time.md](../decisions/0012-road-rest-time.md)). |
-| `AIR_FIXED_COST_EUR_PER_TONNE`, `AIR_ANCHOR_KM` | 400, 8500 | Per-flight-leg cost and the anchor distance ([../decisions/0013-air-per-flight-cost.md](../decisions/0013-air-per-flight-cost.md)). |
-| `PRODUCT_CLASSES`, `DEFAULT_PRODUCT_CLASS` | 6 classes, `normal_ambient` | Built from the above; the default is used where no class is given (role legs, self-cost). |
+| `PRODUCT_CLASSES`, `DEFAULT_PRODUCT_CLASS` | 6 classes, `normal_ambient` | The per-class price bundles; the default is used where no class is given (role legs, self-cost). |
 | `CROP_PRODUCT_CLASSES` | 4 crops | Which class routes each crop in the journey figure. |
 
 ## Graph ([../explanation/graph.md](../explanation/graph.md), [../explanation/routing.md](../explanation/routing.md))

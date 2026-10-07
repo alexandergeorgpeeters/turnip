@@ -1319,3 +1319,47 @@ def test_graph_cache_without_or_with_another_fingerprint_is_rebuilt_with_the_cur
         assert calls == [{"road": 150}]  # rebuilt: pruned edges and merged waterway nodes cannot be restored
         with open(cache, "rb") as f:
             assert pickle.load(f)["network_fingerprint"] == journey._network_fingerprint()  # and rewritten
+
+
+def test_checkpoint_cost_guard_records_the_fingerprint_and_refuses_to_mix(tmp_path, capsys):
+    meta = journey.checkpoint_meta_path(tmp_path / "out.jsonl")
+    assert meta.name == "out.jsonl.meta.json"
+    bulk, fresh = config.PRODUCT_CLASSES["bulk_ambient"], config.PRODUCT_CLASSES["fresh_ambient"]
+    assert journey.cost_factors_fingerprint(bulk) != journey.cost_factors_fingerprint(fresh)
+    assert journey.cost_factors_fingerprint(None) == journey.cost_factors_fingerprint(config.PRODUCT_CLASSES[config.DEFAULT_PRODUCT_CLASS])
+
+    # a checkpoint from before the sidecar existed: warned about, and nothing is asserted for it
+    journey._check_checkpoint_cost(meta, True, bulk)
+    assert "WARNING" in capsys.readouterr().out and not meta.exists()
+
+    journey._check_checkpoint_cost(meta, False, bulk)  # a fresh checkpoint
+    assert json.loads(meta.read_text(encoding="utf-8"))["cost_fingerprint"] == journey.cost_factors_fingerprint(bulk)
+    journey._check_checkpoint_cost(meta, True, bulk)  # resumed with the same numbers
+    with pytest.raises(RuntimeError, match="cost fingerprint"):
+        journey._check_checkpoint_cost(meta, True, fresh)
+    journey._check_checkpoint_cost(meta, True, fresh, resume=False)  # --no-resume starts over
+    assert json.loads(meta.read_text(encoding="utf-8"))["cost_fingerprint"] == journey.cost_factors_fingerprint(fresh)
+
+
+def test_compute_all_journeys_will_not_resume_a_checkpoint_priced_with_other_numbers(tmp_path, monkeypatch):
+    combined = GeoGraph(graph=[{1: 10.0}, {0: 10.0}], nodes=[[0.0, 0.0], [0.0, 1.0]])
+    mode_ranges = [journey.ModeRange(0, 2, "road")]
+    component_of = journey.compute_components(combined.graph_object.graph)
+    monkeypatch.setattr(journey, "load_or_build_combined_graph", lambda *a, **k: (combined, mode_ranges, component_of, []))
+    monkeypatch.setattr(config, "JOURNEY_RUN_STATS_JSON", tmp_path / "stats.json")
+    monkeypatch.setattr(config, "FAILED_JOURNEY_PAIRS_LOG", tmp_path / "failed.log")
+    points = [{"alpha_2": "AA", "lat": 0.0, "lon": 0.0}, {"alpha_2": "BB", "lat": 0.0, "lon": 1.0}]
+    jsonl_path = tmp_path / "out.jsonl"
+
+    def run(cost_factors):
+        journey.compute_all_journeys(
+            points, ports_list=[], airports_list=[], use_graph_cache=False, jsonl_path=jsonl_path, cost_factors=cost_factors)
+
+    run(_IDENTITY_COST_FACTORS)
+    assert journey.checkpoint_meta_path(jsonl_path).exists()
+    stats = json.loads((tmp_path / "stats.json").read_text(encoding="utf-8"))
+    assert stats["cost_fingerprint"] == journey.cost_factors_fingerprint(_IDENTITY_COST_FACTORS)
+    run(_IDENTITY_COST_FACTORS)  # same numbers: resumes, nothing left to do
+    with pytest.raises(RuntimeError, match="cost fingerprint"):
+        run({**_IDENTITY_COST_FACTORS, "road": 2.0})
+    assert len(jsonl_path.read_text(encoding="utf-8").splitlines()) == 1  # nothing was appended

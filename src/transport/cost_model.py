@@ -1,14 +1,24 @@
 """Parametric generalized-cost model (docs/explanation/generalized-cost.md).
 
-`config.py` holds the default numbers and builds `PRODUCT_CLASSES` from them;
-this module holds the arithmetic, taking every number as an explicit
-`CostParams` so the webapp can price the same graph under edited parameters
-without patching module globals. It must not import `config` (config imports
-it).
+The default numbers live in the registry `data/params/cost_parameters.csv`
+(`read_params_csv`); `config.py` loads it and builds `PRODUCT_CLASSES`. This
+module holds the arithmetic, taking every number as an explicit `CostParams` so
+the webapp can price the same graph under edited parameters without patching
+module globals. It must not import `config` (config imports it).
 """
+import csv
+import hashlib
+import json
 from dataclasses import dataclass, fields, replace
 
 MODES = ("road", "rail", "sea", "air", "waterway", "ferry")
+URGENCIES = ("bulk", "normal", "fresh")
+HUB_TYPES = ("sea_port", "hub", "ferry_terminal")
+# The keys of each dict-valued CostParams field; the other fields are plain numbers.
+_SUB_KEYS = {
+    "speed_kmh": MODES, "money_per_tkm": MODES, "reefer_surcharge": MODES,
+    "vot_eur_per_tonne_hour": URGENCIES, "transfer_hours": HUB_TYPES,
+}
 
 
 @dataclass(frozen=True)
@@ -56,6 +66,43 @@ class CostParams:
         params.validate()
         return params
 
+    def to_flat(self):
+        """{"speed_kmh.road": 65, ..., "road_free_hours": 12}: one number per dotted
+        key, the form the registry CSV, --edit and the webapp schema use."""
+        flat = {}
+        for name, value in self.to_dict().items():
+            if isinstance(value, dict):
+                flat.update({f"{name}.{sub}": v for sub, v in value.items()})
+            else:
+                flat[name] = value
+        return flat
+
+    @classmethod
+    def from_flat(cls, mapping, base=None):
+        """CostParams from dotted keys. With `base`, a partial mapping overrides it;
+        without, the mapping must hold exactly flat_keys() (a missing or extra key is
+        an error). Numbers are kept as given: 65 and 65.0 give different fingerprints."""
+        if base is None:
+            missing, extra = set(flat_keys()) - set(mapping), set(mapping) - set(flat_keys())
+            if missing or extra:
+                raise ValueError(f"cost parameters do not match the model: missing {sorted(missing)}, unknown {sorted(extra)}")
+        nested = {}
+        for key, value in mapping.items():
+            name, _, sub = key.partition(".")
+            if sub:
+                nested.setdefault(name, {})[sub] = value
+            else:
+                nested[name] = value
+        if base is None:
+            params = cls(**nested)
+            params.validate()
+            return params
+        return cls.from_dict(nested, base)
+
+    def fingerprint(self):
+        """Short hash of the numbers, so a history row or a checkpoint says which set produced it."""
+        return hashlib.sha1(json.dumps(self.to_dict(), sort_keys=True).encode()).hexdigest()[:10]
+
     def validate(self):
         """Raise ValueError for numbers the router cannot use: a non-positive speed
         (division), a negative rate, fee or time (a negative edge weight silently
@@ -80,6 +127,66 @@ class CostParams:
         for temperature_multiplier in (1.0, 1.0 + self.reefer_surcharge["air"]):
             if self.money_per_tkm["air"] * temperature_multiplier * self.air_anchor_km < self.air_fixed_eur_per_tonne:
                 raise ValueError("air_fixed_eur_per_tonne exceeds the air price at air_anchor_km: the per-km air rate would be negative")
+
+
+def flat_keys():
+    """Every dotted parameter key, in CostParams field order."""
+    keys = []
+    for f in fields(CostParams):
+        if f.name in _SUB_KEYS:
+            keys.extend(f"{f.name}.{sub}" for sub in _SUB_KEYS[f.name])
+        else:
+            keys.append(f.name)
+    return keys
+
+
+def parse_edits(edits, base):
+    """['transfer_hours.sea_port=24', 'road_free_hours=8'] -> CostParams: `base` with those numbers
+    replaced (validated)."""
+    flat = {}
+    for edit in edits or []:
+        key, value = edit.split("=")
+        flat[key] = float(value)
+    return CostParams.from_flat(flat, base) if flat else base
+
+
+def _number(text, what):
+    """'65' -> 65, '0.5' -> 0.5: an integer literal stays an int, so the fingerprint of a
+    file equals the fingerprint of the same numbers written in Python."""
+    text = text.strip()
+    try:
+        return int(text)
+    except ValueError:
+        try:
+            return float(text)
+        except ValueError:
+            raise ValueError(f"{what} is not a number: {text!r}") from None
+
+
+def read_params_csv(path, base=None):
+    """(CostParams, meta) from a parameter CSV with columns key,value and optionally
+    low,high,unit,source,note. Without `base` the file must list every key (the registry);
+    with `base` it may list only the keys it changes (a candidate set). meta[key] =
+    {"low", "high", "unit", "source", "note"}, low/high None when empty."""
+    flat, meta = {}, {}
+    with open(path, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            key = (row.get("key") or "").strip()
+            if not key:
+                continue
+            if key in flat:
+                raise ValueError(f"{path}: duplicate key {key}")
+            flat[key] = _number(row.get("value") or "", f"{path}: value of {key}")
+            low, high = (
+                _number(row[c], f"{path}: {c} of {key}") if (row.get(c) or "").strip() else None for c in ("low", "high")
+            )
+            if low is not None and high is not None and low > high:
+                raise ValueError(f"{path}: low > high for {key}")
+            meta[key] = {"low": low, "high": high, **{c: (row.get(c) or "").strip() for c in ("unit", "source", "note")}}
+    try:
+        return CostParams.from_flat(flat, base), meta
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from error
 
 
 def mode_money_and_time_per_km(params, mode, urgency, temperature):

@@ -22,6 +22,7 @@ comes from decompose_path_km / journey_for_pair, never from `length`.
 """
 
 import copy
+import hashlib
 import json
 import math
 import multiprocessing
@@ -1280,6 +1281,55 @@ def _load_existing_keys(path):
     return keys
 
 
+COST_META_SUFFIX = ".meta.json"  # sidecar of a checkpoint file: <name>.jsonl.meta.json
+SHARD_COST_META_FILENAME = "_cost.meta.json"  # one for a whole shard directory
+
+
+def cost_factors_fingerprint(cost_factors=None):
+    """Short hash of a class's cost bundle: everything a journey record depends on
+    besides the graph, so two checkpoints with the same fingerprint can be mixed."""
+    cost_factors = cost_factors or config.PRODUCT_CLASSES[config.DEFAULT_PRODUCT_CLASS]
+    return hashlib.sha1(json.dumps(cost_factors, sort_keys=True).encode()).hexdigest()[:10]
+
+
+def checkpoint_meta_path(jsonl_path):
+    return Path(jsonl_path).with_name(Path(jsonl_path).name + COST_META_SUFFIX)
+
+
+def _check_checkpoint_cost(meta_path, has_records, cost_factors, resume=True):
+    """Stops a run from appending journeys priced with one set of cost numbers to a
+    checkpoint built with another. The sidecar `meta_path` records the fingerprint of
+    the cost bundle; it is written when a checkpoint starts (or restarts with
+    resume=False). Resuming with another fingerprint raises. A checkpoint that
+    predates the sidecar cannot be verified: a warning, and no sidecar is written for
+    it (that would assert numbers nobody checked)."""
+    fingerprint = cost_factors_fingerprint(cost_factors)
+    meta_path = Path(meta_path)
+    if resume and has_records:
+        if not meta_path.exists():
+            print(f"WARNING: {meta_path.parent.name}/{meta_path.name} not found - this checkpoint predates the cost "
+                  f"fingerprint, so it cannot be checked against the current cost parameters ({fingerprint}). "
+                  f"If the parameters changed since it was written, it is stale: move it aside and rerun.", flush=True)
+            return fingerprint
+        recorded = json.loads(meta_path.read_text(encoding="utf-8")).get("cost_fingerprint")
+        if recorded != fingerprint:
+            raise RuntimeError(
+                f"the checkpoint next to {meta_path} was built with cost fingerprint {recorded}, this run has "
+                f"{fingerprint} (different cost parameters or product class). Resuming would mix the two: move or "
+                f"delete the checkpoint and its {COST_META_SUFFIX} file, or rerun with the parameters it was built with."
+            )
+        return fingerprint
+    meta_path.parent.mkdir(parents=True, exist_ok=True)
+    meta = {
+        "cost_fingerprint": fingerprint,
+        "params_fingerprint": config.DEFAULT_COST_PARAMS.fingerprint(),
+        "params_file": str(config.COST_PARAMS_FILE or config.COST_PARAMETERS_CSV),
+        "written_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    return fingerprint
+
+
 def _count_lines(path):
     """Non-empty lines in a checkpoint file - a cheap stand-in for "pairs
     already done" (no JSON parse), used for progress bars over many shards."""
@@ -1597,12 +1647,17 @@ def compute_all_journeys(
             raise ValueError("shards requires shard_path_for")
         shards = list(shards)
         initial = sum(_count_lines(path) for path, _ in shards) if resume else 0
+        if shards:
+            _check_checkpoint_cost(
+                shards[0][0].parent / SHARD_COST_META_FILENAME, any(path.exists() for path, _ in shards), cost_factors, resume)
         n_pairs = total_pairs
         print(f"sharded run: {len(shards)} shards, {initial} pairs already checkpointed"
               + (f" of ~{total_pairs}" if total_pairs else ""))
     else:
         jsonl_path = jsonl_path or config.JOURNEYS_PAIRS_JSONL
         jsonl_path.parent.mkdir(parents=True, exist_ok=True)
+        _check_checkpoint_cost(
+            checkpoint_meta_path(jsonl_path), jsonl_path.exists() and jsonl_path.stat().st_size > 0, cost_factors, resume)
         existing_keys = _load_existing_keys(jsonl_path) if resume else set()
         if pairs is None:
             pairs = [(a, b) for i, a in enumerate(countries_sorted) for b in countries_sorted[i + 1 :]]
@@ -1703,12 +1758,14 @@ def compute_all_journeys(
     else:
         print(f"journey stage: nothing to compute ({elapsed:.1f}s)")
     if sharded:
-        _write_run_stats(None, elapsed, n_computed, workers, sum(_count_lines(path) for path, _ in shards))
+        _write_run_stats(None, elapsed, n_computed, workers, sum(_count_lines(path) for path, _ in shards), cost_factors)
     else:
-        _write_run_stats(jsonl_path, elapsed, n_computed, workers)
+        _write_run_stats(jsonl_path, elapsed, n_computed, workers, cost_factors=cost_factors)
 
 
-def _write_run_stats(jsonl_path, elapsed_seconds, pairs_computed_this_run, workers, total_pairs_in_checkpoint=None):
+def _write_run_stats(
+    jsonl_path, elapsed_seconds, pairs_computed_this_run, workers, total_pairs_in_checkpoint=None, cost_factors=None
+):
     """Overwrites config.JOURNEY_RUN_STATS_JSON with this run's timing - lets
     you check "how long did the last run take" after the fact (from a
     closed terminal, or scripts/check_journey_progress.py) without having
@@ -1717,7 +1774,8 @@ def _write_run_stats(jsonl_path, elapsed_seconds, pairs_computed_this_run, worke
     can leave more than one record for the same (from, to) key, last one
     wins), so it reflects real coverage, not raw line count. A sharded run
     passes it in itself (a summed line count - loading ~21M keys just to
-    count them would defeat the point of sharding)."""
+    count them would defeat the point of sharding). The cost fingerprints
+    say which numbers the run was priced with (see _check_checkpoint_cost)."""
     if total_pairs_in_checkpoint is None:
         total_pairs_in_checkpoint = len(_load_existing_keys(jsonl_path))
     stats = {
@@ -1726,6 +1784,9 @@ def _write_run_stats(jsonl_path, elapsed_seconds, pairs_computed_this_run, worke
         "pairs_computed_this_run": pairs_computed_this_run,
         "workers": workers,
         "total_pairs_in_checkpoint": total_pairs_in_checkpoint,
+        "cost_fingerprint": cost_factors_fingerprint(cost_factors),
+        "params_fingerprint": config.DEFAULT_COST_PARAMS.fingerprint(),
+        "params_file": str(config.COST_PARAMS_FILE or config.COST_PARAMETERS_CSV),
     }
     with open(config.JOURNEY_RUN_STATS_JSON, "w", encoding="utf-8") as f:
         json.dump(stats, f, indent=2)
@@ -1746,6 +1807,7 @@ def retry_undecidable_journeys(
     supersedes the earlier "no_path" record. Pairs the retry still can't
     resolve are not re-appended (no change, the original record stands)."""
     countries_by_a2 = {c["alpha_2"]: c for c in countries}
+    _check_checkpoint_cost(checkpoint_meta_path(jsonl_path), True, cost_factors)
 
     no_path_pairs = []
     with open(jsonl_path, encoding="utf-8") as f:

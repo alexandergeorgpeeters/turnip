@@ -1,6 +1,6 @@
 import pytest
 
-from transport import config, journey
+from transport import config, cost_model, journey
 
 
 def test_every_product_class_has_all_six_modes_and_transfer_fee():
@@ -107,3 +107,21 @@ def test_ferry_terminal_hold_is_hours_not_the_port_hold():
 def test_ferry_sits_between_sea_and_road_on_money_and_speed():
     assert config.MODE_MONEY_PER_TKM["sea"] < config.MODE_MONEY_PER_TKM["ferry"] < config.MODE_MONEY_PER_TKM["road"]
     assert config.MODE_SPEED_KMH["sea"] < config.MODE_SPEED_KMH["ferry"] < config.MODE_SPEED_KMH["road"]
+
+
+def test_the_registry_holds_every_parameter_and_its_values_have_not_changed():
+    """The cost numbers live in data/params/cost_parameters.csv. The fingerprint is the one in
+    data/validation/history.csv: a change of any value shows here, and is then deliberate
+    (update the fingerprint with it)."""
+    assert config.COST_PARAMS_FILE is None  # no TRANSPORT_COST_PARAMS override in the test run
+    assert list(config.DEFAULT_COST_PARAMS.to_flat()) == cost_model.flat_keys()
+    assert set(config.COST_PARAM_META) == set(cost_model.flat_keys())
+    assert config.DEFAULT_COST_PARAMS.fingerprint() == "aed0372bbb"
+    for key, meta in config.COST_PARAM_META.items():
+        assert meta["unit"] and meta["source"], key
+        assert meta["low"] is None or meta["high"] is None or meta["low"] <= meta["high"], key
+
+
+def test_the_candidate_files_reproduce_their_history_fingerprints():
+    assert config.load_cost_params(config.PARAMS_DIR / "candidate_a.csv").fingerprint() == "73e9a54ea1"
+    assert config.load_cost_params(config.PARAMS_DIR / "candidate_b.csv").fingerprint() == "c0480972c0"

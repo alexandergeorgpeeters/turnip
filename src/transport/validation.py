@@ -19,8 +19,6 @@ exactly. The strict score (ferry counted as road) is kept beside it in `agree_st
 """
 
 import csv
-import hashlib
-import json
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,7 +26,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from transport import observed
+from transport import cost_model, observed
 
 LAND_MODES = ("road", "rail", "waterway")
 # A route is a ferry route (predicted "ferry") when the ferry is at least this share of its km and
@@ -122,16 +120,8 @@ def predict_live(service, lanes, params, role_points, areas, progress=None):
 
 def parse_edits(edits, base):
     """['transfer_hours.sea_port=24', 'road_free_hours=8'] -> CostParams: `base` with those numbers
-    replaced (validated: cost_model.CostParams.from_dict)."""
-    data = {}
-    for edit in edits or []:
-        key, value = edit.split("=")
-        name, _, sub = key.partition(".")
-        if sub:
-            data.setdefault(name, {})[sub] = float(value)
-        else:
-            data[name] = float(value)
-    return base.from_dict(data, base) if data else base
+    replaced (cost_model.parse_edits)."""
+    return cost_model.parse_edits(edits, base)
 
 
 # --- the score ---
@@ -228,7 +218,7 @@ def load_corridors(path=CORRIDORS_CSV):
 
 def params_fingerprint(params):
     """Short hash of a CostParams, so a history row says which numbers produced it."""
-    return hashlib.sha1(json.dumps(params.to_dict(), sort_keys=True).encode()).hexdigest()[:10]
+    return params.fingerprint()
 
 
 def git_state(repo=None):

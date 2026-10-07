@@ -13,6 +13,12 @@ Usage:
     python scripts/run_pipeline.py --stage journey --product-class all --workers 8            # all 6 classes
     python scripts/run_pipeline.py --stage postprocess --product-class all                    # -> transport_distances_by_class.csv
     (--product-class is centroid-legs only for now - not yet supported with --legs roles)
+    python scripts/run_pipeline.py --stage journey --product-class all --params data/params/candidate_a.csv   # an alternative cost parameter set
+
+--params applies a CSV of cost parameters (only the keys it changes) over the registry
+data/params/cost_parameters.csv for this run and its workers. It writes the SAME checkpoint and
+output files as a default run: a checkpoint remembers the cost numbers it was built with, and
+resuming it with other numbers stops with an error instead of mixing the two.
 
 Per-crop cultivation (one cultivation point per country AND crop instead of one all-crops point; needs
 `python scripts/compute_cultivation_by_crop.py` first, a big one-off computation):
@@ -22,10 +28,25 @@ Per-crop cultivation (one cultivation point per country AND crop instead of one 
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
+
+
+def _export_params_argument(argv):
+    """--params must reach transport.config before it is imported (it builds PRODUCT_CLASSES at
+    import, here and again in every spawned worker), so it is read from argv and handed over as
+    an environment variable, which the workers inherit."""
+    for i, arg in enumerate(argv):
+        if arg == "--params" and i + 1 < len(argv):
+            os.environ["TRANSPORT_COST_PARAMS"] = str(Path(argv[i + 1]).resolve())
+        elif arg.startswith("--params="):
+            os.environ["TRANSPORT_COST_PARAMS"] = str(Path(arg.split("=", 1)[1]).resolve())
+
+
+_export_params_argument(sys.argv[1:])
 
 from transport import airports, config, country_list, country_points, inland_ports, journey, ports, postprocess  # noqa: E402
 
@@ -253,7 +274,14 @@ if __name__ == "__main__":
         help="Only with --cultivation by-crop: comma-separated crop names (CROPGRIDS file names, e.g. coffee,cocoa) "
         "to restrict the run to - the way to smoke-test before committing to all ~173.",
     )
+    parser.add_argument(
+        "--params", default=None,
+        help="CSV of cost parameters (key,value; only the keys it changes) applied over "
+        "data/params/cost_parameters.csv for this run, e.g. data/params/candidate_a.csv.",
+    )
     args = parser.parse_args()
+    print(f"cost parameters: {config.COST_PARAMS_FILE or config.COST_PARAMETERS_CSV} "
+          f"(fingerprint {config.DEFAULT_COST_PARAMS.fingerprint()})", flush=True)
 
     if args.stage in ("country_list", "all"):
         run_country_list()

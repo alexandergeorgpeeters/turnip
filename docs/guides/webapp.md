@@ -27,7 +27,7 @@ The first run has no cached routing graph and builds it (about 5 minutes, once, 
 
 `webapp/app.py` (FastAPI) serves `webapp/static/` (plain JS and vendored Leaflet, no build step, works offline) and three endpoints: `GET /api/meta`, `POST /api/route`, `POST /api/cost-table` (interactive docs at `/api/docs`). Routing is `src/transport/route_service.py`:
 
-1. `cost_model.CostParams` (defaults from `config.py`) is merged with the request's overrides, validated, and turned into the per-class price bundle (`cost_model.build_class_bundle`, the same code that builds `config.PRODUCT_CLASSES`).
+1. `cost_model.CostParams` (defaults from the registry `data/params/cost_parameters.csv`, whose `low`/`high` are shown as the plausible range of a parameter once filled in) is merged with the request's overrides, validated, and turned into the per-class price bundle (`cost_model.build_class_bundle`, the same code that builds `config.PRODUCT_CLASSES`).
 2. `routing_engine` prices the shared real-km graph under that bundle with one numpy expression (~0.2 s) and searches it with scipy's Dijkstra (~0.2 s from a new origin, instant from a repeated one). Priced graphs are kept per parameter set.
 3. `journey.journey_for_pair_with_road_fallback(with_path=True)` snaps the points, searches, adds the approach legs and does the no-path retry, exactly as the pipeline does, and returns the path.
 4. `route_service` turns the path into simplified polylines, hub stops and a cost breakdown that **must add up to the journey's own cost** (checked on every leg; a mismatch raises instead of showing a wrong chart).

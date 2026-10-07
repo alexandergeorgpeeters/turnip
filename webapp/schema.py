@@ -1,6 +1,8 @@
 """What the UI needs to know about the cost parameters and product classes: labels,
-units, plausible ranges and plain-language help. The default VALUES are never
-repeated here - they come from config.DEFAULT_COST_PARAMS."""
+units, validity limits and plain-language help. The default VALUES are never repeated
+here - they come from config.DEFAULT_COST_PARAMS - and neither are the plausible
+ranges: `low`/`high` come from the registry (config.COST_PARAM_META), None where the
+registry has none yet. `min`/`max` are the wide limits of what the input accepts."""
 from transport import config
 
 MODE_LABELS = {"road": "Road", "rail": "Rail", "sea": "Sea", "air": "Air", "waterway": "Inland waterway", "ferry": "Ro-Ro ferry"}
@@ -35,6 +37,15 @@ def _mode_params(key, unit, lo, hi, step):
 def param_groups():
     """The danger zone: groups of editable parameters. `key` is a dotted path into
     CostParams.to_dict() ("speed_kmh.road" -> {"speed_kmh": {"road": ...}})."""
+    groups = _param_groups()
+    for group in groups:
+        for p in group["params"]:
+            meta = config.COST_PARAM_META.get(p["key"], {})
+            p["low"], p["high"] = meta.get("low"), meta.get("high")
+    return groups
+
+
+def _param_groups():
     return [
         {
             "id": "speed", "title": "Transport speed",

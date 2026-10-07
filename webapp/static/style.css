@@ -147,6 +147,7 @@ tfoot td { font-weight: 700; border-bottom: 0; }
 .field .unit { grid-column: 1 / -1; font-size: 0.75rem; color: var(--muted); margin-top: -2px; }
 .field .reset { border: 0; background: none; cursor: pointer; color: var(--accent); font-size: 0.8rem; padding: 0 2px; visibility: hidden; }
 .field.changed .reset { visibility: visible; }
+.field.outside .unit { color: var(--time); }  /* value outside the registry's plausible range */
 .derived { margin-top: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; overflow-x: auto; }
 .derived h3 { margin-bottom: 4px; }
 .derived p { margin: 0 0 8px; color: var(--muted); font-size: 0.82rem; }
