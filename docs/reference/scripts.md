@@ -27,6 +27,8 @@
 | `make_comext_query.py` | Writes the Easy Comext batch-query XML (27 member states, food HS groups, 5 modes, 2021-25) from an exported template. |
 | `validate_model.py` | Scores the model's modal choice against Comext lanes (`--predictions csv\|live`, `--params`, `--edit`, `--top`, `--pairs`); prints agreement, mode shares, biggest disagreements and corridor checks; appends to `data/validation/history.csv`. |
 | `validate_sweep.py` | Cross product of cost-parameter values (`--grid name=v1,v2`), each scored live on calibration and holdout lanes; `--params` sweeps around an alternative set. |
+| `build_reference_distances.py` | PEFCR / FeedPrint / AFP7 workbook -> `data/validation/reference_distances.csv` (ISO codes fixed, row kinds, excluded rows; needs `openpyxl`). |
+| `validate_reference.py` | Scores km per mode against the reference distances, live (`--params`, `--edit`, `--pairs`, `--sources`, `--kinds`); splits the error into mode choice and geometry; appends `ref:` columns to `history.csv` ([0022](../decisions/0022-reference-distance-comparator.md)). |
 
 ## Figures ([../explanation/worked-examples.md](../explanation/worked-examples.md))
 

@@ -16,6 +16,7 @@ python scripts/plot_product_class_comparison_figure.py --pair all               
 python scripts/fetch_data.py; python -m webapp                                   # graph inputs, then the local map app (guides/webapp.md)
 python scripts/validate_model.py                                                 # score modal choice vs Comext trade (seconds; explanation/validation.md)
 python scripts/validate_model.py --predictions live --top 40 --params data/params/candidate_a.csv   # score an alternative cost parameter set (minutes)
+python scripts/validate_reference.py                                               # km per mode vs PEFCR/FeedPrint/AFP7 reference distances (about a minute after the graph load)
 ```
 All stages, flags, resume and runtime: [docs/guides/running.md](docs/guides/running.md). Setup and input data: [docs/guides/setup.md](docs/guides/setup.md).
 
@@ -41,6 +42,7 @@ All stages, flags, resume and runtime: [docs/guides/running.md](docs/guides/runn
 | `route_service.py`, `routing_engine.py` | Webapp routing: one leg with geometry, hub stops and a cost breakdown; a numpy/scipy engine that prices the km graph in ~0.2 s |
 | `data_sources.py` | Where the four downloadable graph inputs come from (`scripts/fetch_data.py`) |
 | `observed.py`, `validation.py` | Comext observed modal split by lane; predicted arrival mode, scoring, corridors, run history ([validation](docs/explanation/validation.md)) |
+| `reference.py` | Reference distances (PEFCR Feed, FeedPrint, AFP7): comparable journeys, km-per-mode score, mode-choice vs geometry split ([validation](docs/explanation/validation.md)) |
 | `webapp/` (repo root) | FastAPI app + static Leaflet frontend, `python -m webapp` ([guide](docs/guides/webapp.md)) |
 
 Flow: inputs -> `build_combined_graph` (real km, cached) -> `scale_combined_graph` per product class -> one shortest-path tree per origin -> `postprocess`. Outputs and file formats: [docs/reference/outputs.md](docs/reference/outputs.md). Scripts: [docs/reference/scripts.md](docs/reference/scripts.md).

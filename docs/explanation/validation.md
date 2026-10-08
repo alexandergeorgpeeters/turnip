@@ -40,10 +40,28 @@ Agreement by tonnes: bulk ambient 82%, normal ambient 70%, normal refrigerated 8
 - **No ferry / Ro-Ro (fixed by the model change, not yet re-scored).** Great Britain to Ireland is 63-93% road (trucks stay on the ferry) but the first baseline modelled it as sea. The ferry mode ([decision 0021](../decisions/0021-ro-ro-ferry-mode.md)) is now in the model. Scoring it first as road cost normal ambient 14 points (69.6% to 55.7%) because GB to IE, NL and ES are recorded mostly as sea; the ferry-aware rule above credits a ferry route with road or sea. Every `history.csv` row written before the ferry-aware rule (the baseline and the two 2026-09-28 runs) uses the strict rule (a ferry counted as road), so compare it with the `strict:` columns of a new row, not with its headline numbers.
 - **What it gets right:** sea-dominated bulk from the Americas, Australia and West Africa, which is most of the tonnage.
 
+## Reference distances (km per mode, 2026-10-07)
+
+A second score compares the model's **km per mode** with the default transport distances of PEFCR Feed, FeedPrint and Agri-footprint 7 (`data/validation/reference_distances.csv`, from the workbook in `data/validation/Feedprint/`; decision [0022](../decisions/0022-reference-distance-comparator.md)). Run `python scripts/validate_reference.py` (about a minute after the graph load). Every row is routed live, cultivation point to consumption point, class `bulk_ambient`.
+
+- **Rows are three different numbers.** Domestic rows are an average internal distance; sea-only rows are *port to port* sea km (so the comparable reference is domestic(origin) + row + domestic(destination), PEFCR's own construction); the land and sea-mix rows are a midpoint distance times a Eurostat mode mix, which no single route reproduces (`single_mode_floor`).
+- **Error of a lane** = reference km the model puts on another mode / reference km (air counts fully as error; a ferry counts as sea ship). It is split into **mode choice** (the main mode differs; a cost parameter can change it) and **geometry** (same main mode, other km; network, port choice or convention, no cost parameter fixes it). The headline is the unweighted mean over (source, row kind) cells with at least 10 lanes.
+- Calibration/holdout split by origin, like the Comext lanes. Every run appends `ref:` columns to `history.csv`; the lane table is `data/validation/reference_last_report.csv`.
+
+**Baseline (default parameters, fingerprint `aed0372bbb`, 760 lanes):** headline error 0.80 (mode choice 0.41, geometry 0.39, single-route floor 0.38); holdout 0.77 (0.26 / 0.51). By row kind:
+
+| Row kind | Lanes | Error | Mode choice | Geometry | Reading |
+|---|---|---|---|---|---|
+| sea_only (PEFCR / FeedPrint) | 112 / 358 | 0.36 / 0.25 | 0.14 / 0.06 | 0.22 / 0.19 | the clean test; the model sails where the reference sails, median model sea km is 0.98-1.01 of the reference port-to-port km |
+| sea_mix, land_mix, land_single | 227 | 0.8-1.0 | 0.4-0.8 | 0.1-0.6 | mostly convention: a truck-only reference (RS -> DE, FR -> HU) against a model that takes rail and river |
+| domestic | 56 | 0.9-1.2 | 0.0-0.4 | 0.9 | the model's point-to-point distance against an average, not comparable one to one |
+
+Candidates A and B of `history.csv`, tuned on Comext, score worse here (headline 0.84 and 0.86; mode choice 0.44 and 0.48): the tension the optimisation has to resolve with Comext as guardrail.
+
 ## What this does not validate
 
 Costs and transit times (only modes), the model's km, routes outside Europe-bound trade, and anything the Comext product groups do not cover (about 12% of EU import tonnage is in the selected groups). US Census data (vessel vs air, port of unlading) would add a held-out region; freight indices would check the money side. The single-route model cannot reproduce splits; a logit on cost differences would (open item in the roadmap).
 
 ## Links
 
-`src/transport/observed.py`, `src/transport/validation.py`, `scripts/make_comext_query.py`, `scripts/validate_model.py`, `scripts/validate_sweep.py`, [../decisions/0019-validation-against-comext.md](../decisions/0019-validation-against-comext.md), [generalized-cost.md](generalized-cost.md), [limitations.md](limitations.md).
+`src/transport/observed.py`, `src/transport/validation.py`, `scripts/make_comext_query.py`, `scripts/validate_model.py`, `scripts/validate_sweep.py`, `src/transport/reference.py`, `scripts/validate_reference.py`, `scripts/build_reference_distances.py`, [../decisions/0022-reference-distance-comparator.md](../decisions/0022-reference-distance-comparator.md), [../decisions/0019-validation-against-comext.md](../decisions/0019-validation-against-comext.md), [generalized-cost.md](generalized-cost.md), [limitations.md](limitations.md).

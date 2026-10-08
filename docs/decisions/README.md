@@ -28,3 +28,4 @@ Format: Context, Decision, Alternatives rejected, Consequences, Links. Status is
 | [0019](0019-validation-against-comext.md) | Validate modal choice against Eurostat Comext | accepted | validation, cost model |
 | [0020](0020-golden-inland-waterways.md) | The waterway network is exactly the 34 Golden Inland Waterways | accepted | graph, modes |
 | [0021](0021-ro-ro-ferry-mode.md) | Ro-Ro ferry mode | accepted, parameters unsourced | graph, modes, cost model, validation |
+| [0022](0022-reference-distance-comparator.md) | Score km per mode against PEFCR / FeedPrint / AFP7 reference distances | accepted | validation |
