@@ -1,29 +1,29 @@
-key,value,low,high,unit,source,note
-speed_kmh.road,65,,,km/h,"DHL Freight and Marco Polo EU truck speed guides (generalized-cost.md 2.1)","Blended global effective average; the first road_free_hours of a run, rest time is the road rule below"
-speed_kmh.rail,30,,,km/h,"ECA special report 08/2016; US Class I performance metrics (generalized-cost.md 2.1)","Blend of the fragmented EU case (18-30) and single-operator networks (~43)"
-speed_kmh.sea,26,,,km/h,"Splash247 Q1 2023 container fleet average 13.8 kn (generalized-cost.md 2.1)","About 14 knots; one figure for container and bulk"
-speed_kmh.air,850,,,km/h,"Freighter cruise speed","Physical constant; AIR_CIRCUITY_FACTOR handles the route gap"
-speed_kmh.waterway,15,,,km/h,"REWWay (generalized-cost.md 2.1)","Average speed of inland vessels"
-speed_kmh.ferry,32,,,km/h,"Judgment call (decision 0021)","About 17 kn average over a crossing: Ro-Pax service speed 18-24 kn less berthing, pilotage and approaches"
-money_per_tkm.road,0.10,,,EUR/tonne-km,"PLANCO/BAfG 2007 (generalized-cost.md 2.2)","8.8-14.3 c/tkm over 200-1,000 km, midpoint rounded"
-money_per_tkm.rail,0.035,,,EUR/tonne-km,"PLANCO/BAfG 2007 (generalized-cost.md 2.2)","Block-train rates 2.88-4.68 c/tkm"
-money_per_tkm.sea,0.004,,,EUR/tonne-km,"Bansal et al. 2025, npj Sustainable Mobility and Transport (generalized-cost.md 2.2)","Ocean vessels mean 0.004 USD/tkm (0.002-0.007), USD taken as EUR"
-money_per_tkm.air,0.55,,,EUR/tonne-km,"Back-calculated from market air rates 3.50-6.50 USD/kg over ~8,500 km (generalized-cost.md 2.2)","All-in price AT air_anchor_km; the marginal per-km rate is derived from it and air_fixed_eur_per_tonne"
-money_per_tkm.waterway,0.022,,,EUR/tonne-km,"PLANCO/BAfG 2007 (generalized-cost.md 2.2)","Rhine big motor vessel 1.95-2.73 c/tkm"
-money_per_tkm.ferry,0.055,,,EUR/tonne-km,"Judgment call, not yet sourced against operator tariffs (decision 0021)","Between sea and road; Rotterdam-Hull ~18 EUR/tonne before the terminal fee"
-reefer_surcharge.road,0.30,,,fraction,"US freight-market sources 2026, range 15-35% (generalized-cost.md 2.4)","Conservative figure within the range"
-reefer_surcharge.rail,0.30,,,fraction,"Not independently sourced","Road's figure as a placeholder"
-reefer_surcharge.sea,0.75,,,fraction,"HZ Containers; Xeneta: reefer slots 50-100% above dry (generalized-cost.md 2.4)","Non-peak midpoint"
-reefer_surcharge.air,0.0,,,fraction,"Explicit decision (generalized-cost.md 2.4)","Air already prices at a premium; no separate reefer tier"
-reefer_surcharge.waterway,0.30,,,fraction,"Not independently sourced","Road's figure as a placeholder"
-reefer_surcharge.ferry,0.15,,,fraction,"Judgment call (decision 0021)","A reefer trailer plugs into ship power, so less than road's"
-vot_eur_per_tonne_hour.bulk,0.5,,,EUR/tonne-hour,"Roberts 1981 via de Jong's review (generalized-cost.md 2.3)","Near zero: a week's delay costs almost nothing per tonne"
-vot_eur_per_tonne_hour.normal,2.5,,,EUR/tonne-hour,"de Jong et al. 2022 meta-analysis, 1.10-7.23 (generalized-cost.md 2.3)","Midpoint of the shipper/carrier range"
-vot_eur_per_tonne_hour.fresh,50,,,EUR/tonne-hour,"Not literature-sourced; spoilage economics (generalized-cost.md 2.3)","The most judgment-heavy number in the model; Comext sweeps point to 5-10"
-transfer_hours.sea_port,96,,,hours,"Kpler port congestion guide: 3-5 days dwell at efficient ports (generalized-cost.md 2.5)","Any hub at a real seaport, whichever two modes cross there; Comext sweeps point to 24-48"
-transfer_hours.hub,18,,,hours,"AAR Class I terminal dwell 21.4 h; air consolidation window 12-24 h (generalized-cost.md 2.5)","Airport, inland port, rail interchange"
-transfer_hours.ferry_terminal,4,,,hours,"Judgment call (decision 0021)","Per terminal, so 8 h per crossing: check-in, wait for the next sailing, unloading; sweep 2-8"
-air_fixed_eur_per_tonne,400,,,EUR/tonne per flight,"Judgment call (decision 0013)","Landing, handling, ground time; 250-1,000 defensible, normal classes insensitive between 250 and 400"
-air_anchor_km,8500,,,km,"The lane length the air rate was back-calculated from (decision 0013)","A flight of this length costs exactly money_per_tkm.air per tonne-km"
-road_free_hours,12,,,hours,"EU 561/2006-style driving limits, in spirit (decision 0012)","Full-speed driving per continuous road run"
-road_long_haul_speed_factor,0.5,,,x road speed,"Judgment call (decision 0012)","Speed factor beyond road_free_hours; a rest-heavy solo driver is nearer 0.25"
+key,value,low,high,best,confidence,unit,source,note
+speed_kmh.road,65,50,75,65,low,km/h,"value: DHL Freight and Marco Polo EU truck speed guides (generalized-cost.md 2.1); range: judgment, no average-speed figure found","Blended global effective average; the first road_free_hours of a run, rest time is the road rule below"
+speed_kmh.rail,30,18,40,28,medium,km/h,value: ECA special report 08/2016; US Class I performance metrics (generalized-cost.md 2.1); range: ECA 08/2016 ~18 km/h intl (snippet); US Class I 31-40 km/h (Progressive Railroading 2005),Blend of the fragmented EU case (18-30) and single-operator networks (~43)
+speed_kmh.sea,26,22,28,25,medium,km/h,value: Splash247 Q1 2023 container fleet average 13.8 kn (generalized-cost.md 2.1); range: bulk carrier design speed 13.5-15 kn (Wikipedia); slow steaming ~12 kn judgment,About 14 knots; one figure for container and bulk
+speed_kmh.air,850,750,880,825,medium,km/h,value: Freighter cruise speed; range: 777F cruise ~892 km/h; block-speed discount judgment,Physical constant; AIR_CIRCUITY_FACTOR handles the route gap
+speed_kmh.waterway,15,10,20,14,low,km/h,value: REWWay (generalized-cost.md 2.1); range: Rhine 15-25 km/h free flow (yacht-magazine quote); locks judgment,Average speed of inland vessels
+speed_kmh.ferry,32,24,40,32,medium,km/h,"value: Judgment call (decision 0021); range: computed from schedules: Dover-Calais ~24.5, Helsinki-Tallinn ~40 km/h","About 17 kn average over a crossing: Ro-Pax service speed 18-24 kn less berthing, pilotage and approaches"
+money_per_tkm.road,0.10,0.05,0.12,0.08,low,EUR/tonne-km,value: PLANCO/BAfG 2007 (generalized-cost.md 2.2); range: CNR 1.13 EUR/km / 25 t (search summary); global uplift judgment,"8.8-14.3 c/tkm over 200-1,000 km, midpoint rounded"
+money_per_tkm.rail,0.035,0.02,0.06,0.035,low,EUR/tonne-km,value: PLANCO/BAfG 2007 (generalized-cost.md 2.2); range: judgment; Seine example 2017 only,Block-train rates 2.88-4.68 c/tkm
+money_per_tkm.sea,0.004,0.0025,0.005,0.0035,medium,EUR/tonne-km,"value: Bansal et al. 2025, npj Sustainable Mobility and Transport (generalized-cost.md 2.2); range: USDA GTR Gulf-Japan 41-70 USD/t over assumed 17,000 km","Ocean vessels mean 0.004 USD/tkm (0.002-0.007), USD taken as EUR"
+money_per_tkm.air,0.55,0.3,0.75,0.55,medium,EUR/tonne-km,"value: Back-calculated from market air rates 3.50-6.50 USD/kg over ~8,500 km (generalized-cost.md 2.2); range: WorldACD/Air Cargo Week Nov 2024 Asia-Europe 4.07-6.25 USD/kg over 8,500 km",All-in price AT air_anchor_km; the marginal per-km rate is derived from it and air_fixed_eur_per_tonne
+money_per_tkm.waterway,0.022,0.015,0.035,0.022,low,EUR/tonne-km,value: PLANCO/BAfG 2007 (generalized-cost.md 2.2); range: 2007 study 0.0195-0.0273 EUR/tkm (snippet); Seine example,Rhine big motor vessel 1.95-2.73 c/tkm
+money_per_tkm.ferry,0.055,0.04,0.12,0.07,low,EUR/tonne-km,"value: Judgment call, not yet sourced against operator tariffs (decision 0021); range: judgment, no operator tariff found",Between sea and road; Rotterdam-Hull ~18 EUR/tonne before the terminal fee
+reefer_surcharge.road,0.30,0.15,0.35,0.25,low,fraction,"value: US freight-market sources 2026, range 15-35% (generalized-cost.md 2.4); range: DAT Dec 2025 reefer vs van +17.5% (snippet); industry judgment",Conservative figure within the range
+reefer_surcharge.rail,0.30,0.15,0.6,0.3,low,fraction,"value: Not independently sourced; range: judgment, no data found",Road's figure as a placeholder
+reefer_surcharge.sea,0.75,0.5,3.0,1.0,low,fraction,value: HZ Containers; Xeneta: reefer slots 50-100% above dry (generalized-cost.md 2.4); range: Xeneta 2022 reefer vs dry 40' container -6% to +494% by trade; ratio is container-vs-container,Non-peak midpoint
+reefer_surcharge.air,0.0,0.0,0.3,0.0,low,fraction,"value: Explicit decision (generalized-cost.md 2.4); range: judgment, no data found",Air already prices at a premium; no separate reefer tier
+reefer_surcharge.waterway,0.30,0.15,0.6,0.3,low,fraction,"value: Not independently sourced; range: judgment, no data found",Road's figure as a placeholder
+reefer_surcharge.ferry,0.15,0.05,0.3,0.15,low,fraction,value: Judgment call (decision 0021); range: judgment; plug-in fees seen in snippets only,"A reefer trailer plugs into ship power, so less than road's"
+vot_eur_per_tonne_hour.bulk,0.5,0.05,0.6,0.15,medium,EUR/tonne-hour,value: Roberts 1981 via de Jong's review (generalized-cost.md 2.3); range: Binsuwadan/de Jong 2022 Table 7; TOI 1680/2019; Danish TRM note; Hummels-Schaur 2013,Near zero: a week's delay costs almost nothing per tonne
+vot_eur_per_tonne_hour.normal,2.5,0.8,4.5,1.5,medium,EUR/tonne-hour,"value: de Jong et al. 2022 meta-analysis, 1.10-7.23 (generalized-cost.md 2.3); range: de Jong 2022; de Jong 2014 cargo share ~20%; TOI 1680/2019; Danish TRM note",Midpoint of the shipper/carrier range
+vot_eur_per_tonne_hour.fresh,50,5,35,15,low,EUR/tonne-hour,value: Not literature-sourced; spoilage economics (generalized-cost.md 2.3); range: TOI 1680/2019 fresh fish/thermo goods; Danish air-freight value; de Jong 2022 air shippers,The most judgment-heavy number in the model; Comext sweeps point to 5-10; current value outside the researched range (docs/reference/parameter-ranges.md)
+transfer_hours.sea_port,96,36,144,72,medium,hours,"value: Kpler port congestion guide: 3-5 days dwell at efficient ports (generalized-cost.md 2.5); range: World Bank 2012, LPI 2023, PMSA dwell, UNCTAD time in port","Any hub at a real seaport, whichever two modes cross there; Comext sweeps point to 24-48"
+transfer_hours.hub,18,12,48,24,low,hours,value: AAR Class I terminal dwell 21.4 h; air consolidation window 12-24 h (generalized-cost.md 2.5); range: US Class I terminal dwell 21-25 h; Cargo iQ; barge/EU terminals judgment,"Airport, inland port, rail interchange"
+transfer_hours.ferry_terminal,4,1,8,3,low,hours,value: Judgment call (decision 0021); range: Stena check-in cut-offs and sailings per day; arrival/collection judgment,"Per terminal, so 8 h per crossing: check-in, wait for the next sailing, unloading; sweep 2-8"
+air_fixed_eur_per_tonne,400,100,1000,400,low,EUR/tonne per flight,value: Judgment call (decision 0013); range: airport charges ~100 EUR/t (snippets); remainder judgment,"Landing, handling, ground time; 250-1,000 defensible, normal classes insensitive between 250 and 400"
+air_anchor_km,8500,6000,10000,8500,low,km,"value: The lane length the air rate was back-calculated from (decision 0013); range: 747-8F range ~8,185 km; Asia-Europe stages 9,000-11,000 km",A flight of this length costs exactly money_per_tkm.air per tonne-km
+road_free_hours,12,9,12,11,medium,hours,"value: EU 561/2006-style driving limits, in spirit (decision 0012); range: EU 561/2006 Art 6-8; 49 CFR 395.3",Full-speed driving per continuous road run
+road_long_haul_speed_factor,0.5,0.35,0.75,0.45,low,x road speed,"value: Judgment call (decision 0012); range: EU/US driving-time caps: solo 0.27-0.46, team 0.54-0.75 of 24 h",Speed factor beyond road_free_hours; a rest-heavy solo driver is nearer 0.25

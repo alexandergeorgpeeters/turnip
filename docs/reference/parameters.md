@@ -15,7 +15,7 @@ The 28 cost numbers are rows of `data/params/cost_parameters.csv`, the one place
 |---|---|
 | `key` | Dotted name, the same one `--edit`, `--grid` and the webapp use (`speed_kmh.sea`, `transfer_hours.sea_port`, `road_free_hours`). |
 | `value` | The number the model uses. Written as it should be read: `65` is an integer, `0.5` a float, and the two give different parameter fingerprints. |
-| `low`, `high` | Plausible range (empty until researched). The search space of a calibration and the range the webapp shows; not a validity limit. |
+| `low`, `high`, `best`, `confidence` | Researched plausible range, central estimate (recorded, not applied) and how well sourced (`high`, `medium`, `low`). The search space of a calibration and the range the webapp shows; not a validity limit. Evidence per key: [parameter-ranges](parameter-ranges.md); ordering constraints in `data/params/ordering_constraints.csv`. |
 | `unit`, `source`, `note` | Unit, where the value comes from, and what to know before changing it. The full justification is in [generalized-cost](../explanation/generalized-cost.md) section 2. |
 
 A missing or unknown key fails when `config.py` is imported. `config.py` exposes the loaded values under the names in the table below, so code reads `config.MODE_SPEED_KMH["sea"]` as before. To try another set without editing the registry, write a CSV with only the keys it changes (`data/params/candidate_a.csv`) and pass it as `--params` to `scripts/run_pipeline.py`, `scripts/validate_model.py` or `scripts/validate_sweep.py`.

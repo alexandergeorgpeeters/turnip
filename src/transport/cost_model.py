@@ -165,9 +165,10 @@ def _number(text, what):
 
 def read_params_csv(path, base=None):
     """(CostParams, meta) from a parameter CSV with columns key,value and optionally
-    low,high,unit,source,note. Without `base` the file must list every key (the registry);
-    with `base` it may list only the keys it changes (a candidate set). meta[key] =
-    {"low", "high", "unit", "source", "note"}, low/high None when empty."""
+    low,high,best,confidence,unit,source,note. Without `base` the file must list every key (the
+    registry); with `base` it may list only the keys it changes (a candidate set). meta[key] =
+    {"low", "high", "best", "confidence", "unit", "source", "note"}, low/high/best None when empty;
+    best must lie within [low, high]."""
     flat, meta = {}, {}
     with open(path, newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
@@ -182,7 +183,13 @@ def read_params_csv(path, base=None):
             )
             if low is not None and high is not None and low > high:
                 raise ValueError(f"{path}: low > high for {key}")
-            meta[key] = {"low": low, "high": high, **{c: (row.get(c) or "").strip() for c in ("unit", "source", "note")}}
+            best = _number(row["best"], f"{path}: best of {key}") if (row.get("best") or "").strip() else None
+            if best is not None and ((low is not None and best < low) or (high is not None and best > high)):
+                raise ValueError(f"{path}: best outside [low, high] for {key}")
+            meta[key] = {
+                "low": low, "high": high, "best": best,
+                **{c: (row.get(c) or "").strip() for c in ("confidence", "unit", "source", "note")},
+            }
     try:
         return CostParams.from_flat(flat, base), meta
     except ValueError as error:

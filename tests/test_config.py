@@ -125,3 +125,23 @@ def test_the_registry_holds_every_parameter_and_its_values_have_not_changed():
 def test_the_candidate_files_reproduce_their_history_fingerprints():
     assert config.load_cost_params(config.PARAMS_DIR / "candidate_a.csv").fingerprint() == "73e9a54ea1"
     assert config.load_cost_params(config.PARAMS_DIR / "candidate_b.csv").fingerprint() == "c0480972c0"
+
+
+def test_registry_ranges_best_values_and_ordering_constraints_are_consistent():
+    """phase 2: every key has a researched range, a best estimate inside it and a confidence; the
+    defaults stay valid with any one key at either end of its range; the ordering constraints name
+    real keys and hold for the best values."""
+    import csv
+
+    flat = config.DEFAULT_COST_PARAMS.to_flat()
+    for key, meta in config.COST_PARAM_META.items():
+        assert meta["low"] is not None and meta["high"] is not None and meta["best"] is not None, key
+        assert meta["low"] <= meta["best"] <= meta["high"], key
+        assert meta["confidence"] in {"high", "medium", "low"}, key
+        for end in (meta["low"], meta["high"]):
+            cost_model.CostParams.from_flat({key: end}, config.DEFAULT_COST_PARAMS)  # validates
+    best = {key: meta["best"] for key, meta in config.COST_PARAM_META.items()}
+    with open(config.PARAMS_DIR / "ordering_constraints.csv", newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            assert row["lesser"] in flat and row["greater"] in flat, row
+            assert best[row["lesser"]] < best[row["greater"]], row

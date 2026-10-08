@@ -125,8 +125,22 @@ def test_read_params_csv_keeps_ints_and_floats_apart_and_reads_the_range(tmp_pat
     params, meta = cost_model.read_params_csv(_write_params_csv(tmp_path / "full.csv", rows))
     assert params == DEFAULTS and params.fingerprint() == DEFAULTS.fingerprint()  # 65 stays an int, 0.0 a float
     assert isinstance(params.speed_kmh["road"], int) and isinstance(params.reefer_surcharge["air"], float)
-    assert meta["speed_kmh.road"] == {"low": 50, "high": 80, "unit": "km/h", "source": "a source, with a comma", "note": "a note"}
+    assert meta["speed_kmh.road"] == {
+        "low": 50, "high": 80, "best": None, "confidence": "", "unit": "km/h", "source": "a source, with a comma", "note": "a note",
+    }
     assert meta["speed_kmh.sea"]["low"] is None and meta["speed_kmh.sea"]["high"] is None
+
+
+def test_read_params_csv_reads_best_and_confidence_and_keeps_best_inside_the_range(tmp_path):
+    header = "key,value,low,high,best,confidence,unit,source,note"
+    rows = [f"{key},{value!r},,,,,,," for key, value in DEFAULTS.to_flat().items()]
+    rows[0] = "speed_kmh.road,65,50,80,70,medium,km/h,s,n"
+    _params, meta = cost_model.read_params_csv(_write_params_csv(tmp_path / "full.csv", rows, header))
+    assert meta["speed_kmh.road"]["best"] == 70 and meta["speed_kmh.road"]["confidence"] == "medium"
+    assert meta["speed_kmh.sea"]["best"] is None
+    for bad in ("speed_kmh.road,65,50,80,90,medium,km/h,s,n", "speed_kmh.road,65,50,80,40,medium,km/h,s,n"):
+        with pytest.raises(ValueError, match="best outside"):
+            cost_model.read_params_csv(_write_params_csv(tmp_path / "bad.csv", [bad], header), base=DEFAULTS)
 
 
 def test_read_params_csv_partial_file_needs_a_base_and_bad_files_are_rejected(tmp_path):

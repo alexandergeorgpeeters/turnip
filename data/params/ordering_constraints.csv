@@ -1,0 +1,12 @@
+lesser,greater,strict,source
+money_per_tkm.sea,money_per_tkm.waterway,true,"USDA GTR ocean rates vs Seine barge example; PLANCO 2007"
+money_per_tkm.waterway,money_per_tkm.rail,true,"judgment; Seine example 2017 puts barge below rail"
+money_per_tkm.rail,money_per_tkm.road,true,"judgment; the Seine example puts rail at or above road on a short haul, so not source-backed"
+money_per_tkm.road,money_per_tkm.air,true,"WorldACD/Air Cargo Week 2024: air 5-10x road"
+vot_eur_per_tonne_hour.bulk,vot_eur_per_tonne_hour.normal,true,"TOI 1680/2019 and Danish TRM note; by construction"
+vot_eur_per_tonne_hour.normal,vot_eur_per_tonne_hour.fresh,true,"TOI 1680/2019 and Danish TRM note; fresh/normal observed 3.5-15"
+transfer_hours.ferry_terminal,transfer_hours.hub,true,"Stena check-in 1-2.5 h vs US Class I terminal dwell 21-25 h"
+transfer_hours.hub,transfer_hours.sea_port,true,"rail 21-25 h, airport 15-18 h vs import container dwell 60-96 h"
+speed_kmh.waterway,speed_kmh.road,true,"by construction; ranges do not overlap"
+speed_kmh.sea,speed_kmh.road,true,"by construction; ranges do not overlap"
+speed_kmh.road,speed_kmh.air,true,"by construction; ranges do not overlap"
