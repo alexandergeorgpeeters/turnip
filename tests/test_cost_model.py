@@ -12,25 +12,29 @@ def test_default_params_reproduce_every_config_product_class():
             assert bundle == config.PRODUCT_CLASSES[f"{urgency}_{temperature}"]
 
 
-def test_normal_ambient_road_and_transfer_by_hand():
-    bundle = cost_model.build_class_bundle(DEFAULTS, "normal", "ambient")
-    assert bundle["road"] == pytest.approx(0.10 + 2.5 / 65)
-    # half of (96 h x 2.5 EUR/t/h) at a sea port
-    assert bundle["half_transfer_cost"]["sea_port"] == pytest.approx(96 * 2.5 / 2)
-    assert bundle["road_free_km"] == 12 * 65
-    assert bundle["road_long"] == pytest.approx(bundle["road"] + 2.5 / 65)  # factor 0.5 doubles the time term
+def test_medium_ambient_road_and_transfer_by_hand():
+    bundle = cost_model.build_class_bundle(DEFAULTS, "medium", "ambient")
+    p = DEFAULTS
+    vot, speed = p.vot_eur_per_tonne_hour["medium"], p.speed_kmh["road"]
+    assert bundle["road"] == pytest.approx(p.money_per_tkm["road"] + vot / speed)
+    # half of (sea-port hold x VOT) at a sea port
+    assert bundle["half_transfer_cost"]["sea_port"] == pytest.approx(p.transfer_hours["sea_port"] * vot / 2)
+    assert bundle["road_free_km"] == p.road_free_hours * speed
+    # the long-haul factor divides the speed, so the time term grows by 1/factor - 1
+    assert bundle["road_long"] == pytest.approx(bundle["road"] + vot / speed * (1 / p.road_long_haul_speed_factor - 1))
 
 
 def test_air_marginal_rate_keeps_the_anchor_price():
-    bundle = cost_model.build_class_bundle(DEFAULTS, "bulk", "ambient")
-    money_at_anchor = (bundle["air"] - 0.5 / 850) * 8500 + bundle["air_fixed"]
-    assert money_at_anchor == pytest.approx(0.55 * 8500)
+    bundle = cost_model.build_class_bundle(DEFAULTS, "slow", "ambient")
+    p = DEFAULTS
+    money_at_anchor = (bundle["air"] - p.vot_eur_per_tonne_hour["slow"] / p.speed_kmh["air"]) * p.air_anchor_km + bundle["air_fixed"]
+    assert money_at_anchor == pytest.approx(p.money_per_tkm["air"] * p.air_anchor_km)
 
 
 def test_editing_a_parameter_changes_only_what_it_should():
     slower = DEFAULTS.from_dict({"speed_kmh": {"rail": 15}}, DEFAULTS)
-    before = cost_model.build_class_bundle(DEFAULTS, "normal", "ambient")
-    after = cost_model.build_class_bundle(slower, "normal", "ambient")
+    before = cost_model.build_class_bundle(DEFAULTS, "medium", "ambient")
+    after = cost_model.build_class_bundle(slower, "medium", "ambient")
     assert after["rail"] > before["rail"]
     for key in ("road", "sea", "air", "waterway", "ferry", "road_long", "half_transfer_cost"):
         assert after[key] == before[key]
@@ -38,9 +42,9 @@ def test_editing_a_parameter_changes_only_what_it_should():
 
 def test_from_dict_merges_nested_values_and_leaves_base_untouched():
     edited = DEFAULTS.from_dict({"transfer_hours": {"hub": 24}, "road_free_hours": 8}, DEFAULTS)
-    assert edited.transfer_hours == {"sea_port": 96, "hub": 24, "ferry_terminal": 4}
+    assert edited.transfer_hours == {**DEFAULTS.transfer_hours, "hub": 24}
     assert edited.road_free_hours == 8
-    assert DEFAULTS.transfer_hours["hub"] == 18  # the defaults are not mutated
+    assert DEFAULTS.transfer_hours["hub"] != 24  # the defaults are not mutated
 
 
 def test_from_dict_rejects_unknown_names():
@@ -73,19 +77,18 @@ def test_from_dict_rejects_numbers_the_router_cannot_use(edit, message):
 
 
 def test_from_dict_accepts_the_edge_of_the_valid_range():
-    DEFAULTS.from_dict({"road_long_haul_speed_factor": 1.0, "road_free_hours": 0, "vot_eur_per_tonne_hour": {"bulk": 0}}, DEFAULTS)
+    DEFAULTS.from_dict({"road_long_haul_speed_factor": 1.0, "road_free_hours": 0, "vot_eur_per_tonne_hour": {"slow": 0}}, DEFAULTS)
 
 
 def test_class_cost_table_matches_the_bundle_per_1000_km():
-    table = cost_model.class_cost_table(DEFAULTS, "normal", "refrigerated")
-    bundle = cost_model.build_class_bundle(DEFAULTS, "normal", "refrigerated")
+    table = cost_model.class_cost_table(DEFAULTS, "medium", "refrigerated")
+    bundle = cost_model.build_class_bundle(DEFAULTS, "medium", "refrigerated")
     for mode in cost_model.MODES:
         assert table["modes"][mode]["total"] == pytest.approx(bundle[mode] * 1000)
         assert table["modes"][mode]["money"] + table["modes"][mode]["time"] == pytest.approx(table["modes"][mode]["total"])
-    assert table["hub_stop"] == {
-        "sea_port": pytest.approx(96 * 2.5), "hub": pytest.approx(18 * 2.5), "ferry_terminal": pytest.approx(4 * 2.5)
-    }
-    assert table["road_free_km"] == 780
+    vot = DEFAULTS.vot_eur_per_tonne_hour["medium"]
+    assert table["hub_stop"] == {k: pytest.approx(h * vot) for k, h in DEFAULTS.transfer_hours.items()}
+    assert table["road_free_km"] == DEFAULTS.road_free_hours * DEFAULTS.speed_kmh["road"]
 
 
 def test_from_dict_rejects_a_non_object_for_a_nested_parameter():
@@ -96,7 +99,7 @@ def test_from_dict_rejects_a_non_object_for_a_nested_parameter():
 def test_flat_keys_round_trip_and_reject_a_missing_or_unknown_key():
     flat = DEFAULTS.to_flat()
     assert list(flat) == cost_model.flat_keys() and len(flat) == 28
-    assert flat["speed_kmh.road"] == 65 and flat["road_free_hours"] == 12
+    assert flat["speed_kmh.road"] == 65 and flat["road_free_hours"] == DEFAULTS.road_free_hours
     assert cost_model.CostParams.from_flat(flat) == DEFAULTS
     with pytest.raises(ValueError, match="missing.*speed_kmh.sea"):
         cost_model.CostParams.from_flat({k: v for k, v in flat.items() if k != "speed_kmh.sea"})

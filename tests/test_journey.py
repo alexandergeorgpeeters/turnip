@@ -605,9 +605,9 @@ def test_cheaper_cost_network_is_chosen_over_shorter_real_distance():
     # A single shared hub connects a "road" leg and a "rail" leg, each
     # reaching the same destination area from slightly different points -
     # rail's real distance is longer but, once cost-scaled, cheaper (under
-    # bulk_ambient's low VOT, rail's much cheaper EUR/tkm dominates over its
+    # slow_ambient's low VOT, rail's much cheaper EUR/tkm dominates over its
     # slower speed), and should be the one the search actually uses.
-    bulk_factors = config.PRODUCT_CLASSES["bulk_ambient"]
+    bulk_factors = config.PRODUCT_CLASSES["slow_ambient"]
     road_raw = _line_graph([(0.0, 0.0), (0.0, 1.0)], edge_km=100.0)  # hub -> road destination
     rail_raw = _line_graph([(0.0, 0.0), (0.0, 1.001)], edge_km=140.0)  # hub -> rail destination (still cheaper despite being longer)
 
@@ -1324,7 +1324,7 @@ def test_graph_cache_without_or_with_another_fingerprint_is_rebuilt_with_the_cur
 def test_checkpoint_cost_guard_records_the_fingerprint_and_refuses_to_mix(tmp_path, capsys):
     meta = journey.checkpoint_meta_path(tmp_path / "out.jsonl")
     assert meta.name == "out.jsonl.meta.json"
-    bulk, fresh = config.PRODUCT_CLASSES["bulk_ambient"], config.PRODUCT_CLASSES["fresh_ambient"]
+    bulk, fresh = config.PRODUCT_CLASSES["slow_ambient"], config.PRODUCT_CLASSES["fast_ambient"]
     assert journey.cost_factors_fingerprint(bulk) != journey.cost_factors_fingerprint(fresh)
     assert journey.cost_factors_fingerprint(None) == journey.cost_factors_fingerprint(config.PRODUCT_CLASSES[config.DEFAULT_PRODUCT_CLASS])
 

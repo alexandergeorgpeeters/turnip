@@ -9,7 +9,7 @@ Usage:
     python scripts/run_pipeline.py --stage journey --legs roles --workers 2  # role legs, live progress bar
     python scripts/run_pipeline.py --stage postprocess --legs roles
     python scripts/run_pipeline.py --stage points  # needs requirements-raster.txt + data/external rasters
-    python scripts/run_pipeline.py --stage journey --product-class bulk_ambient --workers 8   # one product class
+    python scripts/run_pipeline.py --stage journey --product-class slow_ambient --workers 8   # one product class
     python scripts/run_pipeline.py --stage journey --product-class all --workers 8            # all 6 classes
     python scripts/run_pipeline.py --stage postprocess --product-class all                    # -> transport_distances_by_class.csv
     (--product-class is centroid-legs only for now - not yet supported with --legs roles)

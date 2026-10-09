@@ -220,9 +220,9 @@ def test_fast_engine_prices_the_ferry_edges_like_scgraph(class_name):
 
 
 def test_a_ferry_hub_stop_is_charged_ferry_terminal_hours():
-    bundle = config.PRODUCT_CLASSES["normal_ambient"]
+    bundle = config.PRODUCT_CLASSES["medium_ambient"]
     assert bundle["half_transfer_cost"]["ferry_terminal"] == pytest.approx(
-        config.TRANSFER_TIME_HOURS["ferry_terminal"] * config.URGENCY_VOT_EUR_PER_TONNE_HOUR["normal"] / 2
+        config.TRANSFER_TIME_HOURS["ferry_terminal"] * config.URGENCY_VOT_EUR_PER_TONNE_HOUR["medium"] / 2
     )
 
 
@@ -247,13 +247,13 @@ def test_a_small_ferry_hop_on_a_long_overland_route_stays_road():
 
 
 def _lane(partner, dominant, tonnes=100.0):
-    return {"partner": partner, "reporter": "XX", "product_class": "normal_ambient", "tonnes": tonnes,
+    return {"partner": partner, "reporter": "XX", "product_class": "medium_ambient", "tonnes": tonnes,
             "dominant_mode": dominant,
             **{f"tonnes_{m}": (tonnes if m == dominant else 0.0) for m in ("sea", "rail", "road", "air", "waterway")}}
 
 
 def _predictions(rows):
-    return pd.DataFrame([{"partner": p, "reporter": "XX", "product_class": "normal_ambient", "predicted_mode": m,
+    return pd.DataFrame([{"partner": p, "reporter": "XX", "product_class": "medium_ambient", "predicted_mode": m,
                           "total_km": 1.0, "cost_eur_per_tonne": 1.0} for p, m in rows])
 
 

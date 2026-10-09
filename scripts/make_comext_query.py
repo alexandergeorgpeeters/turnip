@@ -37,8 +37,8 @@ INDICATORS = ["QUANTITY_KG", "VALUE_EUR"]
 
 # Class -> HS codes. Chapters (2 digits) where the chapter is homogeneous, headings (4 digits) where it is not.
 PRODUCTS = {
-    "bulk_ambient": ["10", "12", "15", "17", "23"],  # cereals (incl. rice), oilseeds, fats and oils, sugar, feed residues
-    "normal_ambient": ["09", "11", "18", "19", "20", "21", "22"],  # coffee/tea/spices, milling, cocoa, preparations, beverages
+    "slow_ambient": ["10", "12", "15", "17", "23"],  # cereals (incl. rice), oilseeds, fats and oils, sugar, feed residues
+    "medium_ambient": ["09", "11", "18", "19", "20", "21", "22"],  # coffee/tea/spices, milling, cocoa, preparations, beverages
     "refrigerated": [f"{h:04d}" for h in [*range(201, 211), *range(301, 309), *range(401, 411)]],  # meat, fish, dairy
     "fresh": [f"{h:04d}" for h in [*range(601, 605), *range(701, 715), *range(801, 815)]],  # flowers, vegetables, fruit and nuts
 }

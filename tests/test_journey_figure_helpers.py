@@ -130,11 +130,11 @@ def test_class_grid_puts_each_of_the_six_classes_in_its_own_cell():
     cells = {c: cmp_fig.class_grid_position(c) for c in config.PRODUCT_CLASSES}
     assert len(set(cells.values())) == 6
     assert set(cells.values()) == {(r, c) for r in range(2) for c in range(3)}
-    assert cells["bulk_ambient"] == (0, 0) and cells["fresh_refrigerated"] == (1, 2)
+    assert cells["slow_ambient"] == (0, 0) and cells["fast_refrigerated"] == (1, 2)
 
 
 def test_class_label_and_mode_breakdown():
-    assert cmp_fig.class_label("fresh_refrigerated") == "Fresh · refrigerated"
+    assert cmp_fig.class_label("fast_refrigerated") == "Fast · refrigerated"
     result = {"road_km": 810.6, "rail_km": 1195.9, "sea_km": 8384.8, "air_km": 0.0, "waterway_km": None}
     assert cmp_fig.mode_breakdown(result) == "sea 8,385 · rail 1,196 · road 811 km"
 

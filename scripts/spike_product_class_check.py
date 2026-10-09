@@ -43,7 +43,7 @@ PAIRS = [
     ("bulk grain route", "AR", "CN", "Argentina->China soybean/grain trade - real-world almost entirely bulk sea carrier"),
     ("fresh/air produce route", "KE", "NL", "Kenya->Netherlands cut flowers - a classic real air-freight perishables route"),
     ("frozen meat trade (temperature isolated)", "NZ", "GB",
-     "New Zealand->UK lamb/dairy - compare bulk_ambient vs bulk_refrigerated here: same (low) urgency, only "
+     "New Zealand->UK lamb/dairy - compare slow_ambient vs slow_refrigerated here: same (low) urgency, only "
      "temperature differs, so the shift is purely the reefer surcharge, not VOT"),
     ("short-haul control", "FR", "DE", "adjacent countries - product class should matter less; a sanity check that classes don't break normal short routes"),
 ]

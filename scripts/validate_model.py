@@ -14,7 +14,7 @@ Predictions come from
                       graph data/raw/combined_graph_cache.pkl).
 
 Usage: python scripts/validate_model.py [--predictions csv|live] [--comext data/external/comext2.zip]
-           [--years 2024 2025] [--coverage 0.9] [--classes bulk_ambient,normal_refrigerated]
+           [--years 2024 2025] [--coverage 0.9] [--classes slow_ambient,medium_refrigerated]
            [--top 40] [--pairs UA-NL,EC-NL] [--params data/params/candidate_a.csv]
            [--edit transfer_hours.sea_port=24] [--label text] [--no-history]
 --params is a CSV of cost parameters (only the keys it changes) applied over the registry

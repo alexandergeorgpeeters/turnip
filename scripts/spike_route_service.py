@@ -8,7 +8,7 @@ breakdown does not add up to the journey's own cost, so a clean run is that chec
 real routes. Optional --edit changes one cost parameter (e.g. transfer_hours.sea_port=0)
 and prints the same legs again, to see the recalculation.
 
-Usage: python scripts/spike_route_service.py [--classes normal_ambient,fresh_refrigerated]
+Usage: python scripts/spike_route_service.py [--classes medium_ambient,fast_refrigerated]
                                              [--pairs NG-AE,NG-SA,US-VN] [--edit transfer_hours.sea_port=0]
 Needs the cached graph (data/raw/combined_graph_cache.pkl); no rasters, no geopandas.
 """
@@ -72,7 +72,7 @@ def main(classes, pairs, edit):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="route_service on the real graph")
-    parser.add_argument("--classes", default="normal_ambient,fresh_refrigerated")
+    parser.add_argument("--classes", default="medium_ambient,fast_refrigerated")
     parser.add_argument("--pairs", default="NG-AE,NG-SA,FR-AE,US-VN")
     parser.add_argument("--edit", default=None, help="one parameter edit, e.g. transfer_hours.sea_port=0")
     args = parser.parse_args()

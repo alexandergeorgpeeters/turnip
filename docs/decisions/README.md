@@ -29,3 +29,6 @@ Format: Context, Decision, Alternatives rejected, Consequences, Links. Status is
 | [0020](0020-golden-inland-waterways.md) | The waterway network is exactly the 34 Golden Inland Waterways | accepted | graph, modes |
 | [0021](0021-ro-ro-ferry-mode.md) | Ro-Ro ferry mode | accepted, parameters unsourced | graph, modes, cost model, validation |
 | [0022](0022-reference-distance-comparator.md) | Score km per mode against PEFCR / FeedPrint / AFP7 reference distances | accepted | validation |
+| [0023](0023-urgency-classes-by-shelf-life.md) | Urgency classes by how long the cargo keeps | accepted | validation, cost model |
+| [0024](0024-cycle2-parameter-adoption.md) | Cycle 2 parameter adoption | accepted; conflicts with the reference distances on slow VOT | cost model, validation |
+| [0025](0025-urgency-rename.md) | Urgencies renamed slow / medium / fast | accepted | cost model, validation, webapp |

@@ -1,7 +1,7 @@
 """Score the model's km per mode against the PEFCR Feed / FeedPrint / AFP7 reference distances.
 
 Every reference row is routed live on the real graph (origin cultivation point -> destination
-consumption point, class bulk_ambient) and compared by km per mode; the error is split into mode
+consumption point, class slow_ambient) and compared by km per mode; the error is split into mode
 choice (a cost parameter can change it) and geometry (it cannot). Prints the score per source and
 row kind for all / calibration / holdout lanes, the sea-km ratio, and the worst lanes, writes the lane
 table to data/validation/reference_last_report.csv and appends a row (`ref:` columns) to

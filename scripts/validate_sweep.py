@@ -7,7 +7,7 @@ modal split can actually distinguish, and how far a parameter can move before th
 does not change the parameter registry. Method: docs/explanation/validation.md.
 
 Usage: python scripts/validate_sweep.py --grid transfer_hours.sea_port=24,48,96 --grid speed_kmh.sea=26,32,38
-           [--top 40] [--classes bulk_ambient,normal_refrigerated] [--label sea_side]
+           [--top 40] [--classes slow_ambient,medium_refrigerated] [--label sea_side]
            [--params data/params/candidate_a.csv]   (sweep around that set instead of the defaults)
 Each setting costs about a minute at --top 40 (four classes); the graph is loaded once. Writes
 data/validation/sweep_<label>.csv (label defaults to the grid's parameter names).
@@ -48,7 +48,7 @@ def main(args):
     print(f"\n{len(combos)} settings x {len(lanes)} lanes ({(lanes['split'] == 'holdout').sum()} holdout)", flush=True)
 
     base = config.load_cost_params(args.params) if args.params else config.DEFAULT_COST_PARAMS
-    rows = []
+    rows, dumps = [], []
     for combo in tqdm(combos, desc="settings"):
         params = validation.parse_edits([f"{k}={v}" for k, v in combo.items()], base)
         t0 = time.time()
@@ -58,14 +58,27 @@ def main(args):
             score = validation.score_lanes(subset, predictions)
             for cls in score.index:
                 row[f"{split}:{cls}"] = round(score.loc[cls, "agree_tonnes_%"], 1)
+                row[f"{split}:{cls}:eur"] = round(score.loc[cls, "agree_eur_%"], 1)
+                for col in ("air_hits", "air_observed", "false_air"):
+                    row[f"{split}:{cls}:{col}"] = int(score.loc[cls, col])
             row[f"{split}:pred_sea_%"] = round(score.loc["ALL", "pred_sea_%"], 1)
             row[f"{split}:obs_sea_%"] = round(score.loc["ALL", "obs_sea_%"], 1)
         rows.append(row)
+        if args.dump_lanes:
+            merged = validation.merge_lanes(lanes, predictions)
+            keep = validation.LANE_KEYS + ["tonnes", "eur", "dominant_mode", "dominant_share", "split", "predicted_mode", "total_km", "cost_eur_per_tonne"]
+            dumps.append(merged[keep].assign(setting=" ".join(f"{k}={v}" for k, v in combo.items())))
+    if dumps:
+        lane_out = observed.VALIDATION_DIR / f"sweep_{args.label or 'lanes'}_lanes.csv"
+        pd.concat(dumps).to_csv(lane_out, index=False)
+        print(f"wrote {lane_out}", flush=True)
     result = pd.DataFrame(rows)
     label = args.label or "-".join(k.replace(".", "_") for k in axes)
     out = observed.VALIDATION_DIR / f"sweep_{label}.csv"
     result.to_csv(out, index=False)
     cols = list(axes) + ["calibration:ALL", "holdout:ALL", "all:pred_sea_%", "all:obs_sea_%"]
+    for cls in lanes["product_class"].unique():
+        cols += [c for c in (f"all:{cls}", f"all:{cls}:eur", f"all:{cls}:air_hits", f"all:{cls}:air_observed", f"all:{cls}:false_air") if c in result]
     print("\n" + result.sort_values("calibration:ALL", ascending=False)[cols].to_string(index=False))
     print(f"\nwrote {out}", flush=True)
 
@@ -80,5 +93,6 @@ if __name__ == "__main__":
     parser.add_argument("--classes", default=None)
     parser.add_argument("--top", type=int, default=40, help="biggest lanes per class to route")
     parser.add_argument("--label", default="")
+    parser.add_argument("--dump-lanes", action="store_true", help="also write every lane's observed and predicted mode per setting (sweep_<label>_lanes.csv)")
     parser.add_argument("--params", default=None, help="CSV of cost parameters (only the keys it changes) to sweep around")
     main(parser.parse_args())

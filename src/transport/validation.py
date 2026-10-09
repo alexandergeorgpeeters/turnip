@@ -142,7 +142,9 @@ def score_lanes(lanes, predictions, by="product_class"):
     strict agreement (a ferry route counted as road), and the predicted and observed share of tonnes
     per mode (%; predicted "ferry" routes have their own column and are in neither road nor sea).
     Observed shares use each lane's real split, not just its dominant mode, so they show the bias a
-    hard argmin hides."""
+    hard argmin hides. Also `agree_eur_%` (weight = the lane's `eur`, NaN without that column),
+    `air_observed` (lanes whose dominant observed mode is air), `air_hits` (of those, predicted air)
+    and `false_air` (predicted air, not observed air)."""
     merged = merge_lanes(lanes, predictions)
     available = lanes.groupby(by)["tonnes"].sum().to_dict()
     available["ALL"] = lanes["tonnes"].sum()
@@ -157,6 +159,12 @@ def score_lanes(lanes, predictions, by="product_class"):
             "agree_lanes_%": 100.0 * g["agree"].mean() if len(g) else np.nan,
             "agree_strict_tonnes_%": 100.0 * (g["agree_strict"] * g["tonnes"]).sum() / tonnes if tonnes else np.nan,
         }
+        eur = g["eur"].sum() if "eur" in g else 0.0
+        row["agree_eur_%"] = 100.0 * (g["agree"] * g["eur"]).sum() / eur if eur else np.nan
+        obs_air, pred_air = g["dominant_mode"] == "air", g["predicted_mode"] == "air"
+        row["air_hits"] = int((obs_air & pred_air).sum())
+        row["air_observed"] = int(obs_air.sum())
+        row["false_air"] = int((pred_air & ~obs_air).sum())
         for mode in observed.MODES:
             row[f"pred_{mode}_%"] = 100.0 * g.loc[g["predicted_mode"] == mode, "tonnes"].sum() / tonnes if tonnes else np.nan
             row[f"obs_{mode}_%"] = 100.0 * g[f"tonnes_{mode}"].sum() / tonnes if tonnes else np.nan

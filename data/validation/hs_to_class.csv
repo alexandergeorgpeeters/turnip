@@ -1,73 +1,73 @@
 hs,product_class,rationale
-10,bulk_ambient,"cereals incl. rice: dry bulk, near-zero time value"
-12,bulk_ambient,"oilseeds (soy, rapeseed): dry bulk"
-15,bulk_ambient,"fats and oils (palm, soy, sunflower): liquid bulk in tankers"
-17,bulk_ambient,sugar: bulk commodity
-23,bulk_ambient,feed residues and meals (soy meal): dry bulk
-09,normal_ambient,"coffee, tea, spices: keep for months, general cargo"
-11,normal_ambient,"milling products, malt, starch: packaged, non-perishable"
-18,normal_ambient,"cocoa and chocolate: non-perishable, higher value"
-19,normal_ambient,"cereal/flour preparations: packaged, non-perishable"
-20,normal_ambient,preserved vegetables/fruit: packaged
-21,normal_ambient,miscellaneous edible preparations
-22,normal_ambient,"beverages, spirits, vinegar"
-0701,normal_ambient,potatoes: store for months
-0703,normal_ambient,"onions, garlic: store for months"
-0712,normal_ambient,"dried vegetables, pulses, roots: non-perishable"
-0713,normal_ambient,"dried vegetables, pulses, roots: non-perishable"
-0714,normal_ambient,"dried vegetables, pulses, roots: non-perishable"
-0801,normal_ambient,nuts and dried fruit: non-perishable
-0802,normal_ambient,nuts and dried fruit: non-perishable
-0813,normal_ambient,nuts and dried fruit: non-perishable
-0409,normal_ambient,honey: non-perishable
-0201,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
-0202,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
-0203,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
-0204,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
-0205,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
-0206,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
-0207,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
-0208,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
-0209,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
-0210,normal_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
-0303,normal_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
-0304,normal_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
-0305,normal_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
-0306,normal_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
-0307,normal_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
-0308,normal_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
-0401,normal_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
-0402,normal_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
-0403,normal_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
-0404,normal_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
-0405,normal_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
-0406,normal_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
-0408,normal_refrigerated,egg products and other animal products
-0410,normal_refrigerated,egg products and other animal products
-0710,normal_refrigerated,frozen/preserved vegetables and fruit
-0711,normal_refrigerated,frozen/preserved vegetables and fruit
-0811,normal_refrigerated,frozen/preserved vegetables and fruit
-0812,normal_refrigerated,frozen/preserved vegetables and fruit
-0803,normal_refrigerated,"bananas: reefer sea, ripened at destination; time-tolerant"
-0804,normal_refrigerated,"tropical/citrus/grapes/melons/apples: reefer sea or road, weeks of shelf life"
-0805,normal_refrigerated,"tropical/citrus/grapes/melons/apples: reefer sea or road, weeks of shelf life"
-0806,normal_refrigerated,"tropical/citrus/grapes/melons/apples: reefer sea or road, weeks of shelf life"
-0807,normal_refrigerated,"tropical/citrus/grapes/melons/apples: reefer sea or road, weeks of shelf life"
-0808,normal_refrigerated,"tropical/citrus/grapes/melons/apples: reefer sea or road, weeks of shelf life"
-0301,fresh_refrigerated,live and fresh fish: days of shelf life
-0302,fresh_refrigerated,live and fresh fish: days of shelf life
-0407,fresh_refrigerated,eggs in shell: first guess (keeps weeks)
-0601,fresh_refrigerated,"flowers, live plants, foliage: air-sensitive (0814 citrus peel is really ambient: first guess)"
-0602,fresh_refrigerated,"flowers, live plants, foliage: air-sensitive (0814 citrus peel is really ambient: first guess)"
-0603,fresh_refrigerated,"flowers, live plants, foliage: air-sensitive (0814 citrus peel is really ambient: first guess)"
-0604,fresh_refrigerated,"flowers, live plants, foliage: air-sensitive (0814 citrus peel is really ambient: first guess)"
-0814,fresh_refrigerated,"flowers, live plants, foliage: air-sensitive (0814 citrus peel is really ambient: first guess)"
-0702,fresh_refrigerated,fresh vegetables: days of shelf life (cabbage/carrots keep longer: first guess)
-0704,fresh_refrigerated,fresh vegetables: days of shelf life (cabbage/carrots keep longer: first guess)
-0705,fresh_refrigerated,fresh vegetables: days of shelf life (cabbage/carrots keep longer: first guess)
-0706,fresh_refrigerated,fresh vegetables: days of shelf life (cabbage/carrots keep longer: first guess)
-0707,fresh_refrigerated,fresh vegetables: days of shelf life (cabbage/carrots keep longer: first guess)
-0708,fresh_refrigerated,fresh vegetables: days of shelf life (cabbage/carrots keep longer: first guess)
-0709,fresh_refrigerated,fresh vegetables: days of shelf life (cabbage/carrots keep longer: first guess)
-0809,fresh_refrigerated,stone fruit and berries: days of shelf life
-0810,fresh_refrigerated,stone fruit and berries: days of shelf life
+10,slow_ambient,"cereals incl. rice: dry bulk, near-zero time value"
+12,slow_ambient,"oilseeds (soy, rapeseed): dry bulk"
+15,slow_ambient,"fats and oils (palm, soy, sunflower): liquid bulk in tankers"
+17,slow_ambient,sugar: bulk commodity
+23,slow_ambient,feed residues and meals (soy meal): dry bulk
+09,slow_ambient,"coffee, tea, spices: keep for months, general cargo; slow: does not spoil"
+11,slow_ambient,"milling products, malt, starch: packaged, non-perishable; slow: does not spoil"
+18,slow_ambient,"cocoa and chocolate: non-perishable, higher value; slow: does not spoil"
+19,slow_ambient,"cereal/flour preparations: packaged, non-perishable; slow: does not spoil"
+20,slow_ambient,preserved vegetables/fruit: packaged; slow: does not spoil
+21,slow_ambient,miscellaneous edible preparations; slow: does not spoil
+22,slow_ambient,"beverages, spirits, vinegar; slow: does not spoil"
+0701,slow_ambient,potatoes: store for months; slow: does not spoil
+0703,slow_ambient,"onions, garlic: store for months; slow: does not spoil"
+0712,slow_ambient,"dried vegetables, pulses, roots: non-perishable; slow: does not spoil"
+0713,slow_ambient,"dried vegetables, pulses, roots: non-perishable; slow: does not spoil"
+0714,slow_ambient,"dried vegetables, pulses, roots: non-perishable; slow: does not spoil"
+0801,slow_ambient,nuts and dried fruit: non-perishable; slow: does not spoil
+0802,slow_ambient,nuts and dried fruit: non-perishable; slow: does not spoil
+0813,slow_ambient,nuts and dried fruit: non-perishable; slow: does not spoil
+0409,slow_ambient,honey: non-perishable; slow: does not spoil
+0201,medium_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0202,medium_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0203,medium_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0204,medium_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0205,medium_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0206,medium_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0207,medium_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0208,medium_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0209,medium_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0210,medium_refrigerated,"meat: chilled/frozen, reefer, days-to-weeks of shelf life; time-tolerant when frozen"
+0303,medium_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
+0304,medium_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
+0305,medium_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
+0306,medium_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
+0307,medium_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
+0308,medium_refrigerated,"frozen/processed fish and seafood: reefer, time-tolerant (0305 dried fish is really ambient: first guess)"
+0401,medium_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
+0402,medium_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
+0403,medium_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
+0404,medium_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
+0405,medium_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
+0406,medium_refrigerated,"dairy: reefer road/sea (0402, 0404 powders are really ambient: first guess)"
+0408,medium_refrigerated,egg products and other animal products
+0410,medium_refrigerated,egg products and other animal products
+0710,medium_refrigerated,frozen/preserved vegetables and fruit
+0711,medium_refrigerated,frozen/preserved vegetables and fruit
+0811,medium_refrigerated,frozen/preserved vegetables and fruit
+0812,medium_refrigerated,frozen/preserved vegetables and fruit
+0803,medium_refrigerated,"bananas: reefer sea, ripened at destination; time-tolerant"
+0804,medium_refrigerated,"tropical/citrus/grapes/melons/apples: reefer sea or road, weeks of shelf life"
+0805,medium_refrigerated,"tropical/citrus/grapes/melons/apples: reefer sea or road, weeks of shelf life"
+0806,medium_refrigerated,"tropical/citrus/grapes/melons/apples: reefer sea or road, weeks of shelf life"
+0807,medium_refrigerated,"tropical/citrus/grapes/melons/apples: reefer sea or road, weeks of shelf life"
+0808,medium_refrigerated,"tropical/citrus/grapes/melons/apples: reefer sea or road, weeks of shelf life"
+0301,fast_refrigerated,live fish: days
+0302,fast_refrigerated,fresh fish: days of shelf life
+0407,medium_refrigerated,eggs in shell: keep weeks (first guess)
+0601,medium_refrigerated,"bulbs, tubers, dormant plants: keep months chilled; 76% sea in Comext"
+0602,medium_refrigerated,"live plants, cuttings, trees: weeks; 45% sea 45% road in Comext"
+0603,fast_refrigerated,cut flowers: days; 92% air in Comext
+0604,fast_refrigerated,cut foliage and greenery: days
+0814,slow_ambient,"citrus peel: dried, non-perishable (first guess; the HS group also holds nothing fast)"
+0702,medium_refrigerated,tomatoes: 1-2 weeks (first guess; 85% road in Comext)
+0704,medium_refrigerated,"cabbage, cauliflower: weeks"
+0705,fast_refrigerated,lettuce and chicory: days
+0706,medium_refrigerated,"carrots, beets, radishes: weeks"
+0707,medium_refrigerated,cucumbers: 10-14 days (first guess)
+0708,fast_refrigerated,fresh peas and beans: days
+0709,medium_refrigerated,"other vegetables (peppers, aubergines, asparagus, spinach): mixed, 1-2 weeks (first guess)"
+0809,fast_refrigerated,"apricots, cherries, peaches, plums: days"
+0810,medium_refrigerated,"kiwi, blueberries and other fruit: weeks; 68% sea in Comext (strawberries alone would be fast: first guess)"

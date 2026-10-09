@@ -6,7 +6,7 @@ committed role points) under the chosen product classes with the real journey
 code, and prints mode sequence, km, each continuous road run and the cost. Set
 config.ROAD_LONG_HAUL_SPEED_FACTOR = 1.0 (rule off) in a scratch copy to compare.
 
-Usage: python scripts/spike_road_rest_time.py [--classes normal_ambient,normal_refrigerated]
+Usage: python scripts/spike_road_rest_time.py [--classes medium_ambient,medium_refrigerated]
                                               [--pairs NG-AE,NG-SA,FR-AE]
 Needs the cached graph (data/raw/combined_graph_cache.pkl); no rasters.
 """
@@ -50,7 +50,7 @@ def main(classes, pairs):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Effect of the road rest-time rule on a few routes")
-    parser.add_argument("--classes", default="normal_ambient,normal_refrigerated")
+    parser.add_argument("--classes", default="medium_ambient,medium_refrigerated")
     parser.add_argument("--pairs", default="NG-AE,NG-SA,FR-AE,IN-FR,NG-CN")
     args = parser.parse_args()
     main(args.classes.split(","), [tuple(p.split("-")) for p in args.pairs.split(",")])

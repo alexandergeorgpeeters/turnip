@@ -1,5 +1,5 @@
 key,value,note
 transfer_hours.sea_port,48.0,"history.csv 'candidate A' (2026-09-28), fingerprint 73e9a54ea1"
 speed_kmh.sea,32.0,
-vot_eur_per_tonne_hour.normal,1.0,
-vot_eur_per_tonne_hour.fresh,10.0,
+vot_eur_per_tonne_hour.medium,1.0,
+vot_eur_per_tonne_hour.fast,10.0,

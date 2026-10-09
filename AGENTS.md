@@ -17,6 +17,7 @@ python scripts/fetch_data.py; python -m webapp                                  
 python scripts/validate_model.py                                                 # score modal choice vs Comext trade (seconds; explanation/validation.md)
 python scripts/validate_model.py --predictions live --top 40 --params data/params/candidate_a.csv   # score an alternative cost parameter set (minutes)
 python scripts/validate_reference.py                                               # km per mode vs PEFCR/FeedPrint/AFP7 reference distances (about a minute after the graph load)
+python scripts/optimize_params.py --block bulk --stage screen --label cycle1      # parameter screening / search (stages screen, search, choose; resumable; validation.md)
 ```
 All stages, flags, resume and runtime: [docs/guides/running.md](docs/guides/running.md). Setup and input data: [docs/guides/setup.md](docs/guides/setup.md).
 

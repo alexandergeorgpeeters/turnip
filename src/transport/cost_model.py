@@ -12,7 +12,7 @@ import json
 from dataclasses import dataclass, fields, replace
 
 MODES = ("road", "rail", "sea", "air", "waterway", "ferry")
-URGENCIES = ("bulk", "normal", "fresh")
+URGENCIES = ("slow", "medium", "fast")
 HUB_TYPES = ("sea_port", "hub", "ferry_terminal")
 # The keys of each dict-valued CostParams field; the other fields are plain numbers.
 _SUB_KEYS = {

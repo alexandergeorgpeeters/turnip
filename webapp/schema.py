@@ -8,9 +8,9 @@ from transport import config
 MODE_LABELS = {"road": "Road", "rail": "Rail", "sea": "Sea", "air": "Air", "waterway": "Inland waterway", "ferry": "Ro-Ro ferry"}
 HUB_LABELS = {"sea_port": "Seaport", "hub": "Airport or inland port", "ferry_terminal": "Ferry terminal"}
 URGENCY_LABELS = {
-    "bulk": ("Bulk", "Keeps for weeks; waiting costs almost nothing (grain, sugar, green coffee)."),
-    "normal": ("Normal", "Ordinary goods: time has a moderate price."),
-    "fresh": ("Fresh", "Perishable, high-value produce: every hour is expensive."),
+    "slow": ("Slow", "Does not spoil; waiting costs almost nothing (grain, sugar, green coffee)."),
+    "medium": ("Medium", "Keeps for weeks (fruit, meat, dairy): time has a moderate price."),
+    "fast": ("Fast", "Keeps for days (cut flowers, fresh fish, lettuce): every hour is expensive."),
 }
 TEMPERATURE_LABELS = {"ambient": "ambient", "refrigerated": "refrigerated"}
 

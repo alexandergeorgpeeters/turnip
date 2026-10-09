@@ -93,7 +93,7 @@ def km_by_ref_mode(breakdown):
     return km
 
 
-def predict_live(service, lanes, params, role_points, areas, product_class="bulk_ambient", progress=None):
+def predict_live(service, lanes, params, role_points, areas, product_class="slow_ambient", progress=None):
     """Route every lane on the real graph under `params`, from the origin's cultivation point to the
     destination's consumption point (domestic lanes too). Sorted by origin so a shortest-path tree is
     reused. Columns: origin, destination, model_<mode> km, total_km, cost_eur_per_tonne."""

@@ -49,7 +49,7 @@
   // ---------- state, kept in the URL hash so a scenario is a link ----------
   const S = {
     stops: [{ iso2: "BR" }, { iso2: "IT" }, { iso2: "CA" }],
-    classes: ["bulk_ambient", "normal_ambient"],
+    classes: ["slow_ambient", "medium_ambient"],
     overrides: {},  // flat "speed_kmh.road": value, only where it differs from the default
     points: "roles",
     active: 0,
@@ -61,7 +61,7 @@
     if (codes.length >= 2 && codes.length <= meta.max_stops && codes.every((c) => countryByCode[c] || c === "_")) {
       S.stops = codes.map((c) => ({ iso2: c === "_" ? null : c }));
       const classes = (q.get("c") || "").split(",");
-      S.classes = S.stops.slice(1).map((_, i) => (classById[classes[i]] ? classes[i] : "normal_ambient"));
+      S.classes = S.stops.slice(1).map((_, i) => (classById[classes[i]] ? classes[i] : "medium_ambient"));
     }
     if (q.get("pt") === "centroid") S.points = "centroid";
     try {
@@ -131,7 +131,7 @@
   }
   $("#add-stop").addEventListener("click", () => {
     S.stops.push({ iso2: null });
-    S.classes.push(S.classes[S.classes.length - 1] || "normal_ambient");
+    S.classes.push(S.classes[S.classes.length - 1] || "medium_ambient");
     S.active = S.stops.length - 1;
     renderRouteBar();
     $("#route-chain .stop:last-child input").focus();
@@ -416,7 +416,7 @@
       S.overrides = Object.fromEntries(Object.entries(flat).filter(([k, v]) => typeof v === "number" && v !== defaultsFlat[k]));
       if (Array.isArray(scenario.stops) && scenario.stops.length >= 2 && scenario.stops.length <= meta.max_stops && scenario.stops.every((c) => c === null || countryByCode[c])) {
         S.stops = scenario.stops.map((c) => ({ iso2: c }));
-        S.classes = S.stops.slice(1).map((_, i) => (classById[(scenario.classes || [])[i]] ? scenario.classes[i] : "normal_ambient"));
+        S.classes = S.stops.slice(1).map((_, i) => (classById[(scenario.classes || [])[i]] ? scenario.classes[i] : "medium_ambient"));
       }
       S.points = scenario.points === "centroid" ? "centroid" : "roles";
       S.active = 0;

@@ -52,7 +52,7 @@ def test_only_air_to_air_edges_are_flights():
 def test_path_edges_report_real_km_and_transfer_edges():
     combined_km, ranges, hub_types = _every_edge_kind()
     fast = routing_engine.FastGraph(combined_km, ranges, hub_types)
-    priced = routing_engine.PricedGraph(fast, config.PRODUCT_CLASSES["normal_ambient"])
+    priced = routing_engine.PricedGraph(fast, config.PRODUCT_CLASSES["medium_ambient"])
     path, _cost = priced.path_and_cost(0, 9)
     assert path == [0, 1, 5, 6, 8, 9]
     assert priced.edges(path) == [("road", 50.0), ("road", 4.0), ("transfer", 0.0), ("air", 9.0), ("air", 900.0)]
@@ -63,7 +63,7 @@ def test_unreachable_destination_is_none_and_disconnected_pair_is_undecidable():
     combined_km.graph_object.graph[8] = {7: 600.0, 9: 900.0}  # cut the air network off from connector 6
     combined_km.graph_object.graph[6] = {5: 0.0}
     fast = routing_engine.FastGraph(combined_km, ranges, hub_types)
-    priced = routing_engine.PricedGraph(fast, config.PRODUCT_CLASSES["normal_ambient"])
+    priced = routing_engine.PricedGraph(fast, config.PRODUCT_CLASSES["medium_ambient"])
     assert priced.path_and_cost(0, 9) is None
     run = routing_engine.journey_fn(priced, journey.compute_components(combined_km.graph_object.graph))
     assert run(0, 9)["undecidable_reason"] == "no_path"
@@ -72,7 +72,7 @@ def test_unreachable_destination_is_none_and_disconnected_pair_is_undecidable():
 def test_tree_memory_evicts_the_oldest_origin():
     combined_km, ranges, hub_types = _every_edge_kind()
     fast = routing_engine.FastGraph(combined_km, ranges, hub_types)
-    priced = routing_engine.PricedGraph(fast, config.PRODUCT_CLASSES["normal_ambient"], tree_memory=2)
+    priced = routing_engine.PricedGraph(fast, config.PRODUCT_CLASSES["medium_ambient"], tree_memory=2)
     for origin in (0, 1, 2):
         priced.tree(origin)
     assert list(priced._trees) == [1, 2]

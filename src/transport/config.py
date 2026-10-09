@@ -164,7 +164,7 @@ URGENCIES = cost_model.URGENCIES
 
 
 # 6 classes - the full urgency x temperature cross product, e.g.
-# "bulk_ambient", "fresh_refrigerated". All 6 are peers: no class is a
+# "slow_ambient", "fast_refrigerated". All 6 are peers: no class is a
 # privileged "default" written to its own untagged output file - every
 # run's output carries an explicit product_class column (see postprocess.py).
 PRODUCT_CLASSES = {
@@ -174,7 +174,7 @@ PRODUCT_CLASSES = {
 # Used when cost_factors=None (role legs, which don't take a product-class
 # parameter yet, journey.COST_FACTORS, and the --product-class CLI default) -
 # ordinary urgency, no refrigeration: the natural "no class specified" case.
-DEFAULT_PRODUCT_CLASS = "normal_ambient"
+DEFAULT_PRODUCT_CLASS = "medium_ambient"
 
 # Which PRODUCT_CLASSES entry routes each crop's cultivation leg in
 # scripts/plot_product_journey_figure.py - scoped to the 4 crops that script
@@ -185,18 +185,18 @@ DEFAULT_PRODUCT_CLASS = "normal_ambient"
 CROP_PRODUCT_CLASSES = {
     # green (unroasted) coffee beans keep for months, shipped as general
     # cargo - not perishable, but a higher-value commodity than grain with
-    # some real market-timing sensitivity, so "normal" not "bulk".
-    "coffee": "normal_ambient",
+    # some real market-timing sensitivity, so "medium" not "slow".
+    "coffee": "medium_ambient",
     # dried cocoa beans: a classic bulk agricultural commodity (like grain),
     # doesn't spoil, shipped in bulk/general cargo - near-zero time value.
-    "cocoa": "bulk_ambient",
+    "cocoa": "slow_ambient",
     # fresh oranges (this preset routes the RAW fruit, not juice/FCOJ) are
     # genuinely perishable citrus - the one crop here that should actually
     # show fresh/refrigerated routing behavior.
-    "orange": "fresh_refrigerated",
+    "orange": "fast_refrigerated",
     # raw cotton fiber: not perishable at all, classic non-time-sensitive
     # bulk commodity (baled, no refrigeration, no urgency).
-    "cotton": "bulk_ambient",
+    "cotton": "slow_ambient",
 }
 
 # Secondary hubs (Small ports, medium airports) are only added where no

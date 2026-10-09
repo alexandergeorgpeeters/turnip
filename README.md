@@ -12,7 +12,7 @@ For every pair of ISO 3166-1 countries, decides one realistic multi-modal **jour
 
 ```
 origin_iso2,...,destination_iso2,...,product_class,journey_mode_sequence,journey_road_km,...,journey_total_km,journey_total_cost_eur_per_tonne
-AD,...,AE,...,bulk_ambient,"road,sea,rail",209.8,...,7905.4,336.86
+AD,...,AE,...,slow_ambient,"road,sea,rail",209.8,...,7905.4,336.86
 ```
 
 Also role-specific legs (cultivation, processing, consumption points derived from rasters instead of country centroids) and an optional per-crop extension. All files and columns: [outputs reference](docs/reference/outputs.md).
@@ -20,7 +20,7 @@ Also role-specific legs (cultivation, processing, consumption points derived fro
 ## How it works, in six lines
 
 1. **One graph.** Road, rail, sea, waterway and air networks are merged into one graph, connected only at real ports and airports, so port choice *emerges* from the search. [graph](docs/explanation/graph.md)
-2. **Cost, not distance.** Every edge costs `km x [money per km + value of time / speed]`, plus a transfer fee at each mode change; bulk, normal and fresh, ambient or refrigerated cargo each get their own weights (6 product classes). [cost model](docs/explanation/generalized-cost.md)
+2. **Cost, not distance.** Every edge costs `km x [money per km + value of time / speed]`, plus a transfer fee at each mode change; slow, medium and fast, ambient or refrigerated cargo each get their own weights (6 product classes). [cost model](docs/explanation/generalized-cost.md)
 3. **Realism rules.** Road rest time after 12 h of driving, a per-flight cost for air, no Northern Sea Route, no arbitrary small-port choice. [decisions](docs/decisions/README.md)
 4. **Fast enough to rerun.** One shortest-path tree per origin, a shared cached graph, parallel by origin country: minutes for the centroid matrix. [routing](docs/explanation/routing.md), [running](docs/guides/running.md)
 5. **Role points.** Cultivation, processing and consumption rarely sit at a country's centroid; representative points come from harvested-area, built-up and population rasters. [role legs](docs/explanation/role-legs.md)

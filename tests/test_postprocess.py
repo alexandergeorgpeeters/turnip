@@ -71,16 +71,16 @@ def test_missing_journey_pair_is_reported_not_silently_dropped():
 
 
 def test_compute_self_cost_scales_with_road_cost_factor_and_handles_none():
-    bulk = config.PRODUCT_CLASSES["bulk_ambient"]
-    fresh = config.PRODUCT_CLASSES["fresh_refrigerated"]
+    bulk = config.PRODUCT_CLASSES["slow_ambient"]
+    fresh = config.PRODUCT_CLASSES["fast_refrigerated"]
     assert postprocess.compute_self_cost(100.0, bulk) == round(100.0 * bulk["road"], 2)
-    # fresh_refrigerated's road cost (high VOT + reefer surcharge) is pricier per km than bulk_ambient's
+    # fast_refrigerated's road cost (high VOT + reefer surcharge) is pricier per km than slow_ambient's
     assert postprocess.compute_self_cost(100.0, fresh) > postprocess.compute_self_cost(100.0, bulk)
     assert postprocess.compute_self_cost(None, bulk) is None
 
 
 def test_compute_self_cost_applies_the_road_rest_time_rule_beyond_the_free_distance():
-    normal = config.PRODUCT_CLASSES["normal_ambient"]
+    normal = config.PRODUCT_CLASSES["medium_ambient"]
     free = normal["road_free_km"]
     assert postprocess.compute_self_cost(free - 100, normal) == round((free - 100) * normal["road"], 2)
     assert postprocess.compute_self_cost(free + 500, normal) == round(free * normal["road"] + 500 * normal["road_long"], 2)
@@ -134,8 +134,8 @@ def test_class_rows_cover_every_product_class_and_country_pair():
     ok = {"mode_sequence": "sea", "road_km": 0.0, "rail_km": 0.0, "sea_km": 500.0, "air_km": 0.0,
           "waterway_km": 0.0, "transfer_km": 0.0, "total_km": 500.0,
           "total_cost_eur_per_tonne": 2.0, "undecidable_reason": None}
-    # only "bulk_ambient" has a real journey; every other class is missing on purpose
-    classes_nested = {"bulk_ambient": {"AA": {"BB": ok}}}
+    # only "slow_ambient" has a real journey; every other class is missing on purpose
+    classes_nested = {"slow_ambient": {"AA": {"BB": ok}}}
 
     rows, missing = postprocess.build_class_rows(lookup, classes_nested)
 
@@ -144,12 +144,12 @@ def test_class_rows_cover_every_product_class_and_country_pair():
     assert {r["product_class"] for r in rows} == set(config.PRODUCT_CLASSES)
 
     by = {(r["origin_iso2"], r["destination_iso2"], r["product_class"]): r for r in rows}
-    assert by[("AA", "BB", "bulk_ambient")]["journey_total_km"] == 500.0
-    assert by[("AA", "BB", "bulk_ambient")]["journey_mode_sequence"] == "sea"
-    assert by[("AA", "BB", "bulk_ambient")]["journey_total_cost_eur_per_tonne"] == 2.0
-    # missing for every class besides bulk_ambient (no journey computed for those in this fixture)
-    assert by[("AA", "BB", "fresh_refrigerated")]["journey_total_km"] is None
-    assert ("AA", "BB", "fresh_refrigerated") in [(o, d, c) for o, d, c in missing]
+    assert by[("AA", "BB", "slow_ambient")]["journey_total_km"] == 500.0
+    assert by[("AA", "BB", "slow_ambient")]["journey_mode_sequence"] == "sea"
+    assert by[("AA", "BB", "slow_ambient")]["journey_total_cost_eur_per_tonne"] == 2.0
+    # missing for every class besides slow_ambient (no journey computed for those in this fixture)
+    assert by[("AA", "BB", "fast_refrigerated")]["journey_total_km"] is None
+    assert ("AA", "BB", "fast_refrigerated") in [(o, d, c) for o, d, c in missing]
 
     # same-country rows use the mode-agnostic self-distance for km, identically per class,
     # but a class-specific self-cost (money+VOT differs per class even at the same km)
@@ -157,7 +157,7 @@ def test_class_rows_cover_every_product_class_and_country_pair():
     assert len(self_rows) == len(config.PRODUCT_CLASSES)
     expected_km = postprocess.compute_self_distance(10000.0)["road"]
     assert all(r["journey_road_km"] == expected_km for r in self_rows.values())
-    assert self_rows["bulk_ambient"]["journey_total_cost_eur_per_tonne"] != self_rows["fresh_refrigerated"]["journey_total_cost_eur_per_tonne"]
+    assert self_rows["slow_ambient"]["journey_total_cost_eur_per_tonne"] != self_rows["fast_refrigerated"]["journey_total_cost_eur_per_tonne"]
 
 
 def _journey(mode_sequence, total_km, **modes):

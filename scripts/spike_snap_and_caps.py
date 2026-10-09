@@ -12,10 +12,10 @@ to the caps or the whitelist rebuilds the graph cache, ~10-12 minutes):
     to scgraph (the trick get_shortest_path relies on);
 (c) the routes that motivated the change (Georgia, Angola, Kyrgyzstan, Guinea, Mali, CAR,
     Iceland, UAE to Belgium / USA / China);
-(d) a fixed 28-origin x all-destination sample under normal_ambient, against the numbers the
+(d) a fixed 28-origin x all-destination sample under medium_ambient, against the numbers the
     same sample gave before the change.
 
-Usage: python scripts/spike_snap_and_caps.py [--class normal_ambient] [--skip-sample]
+Usage: python scripts/spike_snap_and_caps.py [--class medium_ambient] [--skip-sample]
 Needs the cached graph (rebuilt automatically when stale) and the raster-derived role points.
 """
 
@@ -39,7 +39,7 @@ MOTIVATING_ORIGINS = ["GE", "AO", "KG", "GN", "ML", "CF", "IS", "AE"]
 DESTINATIONS = ["BE", "US", "CN"]
 
 # The 28-origin sample as measured on the graph BEFORE the snap/caps/whitelist change
-# (normal_ambient, 96 h port hold, 26 km/h sea; 2026-09-24). That run used journey_for_pair
+# (medium_ambient, 96 h port hold, 26 km/h sea; 2026-09-24). That run used journey_for_pair
 # (primary attempt only), so its 5,575 pairs exclude the ~10% that needed the road fallback -
 # the very pairs that started on an isolated fragment. The new run decides 6,615, so the
 # comparison is directional, not like for like.
@@ -170,7 +170,7 @@ def main(cls, skip_sample):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Effect of the snap rule, connector caps and waterway whitelist")
-    parser.add_argument("--class", dest="cls", default="normal_ambient", choices=list(config.PRODUCT_CLASSES))
+    parser.add_argument("--class", dest="cls", default="medium_ambient", choices=list(config.PRODUCT_CLASSES))
     parser.add_argument("--skip-sample", action="store_true", help="skip the 28-origin sample (d)")
     args = parser.parse_args()
     main(args.cls, args.skip_sample)

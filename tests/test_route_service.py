@@ -4,6 +4,8 @@ from scgraph.geograph import GeoGraph
 from transport import config, cost_model, journey, route_service
 
 DEFAULTS = config.DEFAULT_COST_PARAMS
+SEA_HOLD = DEFAULTS.transfer_hours["sea_port"]
+VOT_MEDIUM = DEFAULTS.vot_eur_per_tonne_hour["medium"]
 A, B = (0.0, 0.0), (0.0, 21.0)
 
 
@@ -34,38 +36,39 @@ def service(request):
 
 
 def test_corridor_route_has_geometry_stops_and_a_breakdown_that_adds_up(service):
-    leg = service.route_leg(A, B, DEFAULTS, "normal", "ambient")
+    leg = service.route_leg(A, B, DEFAULTS, "medium", "ambient")
     assert leg["ok"]
     assert leg["mode_sequence"] == "road,sea,road"
     assert [s["mode"] for s in leg["segments"]] == ["road", "sea", "road"]
     assert leg["segments"][1]["km"] == pytest.approx(2010.0)  # both sea approach edges + the crossing
     assert len(leg["stops"]) == 2
-    assert all(s["hub_type"] == "sea_port" and s["hours"] == 96 for s in leg["stops"])
+    assert all(s["hub_type"] == "sea_port" and s["hours"] == SEA_HOLD for s in leg["stops"])
     assert [s["from_mode"] for s in leg["stops"]] == ["road", "sea"]
     assert leg["breakdown"]["total"] == pytest.approx(leg["total_cost_eur_per_tonne"], abs=0.05)
-    assert leg["breakdown"]["transfer"]["cost"] == pytest.approx(2 * 96 * 2.5)
+    assert leg["breakdown"]["transfer"]["cost"] == pytest.approx(2 * SEA_HOLD * VOT_MEDIUM)
 
 
 def test_breakdown_splits_money_from_time_and_tracks_the_class(service):
-    bulk = service.route_leg(A, B, DEFAULTS, "bulk", "ambient")["breakdown"]
-    fresh = service.route_leg(A, B, DEFAULTS, "fresh", "ambient")["breakdown"]
+    bulk = service.route_leg(A, B, DEFAULTS, "slow", "ambient")["breakdown"]
+    fresh = service.route_leg(A, B, DEFAULTS, "fast", "ambient")["breakdown"]
     assert bulk["money"] == pytest.approx(fresh["money"])  # freight rates do not depend on urgency
-    assert fresh["time"] > 50 * bulk["time"] / 2  # 50 vs 0.5 EUR/t/h
-    reefer = service.route_leg(A, B, DEFAULTS, "bulk", "refrigerated")["breakdown"]
+    vot = DEFAULTS.vot_eur_per_tonne_hour
+    assert fresh["time"] > vot["fast"] / vot["slow"] * bulk["time"] / 2
+    reefer = service.route_leg(A, B, DEFAULTS, "slow", "refrigerated")["breakdown"]
     assert reefer["money"] > bulk["money"]
-    assert reefer["by_mode"]["sea"]["money"] == pytest.approx(bulk["by_mode"]["sea"]["money"] * 1.75)
+    assert reefer["by_mode"]["sea"]["money"] == pytest.approx(bulk["by_mode"]["sea"]["money"] * (1 + DEFAULTS.reefer_surcharge["sea"]))
 
 
 def test_editing_transfer_hours_changes_the_cost_by_exactly_the_saved_waiting(service):
-    base = service.route_leg(A, B, DEFAULTS, "normal", "ambient")
-    quick = service.route_leg(A, B, DEFAULTS.from_dict({"transfer_hours": {"sea_port": 0}}, DEFAULTS), "normal", "ambient")
-    assert base["total_cost_eur_per_tonne"] - quick["total_cost_eur_per_tonne"] == pytest.approx(2 * 96 * 2.5, abs=0.05)
-    assert quick["hours"] == pytest.approx(base["hours"] - 192)
+    base = service.route_leg(A, B, DEFAULTS, "medium", "ambient")
+    quick = service.route_leg(A, B, DEFAULTS.from_dict({"transfer_hours": {"sea_port": 0}}, DEFAULTS), "medium", "ambient")
+    assert base["total_cost_eur_per_tonne"] - quick["total_cost_eur_per_tonne"] == pytest.approx(2 * SEA_HOLD * VOT_MEDIUM, abs=0.05)
+    assert quick["hours"] == pytest.approx(base["hours"] - 2 * SEA_HOLD)
 
 
 def test_a_slower_road_costs_more_and_takes_longer(service):
-    base = service.route_leg(A, B, DEFAULTS, "normal", "ambient")
-    slow = service.route_leg(A, B, DEFAULTS.from_dict({"speed_kmh": {"road": 30}}, DEFAULTS), "normal", "ambient")
+    base = service.route_leg(A, B, DEFAULTS, "medium", "ambient")
+    slow = service.route_leg(A, B, DEFAULTS.from_dict({"speed_kmh": {"road": 30}}, DEFAULTS), "medium", "ambient")
     assert slow["total_cost_eur_per_tonne"] > base["total_cost_eur_per_tonne"]
     assert slow["hours"] > base["hours"]
 
@@ -75,18 +78,18 @@ def test_scgraph_engine_reuses_scaled_graphs_and_evicts_beyond_the_cap(monkeypat
     calls = []
     real = journey.scale_combined_graph
     monkeypatch.setattr(journey, "scale_combined_graph", lambda *a, **k: calls.append(1) or real(*a, **k))
-    service.route_leg(A, B, DEFAULTS, "normal", "ambient")
-    service.route_leg(A, B, DEFAULTS, "normal", "ambient")
+    service.route_leg(A, B, DEFAULTS, "medium", "ambient")
+    service.route_leg(A, B, DEFAULTS, "medium", "ambient")
     assert len(calls) == 1
-    service.route_leg(A, B, DEFAULTS, "bulk", "ambient")
-    service.route_leg(A, B, DEFAULTS, "fresh", "ambient")  # a third bundle pushes the oldest out (cap 2)
-    service.route_leg(A, B, DEFAULTS, "normal", "ambient")
+    service.route_leg(A, B, DEFAULTS, "slow", "ambient")
+    service.route_leg(A, B, DEFAULTS, "fast", "ambient")  # a third bundle pushes the oldest out (cap 2)
+    service.route_leg(A, B, DEFAULTS, "medium", "ambient")
     assert len(calls) == 4
 
 
 def test_fast_engine_prices_each_bundle_once_and_keeps_only_the_most_recent():
     service = route_service.RouteService(*_corridor(), engine="fast", max_priced=2)
-    for urgency in ("normal", "normal", "bulk", "fresh", "normal"):
+    for urgency in ("medium", "medium", "slow", "fast", "medium"):
         service.route_leg(A, B, DEFAULTS, urgency, "ambient")
     assert len(service._priced) == 2
 
@@ -105,14 +108,14 @@ def test_engines_agree_on_every_class_and_an_edited_parameter():
 
 
 def test_repeat_queries_from_one_origin_stay_correct_with_trees_kept(service):
-    first = service.route_leg(A, B, DEFAULTS, "normal", "ambient")
-    again = service.route_leg(A, (0.0, 20.1), DEFAULTS, "normal", "ambient")
+    first = service.route_leg(A, B, DEFAULTS, "medium", "ambient")
+    again = service.route_leg(A, (0.0, 20.1), DEFAULTS, "medium", "ambient")
     assert again["ok"] and again["total_cost_eur_per_tonne"] < first["total_cost_eur_per_tonne"]
-    assert service.route_leg(A, B, DEFAULTS, "normal", "ambient")["total_cost_eur_per_tonne"] == first["total_cost_eur_per_tonne"]
+    assert service.route_leg(A, B, DEFAULTS, "medium", "ambient")["total_cost_eur_per_tonne"] == first["total_cost_eur_per_tonne"]
 
 
 def test_an_off_network_point_gets_a_priced_approach_leg_that_is_still_in_the_breakdown(service):
-    leg = service.route_leg((0.2, 0.0), B, DEFAULTS, "normal", "ambient")
+    leg = service.route_leg((0.2, 0.0), B, DEFAULTS, "medium", "ambient")
     assert leg["ok"]
     start, node = leg["approach_start"]
     assert start == [0.2, 0.0] and node == [0.0, 0.0]
@@ -125,13 +128,13 @@ def test_undecidable_leg_reports_a_reason_not_an_exception():
     combined_km.graph_object.graph[1] = {0: 110.0}
     combined_km.graph_object.graph[6] = {7: 2000.0}
     components = journey.compute_components(combined_km.graph_object.graph)
-    leg = route_service.RouteService(combined_km, ranges, components, hub_types).route_leg(A, B, DEFAULTS, "normal", "ambient")
+    leg = route_service.RouteService(combined_km, ranges, components, hub_types).route_leg(A, B, DEFAULTS, "medium", "ambient")
     assert leg == {"ok": False, "reason": "no_path"}
 
 
 def test_default_journey_result_is_unchanged_by_the_with_path_option():
     combined_km, ranges, components, hub_types = _corridor()
-    bundle = cost_model.build_class_bundle(DEFAULTS, "normal", "ambient")
+    bundle = cost_model.build_class_bundle(DEFAULTS, "medium", "ambient")
     scaled = journey.scale_combined_graph(combined_km, ranges, bundle, hub_types)
     tree = journey.build_mode_kdtree(scaled, ranges, "road", components)
     plain = journey.journey_for_pair_with_road_fallback(
@@ -145,27 +148,28 @@ def test_default_journey_result_is_unchanged_by_the_with_path_option():
 
 def test_hub_stops_at_the_start_of_a_path_carry_a_single_approach_fee():
     combined_km, ranges, _components, hub_types = _corridor()
-    bundle = cost_model.build_class_bundle(DEFAULTS, "normal", "ambient")
+    bundle = cost_model.build_class_bundle(DEFAULTS, "medium", "ambient")
     stops = route_service.hub_stops([4, 6, 7], ranges, hub_types, combined_km.nodes, DEFAULTS, bundle)
     assert len(stops) == 1
     assert stops[0]["from_mode"] is None and stops[0]["to_mode"] == "sea"
-    assert stops[0]["hours"] == 48 and stops[0]["cost"] == pytest.approx(48 * 2.5)
+    assert stops[0]["hours"] == SEA_HOLD / 2 and stops[0]["cost"] == pytest.approx(SEA_HOLD / 2 * VOT_MEDIUM)
 
 
 def test_road_rest_rule_shows_up_as_extra_road_time_only_beyond_the_free_distance():
-    bundle = cost_model.build_class_bundle(DEFAULTS, "normal", "ambient")
-    short = route_service.cost_breakdown([("road", 700.0)], [], 0.0, 0, DEFAULTS, "normal", "ambient", bundle)
-    long_ = route_service.cost_breakdown([("road", 1780.0)], [], 0.0, 0, DEFAULTS, "normal", "ambient", bundle)
-    assert short["by_mode"]["road"]["hours"] == pytest.approx(700 / 65)
-    assert long_["by_mode"]["road"]["hours"] == pytest.approx(780 / 65 + 1000 / 65 / 0.5)
+    bundle = cost_model.build_class_bundle(DEFAULTS, "medium", "ambient")
+    free_km = DEFAULTS.road_free_hours * 65
+    short = route_service.cost_breakdown([("road", free_km - 80.0)], [], 0.0, 0, DEFAULTS, "medium", "ambient", bundle)
+    long_ = route_service.cost_breakdown([("road", free_km + 1000.0)], [], 0.0, 0, DEFAULTS, "medium", "ambient", bundle)
+    assert short["by_mode"]["road"]["hours"] == pytest.approx((free_km - 80.0) / 65)
+    assert long_["by_mode"]["road"]["hours"] == pytest.approx(free_km / 65 + 1000 / 65 / DEFAULTS.road_long_haul_speed_factor)
     # the same total the router prices: long-haul rate everywhere, minus the free-distance rebate
-    priced = 1780 * bundle["road_long"] - 780 * bundle["road_rebate_per_km"]
+    priced = (free_km + 1000) * bundle["road_long"] - free_km * bundle["road_rebate_per_km"]
     assert long_["total"] == pytest.approx(priced)
 
 
 def test_air_flights_each_pay_the_fixed_cost():
-    bundle = cost_model.build_class_bundle(DEFAULTS, "bulk", "ambient")
-    result = route_service.cost_breakdown([("air", 1000.0), ("air", 500.0)], [], 0.0, 2, DEFAULTS, "bulk", "ambient", bundle)
+    bundle = cost_model.build_class_bundle(DEFAULTS, "slow", "ambient")
+    result = route_service.cost_breakdown([("air", 1000.0), ("air", 500.0)], [], 0.0, 2, DEFAULTS, "slow", "ambient", bundle)
     assert result["flights"] == 2
     marginal = bundle["air"] * 1500
     assert result["total"] == pytest.approx(marginal + 2 * 400)
@@ -173,9 +177,9 @@ def test_air_flights_each_pay_the_fixed_cost():
 
 def test_connector_to_connector_edges_cost_their_km_and_are_part_of_the_total():
     # a hub visited twice leaves a few km of unscaled edge between its connectors (1 EUR/t per km)
-    bundle = cost_model.build_class_bundle(DEFAULTS, "bulk", "ambient")
-    plain = route_service.cost_breakdown([("rail", 100.0)], [], 0.0, 0, DEFAULTS, "bulk", "ambient", bundle)
-    joined = route_service.cost_breakdown([("rail", 100.0), ("transfer", 6.7)], [], 0.0, 0, DEFAULTS, "bulk", "ambient", bundle)
+    bundle = cost_model.build_class_bundle(DEFAULTS, "slow", "ambient")
+    plain = route_service.cost_breakdown([("rail", 100.0)], [], 0.0, 0, DEFAULTS, "slow", "ambient", bundle)
+    joined = route_service.cost_breakdown([("rail", 100.0), ("transfer", 6.7)], [], 0.0, 0, DEFAULTS, "slow", "ambient", bundle)
     assert plain["connector"] == {"km": 0.0, "cost": 0.0}
     assert joined["connector"] == {"km": 6.7, "cost": pytest.approx(6.7)}
     assert joined["total"] == pytest.approx(plain["total"] + 6.7)

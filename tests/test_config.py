@@ -22,8 +22,8 @@ def test_reefer_surcharge_changes_mode_ratios():
     road/rail/waterway's (+30%), so the road-normalized ratios genuinely
     differ between ambient and refrigerated - confirming temperature can
     actually flip which route wins, not just its price."""
-    ambient = config.PRODUCT_CLASSES["bulk_ambient"]
-    refrigerated = config.PRODUCT_CLASSES["bulk_refrigerated"]
+    ambient = config.PRODUCT_CLASSES["slow_ambient"]
+    refrigerated = config.PRODUCT_CLASSES["slow_refrigerated"]
     modes = ("road", "rail", "sea", "air", "waterway", "ferry")
     ambient_ratios = {mode: ambient[mode] / ambient["road"] for mode in modes}
     refrigerated_ratios = {mode: refrigerated[mode] / refrigerated["road"] for mode in modes}
@@ -31,25 +31,25 @@ def test_reefer_surcharge_changes_mode_ratios():
 
 
 def test_fresh_has_highest_vot_bulk_lowest():
-    assert config.URGENCY_VOT_EUR_PER_TONNE_HOUR["bulk"] < config.URGENCY_VOT_EUR_PER_TONNE_HOUR["normal"]
-    assert config.URGENCY_VOT_EUR_PER_TONNE_HOUR["normal"] < config.URGENCY_VOT_EUR_PER_TONNE_HOUR["fresh"]
+    assert config.URGENCY_VOT_EUR_PER_TONNE_HOUR["slow"] < config.URGENCY_VOT_EUR_PER_TONNE_HOUR["medium"]
+    assert config.URGENCY_VOT_EUR_PER_TONNE_HOUR["medium"] < config.URGENCY_VOT_EUR_PER_TONNE_HOUR["fast"]
 
 
 def test_air_has_zero_reefer_surcharge():
     assert config.MODE_REEFER_SURCHARGE["air"] == 0.0
-    ambient = config.PRODUCT_CLASSES["bulk_ambient"]["air"]
-    refrigerated = config.PRODUCT_CLASSES["bulk_refrigerated"]["air"]
+    ambient = config.PRODUCT_CLASSES["slow_ambient"]["air"]
+    refrigerated = config.PRODUCT_CLASSES["slow_refrigerated"]["air"]
     assert ambient == refrigerated
 
 
 def test_transfer_time_ratio_is_hub_type_driven_not_urgency_driven():
-    """sea_port/hub should be exactly 96/18 (doc sec 2.5) regardless of which
-    urgency class is asked, since transfer_time only depends on hub_type."""
+    """sea_port/hub should be exactly the ratio of the two registry holds (doc sec 2.5)
+    regardless of which urgency class is asked, since transfer_time only depends on hub_type."""
     for cls in config.PRODUCT_CLASSES.values():
         fee = cls["half_transfer_cost"]
         if fee["hub"] == 0:
             continue
-        assert fee["sea_port"] / fee["hub"] == 96 / 18
+        assert fee["sea_port"] / fee["hub"] == pytest.approx(config.TRANSFER_TIME_HOURS["sea_port"] / config.TRANSFER_TIME_HOURS["hub"])
 
 
 def test_no_per_class_graph_cache_paths_exist():
@@ -65,16 +65,15 @@ def test_road_rest_time_rule_derives_from_speed_and_urgency():
     """Road edges are priced at the long-haul rate (speed x ROAD_LONG_HAUL_SPEED_FACTOR
     beyond ROAD_FREE_HOURS); only the time-value term differs from the short-haul
     rate, never the money term."""
-    assert config.ROAD_FREE_HOURS == 12 and config.ROAD_LONG_HAUL_SPEED_FACTOR == 0.5
     for name, f in config.PRODUCT_CLASSES.items():
         vot = config.URGENCY_VOT_EUR_PER_TONNE_HOUR[f["urgency"]]
-        assert f["road_free_km"] == 12 * config.MODE_SPEED_KMH["road"], name
-        assert f["road_rebate_per_km"] == vot / config.MODE_SPEED_KMH["road"], name  # halving speed doubles the time term
+        assert f["road_free_km"] == config.ROAD_FREE_HOURS * config.MODE_SPEED_KMH["road"], name
+        assert f["road_rebate_per_km"] == pytest.approx(vot / config.MODE_SPEED_KMH["road"] * (1 / config.ROAD_LONG_HAUL_SPEED_FACTOR - 1)), name
         assert f["road_long"] - f["road"] == pytest.approx(f["road_rebate_per_km"]), name
-    normal, bulk, fresh = (config.PRODUCT_CLASSES[c] for c in ("normal_ambient", "bulk_ambient", "fresh_ambient"))
+    normal, bulk, fresh = (config.PRODUCT_CLASSES[c] for c in ("medium_ambient", "slow_ambient", "fast_ambient"))
     assert bulk["road_rebate_per_km"] < normal["road_rebate_per_km"] < fresh["road_rebate_per_km"]
     money = config.MODE_MONEY_PER_TKM["road"]
-    assert normal["road_long"] - normal["road_rebate_per_km"] - config.URGENCY_VOT_EUR_PER_TONNE_HOUR["normal"] / 65 == pytest.approx(money)
+    assert normal["road_long"] - normal["road_rebate_per_km"] - config.URGENCY_VOT_EUR_PER_TONNE_HOUR["medium"] / 65 == pytest.approx(money)
 
 
 def test_air_flight_leg_cost_reproduces_the_long_haul_anchor_and_falls_per_km_with_distance():
@@ -87,8 +86,8 @@ def test_air_flight_leg_cost_reproduces_the_long_haul_anchor_and_falls_per_km_wi
         assert f["air_fixed"] == config.AIR_FIXED_COST_EUR_PER_TONNE, name
         assert f["air_fixed"] + marginal_money * anchor == pytest.approx(config.MODE_MONEY_PER_TKM["air"] * anchor), name
 
-    f = config.PRODUCT_CLASSES["normal_ambient"]
-    marginal = f["air"] - config.URGENCY_VOT_EUR_PER_TONNE_HOUR["normal"] / 850
+    f = config.PRODUCT_CLASSES["medium_ambient"]
+    marginal = f["air"] - config.URGENCY_VOT_EUR_PER_TONNE_HOUR["medium"] / 850
 
     def per_km(km):
         return (f["air_fixed"] + marginal * km) / km
@@ -116,15 +115,28 @@ def test_the_registry_holds_every_parameter_and_its_values_have_not_changed():
     assert config.COST_PARAMS_FILE is None  # no TRANSPORT_COST_PARAMS override in the test run
     assert list(config.DEFAULT_COST_PARAMS.to_flat()) == cost_model.flat_keys()
     assert set(config.COST_PARAM_META) == set(cost_model.flat_keys())
-    assert config.DEFAULT_COST_PARAMS.fingerprint() == "aed0372bbb"
+    assert config.DEFAULT_COST_PARAMS.fingerprint() == "2cb72ba7c5"
     for key, meta in config.COST_PARAM_META.items():
         assert meta["unit"] and meta["source"], key
         assert meta["low"] is None or meta["high"] is None or meta["low"] <= meta["high"], key
 
 
+def _pre_rename_fingerprint(params):
+    """The fingerprint the parameter set had before the urgencies were renamed bulk/normal/fresh ->
+    slow/medium/fast (decision 0025): the same hash with the old value-of-time keys."""
+    import hashlib, json
+    d = params.to_dict()
+    old = {"slow": "bulk", "medium": "normal", "fast": "fresh"}
+    d["vot_eur_per_tonne_hour"] = {old[k]: v for k, v in d["vot_eur_per_tonne_hour"].items()}
+    return hashlib.sha1(json.dumps(d, sort_keys=True).encode()).hexdigest()[:10]
+
+
 def test_the_candidate_files_reproduce_their_history_fingerprints():
-    assert config.load_cost_params(config.PARAMS_DIR / "candidate_a.csv").fingerprint() == "73e9a54ea1"
-    assert config.load_cost_params(config.PARAMS_DIR / "candidate_b.csv").fingerprint() == "c0480972c0"
+    """Candidates A and B list only the keys they change; their history fingerprints were taken on the
+    registry before the cycle-2 adoption, kept as data/params/legacy/cost_parameters_pre_cycle2.csv."""
+    legacy, _ = cost_model.read_params_csv(config.PARAMS_DIR / "legacy" / "cost_parameters_pre_cycle2.csv")
+    for name, fingerprint in (("candidate_a.csv", "73e9a54ea1"), ("candidate_b.csv", "c0480972c0")):
+        assert _pre_rename_fingerprint(cost_model.read_params_csv(config.PARAMS_DIR / name, base=legacy)[0]) == fingerprint
 
 
 def test_registry_ranges_best_values_and_ordering_constraints_are_consistent():

@@ -6,7 +6,7 @@ prints cost, km, mode sequence for both, whether they agree, and the timings tha
 whether the webapp can drop the ~10 s rescale: building the FastGraph (once), pricing a
 class (per parameter change), and one query from a new origin / a repeated origin.
 
-Usage: python scripts/spike_fast_engine.py [--classes normal_ambient,fresh_refrigerated,bulk_ambient]
+Usage: python scripts/spike_fast_engine.py [--classes medium_ambient,fast_refrigerated,slow_ambient]
                                           [--pairs NG-AE,NG-SA,FR-AE,US-VN,BR-NL,IN-FR,CN-BR,AU-GB]
 Needs the cached graph (data/raw/combined_graph_cache.pkl); no rasters, no geopandas.
 """
@@ -87,7 +87,7 @@ def main(classes, pairs):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="fast routing engine vs scgraph")
-    parser.add_argument("--classes", default="normal_ambient,fresh_refrigerated,bulk_ambient")
+    parser.add_argument("--classes", default="medium_ambient,fast_refrigerated,slow_ambient")
     parser.add_argument("--pairs", default="NG-AE,NG-SA,FR-AE,US-VN,BR-NL,IN-FR,CN-BR,AU-GB")
     args = parser.parse_args()
     main(args.classes.split(","), [tuple(p.split("-")) for p in args.pairs.split(",")])

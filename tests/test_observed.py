@@ -53,18 +53,18 @@ def test_tidy_observed_filters_years_aggregates_unknown_products_and_maps_partne
         + _rows("NL", "BR", "10", 5, 2024, 1_000_000, 100)    # a mode the model does not have -> dropped
     )
     raw = observed.read_comext_zip(_write_zip(tmp_path / "c.zip", rows))
-    tidy = observed.tidy_observed(raw, {"10": "bulk_ambient"}, {"XS": "RS", "XK": None}, years=(2024, 2025))
+    tidy = observed.tidy_observed(raw, {"10": "slow_ambient"}, {"XS": "RS", "XK": None}, years=(2024, 2025))
     assert sorted(tidy["partner"]) == ["BR", "RS"]
     br = tidy[tidy["partner"] == "BR"].iloc[0]
-    assert br["mode"] == "road" and br["tonnes"] == 4000 and br["eur"] == 400 and br["product_class"] == "bulk_ambient"
+    assert br["mode"] == "road" and br["tonnes"] == 4000 and br["eur"] == 400 and br["product_class"] == "slow_ambient"
 
 
 def _lane_table():
     return pd.DataFrame([
-        ("BR", "ES", "bulk_ambient", "sea", 900.0, "road", 100.0, 5.0),
-        ("BR", "ES", "bulk_ambient", "road", 100.0, "road", 100.0, 5.0),  # duplicate key rows are summed
-        ("UA", "NL", "bulk_ambient", "sea", 30.0, None, None, None),
-        ("UA", "NL", "bulk_ambient", "rail", 70.0, None, None, None),
+        ("BR", "ES", "slow_ambient", "sea", 900.0, "road", 100.0, 5.0),
+        ("BR", "ES", "slow_ambient", "road", 100.0, "road", 100.0, 5.0),  # duplicate key rows are summed
+        ("UA", "NL", "slow_ambient", "sea", 30.0, None, None, None),
+        ("UA", "NL", "slow_ambient", "rail", 70.0, None, None, None),
     ], columns=["partner", "reporter", "product_class", "mode", "tonnes", "_", "_t", "_e"]).drop(columns=["_", "_t", "_e"]).assign(eur=1000.0)
 
 
@@ -78,20 +78,20 @@ def test_pair_shares_gives_tonnes_per_mode_and_the_dominant_one():
 
 def test_select_pairs_keeps_the_biggest_lanes_that_carry_the_coverage_per_class():
     lanes = pd.DataFrame({
-        "partner": list("ABCDE"), "reporter": "NL", "product_class": "bulk_ambient",
+        "partner": list("ABCDE"), "reporter": "NL", "product_class": "slow_ambient",
         "tonnes": [60.0, 30.0, 6.0, 3.0, 1.0],
     })
     kept = observed.select_pairs(lanes, coverage=0.9)
     assert list(kept["partner"]) == ["A", "B"]  # 60 + 30 = 90% of 100
     assert len(observed.select_pairs(lanes, coverage=0.95)) == 3  # the lane that crosses the line is kept
-    other = pd.concat([lanes, lanes.assign(product_class="normal_ambient")])
+    other = pd.concat([lanes, lanes.assign(product_class="medium_ambient")])
     assert len(observed.select_pairs(other, coverage=0.9)) == 4  # each class on its own
 
 
 def test_assign_split_is_by_partner_reproducible_and_balanced_by_size():
     partners = [f"P{i:02d}" for i in range(40)]
     lanes = pd.DataFrame({
-        "partner": partners * 2, "reporter": ["NL"] * 40 + ["ES"] * 40, "product_class": "bulk_ambient",
+        "partner": partners * 2, "reporter": ["NL"] * 40 + ["ES"] * 40, "product_class": "slow_ambient",
         "tonnes": [float(1000 - 20 * i) for i in range(40)] * 2,
     })
     split = observed.assign_split(lanes)
@@ -107,17 +107,19 @@ def test_assign_split_is_by_partner_reproducible_and_balanced_by_size():
 
 def test_value_density_is_eur_per_kg_by_class_and_mode():
     obs = pd.DataFrame({
-        "product_class": ["bulk_ambient"] * 2, "mode": ["sea", "air"], "tonnes": [1000.0, 1.0], "eur": [500_000.0, 20_000.0],
+        "product_class": ["slow_ambient"] * 2, "mode": ["sea", "air"], "tonnes": [1000.0, 1.0], "eur": [500_000.0, 20_000.0],
     })
     density = observed.value_density(obs)
-    assert density.loc["bulk_ambient", "sea"] == pytest.approx(0.5)
-    assert density.loc["bulk_ambient", "air"] == pytest.approx(20.0)
+    assert density.loc["slow_ambient", "sea"] == pytest.approx(0.5)
+    assert density.loc["slow_ambient", "air"] == pytest.approx(20.0)
 
 
 def test_the_committed_judgment_tables_are_consistent():
     classes = observed.load_hs_classes()
-    assert set(classes.values()) <= {"bulk_ambient", "normal_ambient", "normal_refrigerated", "fresh_refrigerated"}
-    assert classes["0803"] == "normal_refrigerated"  # bananas: reefer, time-tolerant
-    assert classes["0603"] == "fresh_refrigerated"   # cut flowers
+    assert set(classes.values()) <= {"slow_ambient", "medium_ambient", "medium_refrigerated", "fast_refrigerated"}
+    assert classes["0803"] == "medium_refrigerated"  # bananas: reefer, time-tolerant
+    assert classes["0603"] == "fast_refrigerated"   # cut flowers: days, air plausible
+    assert classes["0810"] == "medium_refrigerated"  # kiwi, blueberries: weeks, 68% sea in Comext
+    assert classes["09"] == "slow_ambient"         # coffee: does not spoil, so slow like commodity bulk
     partners = observed.load_partner_map()
     assert partners["XS"] == "RS" and partners["XK"] is None

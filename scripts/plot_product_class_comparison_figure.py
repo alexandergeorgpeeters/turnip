@@ -1,6 +1,6 @@
 """Figure: one journey A -> B, routed under each of the six product classes.
 
-Six equal-extent map panels (columns = urgency: bulk | normal | fresh, rows =
+Six equal-extent map panels (columns = urgency: slow | medium | fast, rows =
 temperature: ambient | refrigerated) show the route the pipeline chooses for the
 SAME pair of points under each class's generalized-cost weights. Nothing but the
 cost weights changes between panels, so every difference in route is the model's
@@ -72,7 +72,7 @@ def class_grid_position(class_name):
 
 
 def class_label(class_name):
-    """'fresh_refrigerated' -> 'Fresh · refrigerated'."""
+    """'fast_refrigerated' -> 'Fast · refrigerated'."""
     spec = config.PRODUCT_CLASSES[class_name]
     return f"{spec['urgency'].capitalize()} · {spec['temperature']}"
 
@@ -229,7 +229,7 @@ def render(name, ctx, legs):
     fig.text(0.012, 0.935, f"The same two points, routed six times; only the cost weights change. Cheapest: {class_label(cheapest).lower()} "
              f"(≈ {costs[cheapest]:,.0f} EUR/tonne). Dearest: {class_label(dearest).lower()} (≈ {costs[dearest]:,.0f} EUR/tonne).",
              fontsize=10.5, color=base.INK_SECONDARY, ha="left", va="top")
-    fig.text(0.012, 0.898, f"Columns: urgency, i.e. the value of time (bulk {vot['bulk']}, normal {vot['normal']}, fresh {vot['fresh']} "
+    fig.text(0.012, 0.898, f"Columns: urgency, i.e. the value of time (slow {vot['slow']}, medium {vot['medium']}, fast {vot['fast']} "
              "EUR per tonne-hour). Rows: temperature; refrigeration raises the money cost of every mode except air.",
              fontsize=9.5, color=base.INK_SECONDARY, ha="left", va="top")
 

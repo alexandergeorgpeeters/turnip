@@ -1,0 +1,12 @@
+key,value,note
+speed_kmh.air,825,optimize_params.py --block bulk --label cycle1
+money_per_tkm.rail,0.04565,optimize_params.py --block bulk --label cycle1
+money_per_tkm.sea,0.00279,optimize_params.py --block bulk --label cycle1
+money_per_tkm.waterway,0.02259,optimize_params.py --block bulk --label cycle1
+money_per_tkm.ferry,0.0774,optimize_params.py --block bulk --label cycle1
+vot_eur_per_tonne_hour.slow,0.5916,optimize_params.py --block bulk --label cycle1
+transfer_hours.sea_port,84.65,optimize_params.py --block bulk --label cycle1
+transfer_hours.hub,34.47,optimize_params.py --block bulk --label cycle1
+transfer_hours.ferry_terminal,5.244,optimize_params.py --block bulk --label cycle1
+road_free_hours,11,optimize_params.py --block bulk --label cycle1
+road_long_haul_speed_factor,0.5882,optimize_params.py --block bulk --label cycle1

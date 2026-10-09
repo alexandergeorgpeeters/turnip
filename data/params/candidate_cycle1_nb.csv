@@ -1,0 +1,6 @@
+key,value,note
+speed_kmh.waterway,14,optimize_params.py --block nonbulk --label cycle1_nb
+reefer_surcharge.road,0.25,optimize_params.py --block nonbulk --label cycle1_nb
+reefer_surcharge.sea,1,optimize_params.py --block nonbulk --label cycle1_nb
+vot_eur_per_tonne_hour.medium,1.517,optimize_params.py --block nonbulk --label cycle1_nb
+vot_eur_per_tonne_hour.fast,10.8,optimize_params.py --block nonbulk --label cycle1_nb

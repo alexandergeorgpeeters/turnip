@@ -1,0 +1,4 @@
+vot_eur_per_tonne_hour.fast,seconds,calibration:slow_ambient,calibration:fast_refrigerated,calibration:medium_ambient,calibration:medium_refrigerated,calibration:ALL,calibration:pred_sea_%,calibration:obs_sea_%,holdout:slow_ambient,holdout:fast_refrigerated,holdout:medium_ambient,holdout:medium_refrigerated,holdout:ALL,holdout:pred_sea_%,holdout:obs_sea_%,all:slow_ambient,all:fast_refrigerated,all:medium_ambient,all:medium_refrigerated,all:ALL,all:pred_sea_%,all:obs_sea_%
+1,11,96.3,78.9,65.0,87.9,88.2,66.3,76.4,78.8,45.7,90.2,89.9,80.2,75.4,85.9,85.0,77.1,74.3,88.4,83.8,71.3,81.6
+2.5,12,96.3,75.1,65.0,87.9,87.9,65.9,76.4,78.8,45.7,90.2,89.9,80.2,75.4,85.9,85.0,73.6,74.3,88.4,83.7,71.1,81.6
+5,10,96.3,73.2,65.0,87.9,87.7,65.7,76.4,78.8,45.7,90.2,89.9,80.2,75.2,85.9,85.0,71.7,74.3,88.4,83.6,70.9,81.6

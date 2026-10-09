@@ -25,7 +25,7 @@ A missing or unknown key fails when `config.py` is imported. `config.py` exposes
 | `speed_kmh.<mode>` | `MODE_SPEED_KMH` | Speed for the time-value term (road: first `road_free_hours` of a run). |
 | `money_per_tkm.<mode>` | `MODE_MONEY_PER_TKM` | EUR per tonne-km; air's is the all-in price at `air_anchor_km`. |
 | `reefer_surcharge.<mode>` | `MODE_REEFER_SURCHARGE` | Fraction added to the money term when refrigerated. |
-| `vot_eur_per_tonne_hour.<urgency>` | `URGENCY_VOT_EUR_PER_TONNE_HOUR` | Value of time. Fresh is the most judgment-heavy number. |
+| `vot_eur_per_tonne_hour.<urgency>` | `URGENCY_VOT_EUR_PER_TONNE_HOUR` | Value of time. Fast is the most judgment-heavy number. |
 | `transfer_hours.<hub type>` | `TRANSFER_TIME_HOURS` | Hours held at a mode-change hub, charged as `hours x VOT`. A ferry terminal is charged at each end of a crossing. |
 | `road_free_hours`, `road_long_haul_speed_factor` | `ROAD_FREE_HOURS`, `ROAD_LONG_HAUL_SPEED_FACTOR` | Rest-time rule per continuous road run ([../decisions/0012-road-rest-time.md](../decisions/0012-road-rest-time.md)). |
 | `air_fixed_eur_per_tonne`, `air_anchor_km` | `AIR_FIXED_COST_EUR_PER_TONNE`, `AIR_ANCHOR_KM` | Per-flight-leg cost and the anchor distance ([../decisions/0013-air-per-flight-cost.md](../decisions/0013-air-per-flight-cost.md)). |
@@ -34,7 +34,7 @@ Built from them, in `config.py`:
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `PRODUCT_CLASSES`, `DEFAULT_PRODUCT_CLASS` | 6 classes, `normal_ambient` | The per-class price bundles; the default is used where no class is given (role legs, self-cost). |
+| `PRODUCT_CLASSES`, `DEFAULT_PRODUCT_CLASS` | 6 classes, `medium_ambient` | The per-class price bundles; the default is used where no class is given (role legs, self-cost). |
 | `CROP_PRODUCT_CLASSES` | 4 crops | Which class routes each crop in the journey figure. |
 
 ## Graph ([../explanation/graph.md](../explanation/graph.md), [../explanation/routing.md](../explanation/routing.md))

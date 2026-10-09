@@ -44,13 +44,13 @@ one number per class:
 | Axis | What it represents | Mechanism |
 |---|---|---|
 | **Mode** (6) | road, rail, sea, air, waterway, ferry | fixed speed + €/tkm per mode |
-| **Urgency** (3) | bulk, normal, fresh | value of time (VOT), €/tonne-hour |
+| **Urgency** (3) | slow, medium, fast | value of time (VOT), €/tonne-hour |
 | **Temperature** (2) | ambient, refrigerated | surcharge on €/tkm |
 
 Urgency and temperature are independent: a shipment can be
-bulk+refrigerated (e.g. frozen bulk commodities) or fresh+ambient (e.g.
+slow+refrigerated (e.g. frozen bulk commodities) or fast+ambient (e.g.
 some produce shipped without active cooling) just as validly as
-normal+ambient. This gives 5 × 3 × 2 = 30 (mode, urgency, temperature)
+medium+ambient. This gives 5 × 3 × 2 = 30 (mode, urgency, temperature)
 combinations from 15 sourced parameters, rather than needing a separately
 guessed number for each combination.
 
@@ -172,9 +172,9 @@ time-sensitivity.
 
 | Urgency | VOT (€/t·h) | Justification |
 |---|---|---|
-| Bulk | 0.5 | Near-zero. Literature explicitly notes a "minimum value for non-perishable goods without emergency shipments" (Roberts 1981, cited in de Jong's review, same source as above). |
-| Normal | 2.5 | Midpoint of the literature range for ordinary shippers/carriers (1.10–7.23 €/t·h) — empirically supported, not a guess. |
-| Fresh | 50 | **Not literature-sourced** — the freight-VOT surveys above are generic-commodity surveys and don't isolate high-spoilage niche goods. Derived instead from spoilage economics: value-loss-per-day × cargo value ÷ 24h. Worked example: cut flowers (~€8,000/tonne wholesale) losing ~15%/day of vase-life value → ≈€50/t·h, comfortably past the air crossover (31.7), consistent with cut flowers being a textbook air-freight commodity. **This is this project's own reasoned estimate**, flagged the same way `AIR_COST_FACTOR` is flagged in the current `config.py` — tunable, not derived from a cited average, and the single most judgment-heavy number in this document. |
+| Slow | 0.5 | Near-zero. Literature explicitly notes a "minimum value for non-perishable goods without emergency shipments" (Roberts 1981, cited in de Jong's review, same source as above). |
+| Medium | 2.5 | Midpoint of the literature range for ordinary shippers/carriers (1.10–7.23 €/t·h) — empirically supported, not a guess. |
+| Fast | 50 | **Not literature-sourced** — the freight-VOT surveys above are generic-commodity surveys and don't isolate high-spoilage niche goods. Derived instead from spoilage economics: value-loss-per-day × cargo value ÷ 24h. Worked example: cut flowers (~€8,000/tonne wholesale) losing ~15%/day of vase-life value → ≈€50/t·h, comfortably past the air crossover (31.7), consistent with cut flowers being a textbook air-freight commodity. **This is this project's own reasoned estimate**, flagged the same way `AIR_COST_FACTOR` is flagged in the current `config.py` — tunable, not derived from a cited average, and the single most judgment-heavy number in this document. |
 
 ### 2.4 Temperature: reefer surcharge (multiplier on money_per_km)
 
@@ -205,7 +205,7 @@ The values in force are the `value` column of `data/params/cost_parameters.csv` 
 |---|---|
 | Mode speed | Road 65, Rail 30, Sea 26, Air 850, Waterway 15, Ferry 32 (km/h) |
 | Mode money_per_km | Road 0.10, Rail 0.035, Sea 0.004, Air 0.55, Waterway 0.022, Ferry 0.055 (€/tkm) |
-| Urgency VOT | Bulk 0.5, Normal 2.5, Fresh 50 (€/t·h) |
+| Urgency VOT | Slow 0.5, Medium 2.5, Fast 50 (€/t·h) |
 | Temperature surcharge | Road/Rail/Waterway +30%, Sea +75%, Air 0%, Ferry +15% |
 | Transfer time | Any hub 18h, except sea port 96h and ferry terminal 4h (per terminal) |
 
@@ -218,19 +218,19 @@ The values in force are the `value` column of `data/params/cost_parameters.csv` 
   calls (§2.1-2.5), not yet sourced against operator tariffs or schedules;
   the terminal time is one number for every link whatever its frequency.
 - Road rest time: resolved. Long single-leg road hauls turned out to be
-  common (110 of 144 sampled `normal_ambient` routes had a road run over
+  common (110 of 144 sampled `medium_ambient` routes had a road run over
   780 km, e.g. Nigeria→UAE as one 8,255 km truck run), so §2.1's road
   speed now applies for the first 12 h of each continuous road run and
   half of it beyond. Because the cost is path-dependent, the graph prices
   road at the half-speed rate (so the router avoids long truck runs) and
   `journey.road_free_rebate` hands the free 12 h back on the chosen route
   (route choice regret vs an exact search: mean 0.02%, max 2.1%,
-  `normal_ambient`). Open: the rule alone leaves trucks cheaper than sea
+  `medium_ambient`). Open: the rule alone leaves trucks cheaper than sea
   on lanes like Nigeria→UAE (normal sea 1,968 vs penalised road ~1,430
   EUR/tonne) — the sea side (26 km/h, 96 h port hold, network detours) or a
   stronger factor (~0.25) are the levers if that is unwanted.
 - Air per-flight cost: added (§2.2). In a 144-pair sample, 35 of 144
-  `normal_ambient` routes contained air with a median leg of 130 km - air
+  `medium_ambient` routes contained air with a median leg of 130 km - air
   acting as a bridge over the Red Sea, the Mediterranean, the Bosporus and
   network gaps, not as freight flying. With the per-flight cost no route
   outside Turkey keeps an air leg under 500 km. Removing the hops exposes
@@ -238,7 +238,7 @@ The values in force are the `value` column of `data/params/cost_parameters.csv` 
 - Road/rail money_per_km is drawn from one 2007 German study; treat as
   reliable for relative mode ordering, weaker as an absolute current-year
   figure (see §2.2 caveat).
-- Fresh urgency's VOT=50 (§2.3) is the single most judgment-heavy number
+- Fast urgency's VOT=50 (§2.3) is the single most judgment-heavy number
   in this document — worth revisiting first if real routing output looks
   off for perishables.
 
@@ -265,9 +265,9 @@ The values in force are the `value` column of `data/params/cost_parameters.csv` 
 
 Cargo varies along 3 independent axes — **mode**
 (6: road/rail/sea/air/waterway/ferry, already per-edge), **urgency** (3:
-bulk/normal/fresh, the VOT), **temperature** (2: ambient/refrigerated, a
+slow/medium/fast, the VOT), **temperature** (2: ambient/refrigerated, a
 surcharge on the money term only) — giving `config.PRODUCT_CLASSES`'s 6
-urgency×temperature classes (e.g. `bulk_ambient`, `fresh_refrigerated`),
+urgency×temperature classes (e.g. `slow_ambient`, `fast_refrigerated`),
 all peers: no class is a privileged "default" written to its own
 untagged file. scgraph bakes edge weights in before the search runs and
 has no per-query custom weight hook, so each class genuinely needs its
@@ -276,9 +276,9 @@ that graph is built cheaply: `journey.build_combined_graph` returns the
 merged network in real km (no scaling at all), cached to disk ONCE and
 shared by every class, and `journey.scale_combined_graph` produces each
 class's weighted graph from that shared km graph with one cheap pass
-over the edges. `bulk`'s near-zero VOT lets its cheap sea/rail/waterway
+over the edges. `slow`'s near-zero VOT lets its cheap sea/rail/waterway
 EUR/tkm dominate (rail/sea/waterway favoured, air near-prohibitive);
-`fresh`'s high VOT (a literature-anchored estimate for highly
+`fast`'s high VOT (a literature-anchored estimate for highly
 perishable cargo, this model's single most judgment-heavy number) makes
 air/road's speed worth paying for; `refrigerated` adds a per-mode
 surcharge to the money term (sea's is largest — reefer *containers* are

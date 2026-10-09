@@ -12,7 +12,7 @@
     France-UK, Sicily-mainland), i.e. where the ferry duplicates a bridge or tunnel or where the road
     data lacks one.
 
-Usage: python scripts/spike_ferry_routes.py [--classes normal_ambient,fresh_refrigerated] [--pairs GB-IE,MA-ES]
+Usage: python scripts/spike_ferry_routes.py [--classes medium_ambient,fast_refrigerated] [--pairs GB-IE,MA-ES]
 The first run after a change to ferry_routes.csv (or the ferry constants) rebuilds the graph cache,
 ~10-12 minutes. Needs the raster-derived role points; no full pipeline run.
 """
@@ -148,7 +148,7 @@ def _road_only_km(combined, mode_ranges, component_of, ta, tb):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="The ferry mode on the real graph")
-    parser.add_argument("--classes", default="normal_ambient,fresh_refrigerated")
+    parser.add_argument("--classes", default="medium_ambient,fast_refrigerated")
     parser.add_argument("--pairs", default=DEFAULT_PAIRS)
     args = parser.parse_args()
     main(args.classes.split(","), [tuple(p.split("-")) for p in args.pairs.split(",")])
