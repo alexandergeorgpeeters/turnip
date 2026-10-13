@@ -190,7 +190,7 @@ def _road_component_of(graph, road_range):
     return size_of
 
 
-def add_ferry_network(combined, mode_ranges, terminals, links, max_road_km=None, min_road_nodes=None):
+def add_ferry_network(combined, mode_ranges, terminals, links, max_road_km=None, min_road_nodes=None, sea_routes=None):
     """Append the Ro-Ro ferry network to `combined` (real km) and return the new
     GeoGraph; mode_ranges gets two ranges appended, [connector, ferry], so
     _compute_hub_type_ranges types the connectors "ferry_terminal". terminals/links
@@ -204,7 +204,11 @@ def add_ferry_network(combined, mode_ranges, terminals, links, max_road_km=None,
     config.FERRY_MIN_ROAD_COMPONENT_NODES): the nearest road node of a port is often a
     4-node stub joined to its country only through a port hub, and a truck starting there
     would pay the 96 h port hold before reaching a highway. Each link is a
-    ferry <-> ferry edge of its sailing km, both ways. A road -> ferry -> road path
+    ferry <-> ferry edge of its sailing km, both ways - or, when sea_routes (from
+    ferry.route_links_over_sea, keyed by the link's terminal indices) has the link, a
+    chain of extra ferry-range nodes along its sea path, so the ferry sails over water
+    and its km are the sea-path km. The waypoints are NEW ferry nodes, never the sea
+    range's own: that would price the sailing at the sea rate. A road -> ferry -> road path
     pays one full ferry_terminal fee per terminal (half on each of its two approach
     edges) and never the sea_port hold, which is why a terminal is NOT merged onto the
     WPI port connector at its coordinates. A terminal with no such road node within reach
@@ -256,9 +260,24 @@ def add_ferry_network(combined, mode_ranges, terminals, links, max_road_km=None,
     for a, b, km in links:
         if a in kept and b in kept:
             fa, fb = ferry_start + position[a], ferry_start + position[b]
-            graph[fa][fb] = graph[fb][fa] = km
+            route = (sea_routes or {}).get((min(a, b), max(a, b)))
+            if route is None:
+                graph[fa][fb] = graph[fb][fa] = km
+                continue
+            # a chain of ferry nodes along the water; the waypoints run from the lower
+            # terminal index to the higher one, so the chain starts at that terminal
+            first, last = (fa, fb) if a < b else (fb, fa)
+            chain = [first]
+            for lat_lon in route["waypoints"]:
+                chain.append(len(nodes))
+                nodes.append(list(lat_lon))
+                graph.append({})
+            chain.append(last)
+            for u, v, edge_km in zip(chain, chain[1:], route["edge_km"]):
+                graph[u][v] = min(edge_km, graph[u].get(v, edge_km))
+                graph[v][u] = graph[u][v]
     mode_ranges.append(ModeRange(connector_start, ferry_start, "connector"))
-    mode_ranges.append(ModeRange(ferry_start, ferry_start + len(order), "ferry"))
+    mode_ranges.append(ModeRange(ferry_start, len(nodes), "ferry"))  # terminals, then the sea-path waypoints
     return GeoGraph(graph=graph, nodes=nodes)
 
 
@@ -318,6 +337,18 @@ def build_combined_graph(ports_list, airports_list, inland_port_coords=(), conne
     airport_coords = [[a["lat"], a["lon"]] for a in airports_list]
     waterway_coords = port_coords + [[p["lat"], p["lon"]] for p in inland_port_coords]
 
+    sea_routes = None
+    if ferry_network is not None and ferry_network[0]:
+        # Before the merges: they extend `sea` in place, and the ferries must follow the
+        # bare sea network, not the connectors the port merges hang on it.
+        terminals, links = ferry_network
+        sea_routes, problems = ferry.route_links_over_sea(terminals, links, sea.graph_object.graph, sea.nodes)
+        if problems:
+            warnings.warn(
+                f"{len(problems)} ferry links keep a straight edge (no usable sea path): " + "; ".join(problems),
+                stacklevel=2,
+            )
+
     mode_ranges = [ModeRange(0, len(sea.nodes), "sea")]
     combined = sea
     _do_merge(combined, road, port_coords, "road", mode_ranges)
@@ -325,7 +356,7 @@ def build_combined_graph(ports_list, airports_list, inland_port_coords=(), conne
     _do_merge(combined, waterway, waterway_coords, "waterway", mode_ranges)
     _do_merge(combined, air, airport_coords, "air", mode_ranges)
     if ferry_network is not None:
-        combined = add_ferry_network(combined, mode_ranges, *ferry_network)
+        combined = add_ferry_network(combined, mode_ranges, *ferry_network, sea_routes=sea_routes)
 
     # After the merges, before the components: a hub that lost its only link to a
     # network must not keep that network in the same component.
@@ -1292,6 +1323,34 @@ def cost_factors_fingerprint(cost_factors=None):
     return hashlib.sha1(json.dumps(cost_factors, sort_keys=True).encode()).hexdigest()[:10]
 
 
+def run_provenance():
+    """What a run was built with besides the cost numbers: model version, the network
+    fingerprint (connector caps, waterway and ferry selection) and the package/Python
+    versions. Written next to the cost fingerprint in checkpoint sidecars and run stats,
+    so a checkpoint from before a graph change can be told from one after it (release
+    check in scripts/build_release.py). The network part is best-effort: it must never
+    fail a run that has already computed for hours."""
+    import sys
+    from importlib import metadata
+
+    from transport import __version__
+
+    try:
+        network = _network_fingerprint()
+    except Exception as exc:  # noqa: BLE001 - provenance only
+        network = {"error": repr(exc)}
+    try:
+        scgraph_version = metadata.version("scgraph")
+    except metadata.PackageNotFoundError:
+        scgraph_version = None
+    return {
+        "model_version": __version__,
+        "network_fingerprint": network,
+        "scgraph_version": scgraph_version,
+        "python_version": sys.version.split()[0],
+    }
+
+
 def checkpoint_meta_path(jsonl_path):
     return Path(jsonl_path).with_name(Path(jsonl_path).name + COST_META_SUFFIX)
 
@@ -1325,6 +1384,7 @@ def _check_checkpoint_cost(meta_path, has_records, cost_factors, resume=True):
         "params_fingerprint": config.DEFAULT_COST_PARAMS.fingerprint(),
         "params_file": str(config.COST_PARAMS_FILE or config.COST_PARAMETERS_CSV),
         "written_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        **run_provenance(),
     }
     meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return fingerprint
@@ -1787,6 +1847,7 @@ def _write_run_stats(
         "cost_fingerprint": cost_factors_fingerprint(cost_factors),
         "params_fingerprint": config.DEFAULT_COST_PARAMS.fingerprint(),
         "params_file": str(config.COST_PARAMS_FILE or config.COST_PARAMETERS_CSV),
+        **run_provenance(),
     }
     with open(config.JOURNEY_RUN_STATS_JSON, "w", encoding="utf-8") as f:
         json.dump(stats, f, indent=2)

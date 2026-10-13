@@ -7,9 +7,11 @@
 
 | Script | Purpose |
 |---|---|
-| `run_pipeline.py` | CLI orchestrator: `--stage {country_list,points,journey,postprocess,all}`, `--legs {centroid,roles}`, `--product-class`, `--cultivation {all-crops,by-crop}`, `--crops`, `--workers`, `--no-resume`, `--no-graph-cache`. See [../guides/running.md](../guides/running.md). |
+| `run_pipeline.py` | CLI orchestrator: `--stage {country_list,points,journey,postprocess,all}`, `--legs {centroid,roles,all}`, `--product-class` (centroid and role legs), `--cultivation {all-crops,by-crop}`, `--crops`, `--workers`, `--no-resume`, `--no-graph-cache`. See [../guides/running.md](../guides/running.md). |
 | `check_journey_progress.py` | Checkpointed pairs so far (also per-crop with `--legs roles --cultivation by-crop`) and the last run's stats. |
 | `compute_cultivation_by_crop.py` | Per-crop cultivation points and within-country distances (hours; [../explanation/role-legs.md](../explanation/role-legs.md)). |
+| `build_release.py` | `--version X.Y.Z`: verifies checkpoints, fingerprints and result files against the current code, then writes `data/release/vX.Y.Z/` (gzipped results, inputs zip, manifest, `private/`). See [../guides/releasing.md](../guides/releasing.md). |
+| `compare_outputs.py` | Two result CSVs (plain or `.gz`): rows that differ in km, cost or mode sequence; exit 1 on any difference. Proves a recalculation matches, or shows what a change did. |
 
 ## Webapp and data ([../guides/webapp.md](../guides/webapp.md))
 

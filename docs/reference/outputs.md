@@ -17,10 +17,13 @@ journey.py   (--stage journey, one run per product class)
 postprocess.py   (--stage postprocess)
    ──► data/output/transport_distances_by_class.csv
 
-journey.py --legs roles
-   ──► data/raw/journeys_role_pairs.jsonl ──► journeys_role_raw.json
-postprocess.py --legs roles
+journey.py --legs roles   (one run per product class)
+   ──► data/raw/journeys_role_pairs_<class>.jsonl ──► journeys_role_raw_<class>.json
+postprocess.py --legs roles   (classes appended class by class)
    ──► data/output/transport_distances_by_role.csv
+
+build_release.py   (after both of the above, see ../guides/releasing.md)
+   ──► data/release/v<version>/  (gzipped results, inputs zip, MANIFEST.json, private/)
 
 journey.py --legs roles --cultivation by-crop      (after scripts/compute_cultivation_by_crop.py)
    ──► data/raw/journeys_role_crop/<CC>.jsonl      (one checkpoint shard per origin country, + _point_aliases.json)
@@ -35,14 +38,14 @@ The untagged legacy paths in `config.py` (`journeys_pairs.jsonl`, `journeys_raw.
 | File | Rows | Committed | Notes |
 |---|---|---|---|
 | `data/output/transport_distances_by_class.csv` | 363,096 = 6 classes x 246 x 246 | yes | Both directions plus self-rows. Key: `(origin_iso2, destination_iso2, product_class)`. |
-| `data/output/transport_distances_by_role.csv` | 242,064 = 4 role pairs x 246 x 246 | yes | Role pairs C->P, P->C, P->U, C->U. Uses the default class's cost factors. The committed file predates the cost column; a `--legs roles` rerun adds it. |
+| `data/output/transport_distances_by_role.csv` | 1,452,384 = 6 classes x 4 role pairs x 246 x 246 | no (> 100 MB, gitignored; attached to the release) | Role pairs C->P, P->C, P->U, C->U, each under every product class. Key: `(origin_iso2, origin_role, destination_iso2, destination_role, product_class)`. Same-country legs are priced with the class's own cost factors. |
 | `data/output/transport_distances_by_role_crop/<crop>.csv` | ~181k each, 173 files, ~3.8 GB | no (gitignored, regenerable) | Cultivation-origin legs per crop. |
 
 **Columns of `transport_distances_by_class.csv`:** `origin_iso2, origin_iso3, origin_name, destination_iso2, destination_iso3, destination_name, product_class, journey_mode_sequence, journey_road_km, journey_rail_km, journey_sea_km, journey_air_km, journey_waterway_km, journey_ferry_km, journey_transfer_km, journey_total_km, journey_total_cost_eur_per_tonne, journey_undecidable_reason`. Fully expanded (both directions) so joining against directional trade-flow data is a plain key lookup. Cost is EUR per tonne (the pipeline has no shipment-weight axis). `journey_transfer_km` is a small near-zero artifact where a later merge's connector snaps onto an earlier merge's connector for the same hub.
 
-**Role and per-crop files** replace the name columns with `origin_role` / `destination_role` (join names on the ISO code), carry the same `journey_*` columns and a `distance_source` (`network`, `within_raster` or `within_disk_fallback`); per-crop files add `crop` and `cultivation_point_source` (`raster_medoid` or `centroid_fallback`). Same-country rows use the within-country distances, not the disk formula. In per-crop files a journey missing from the checkpoint is a `not_computed` row, distinct from `no_path`.
+**Role and per-crop files** replace the name columns with `origin_role` / `destination_role` (join names on the ISO code), carry the same `journey_*` columns (the role file also `product_class`) and a `distance_source` (`network`, `within_raster` or `within_disk_fallback`); per-crop files add `crop` and `cultivation_point_source` (`raster_medoid` or `centroid_fallback`). Same-country rows use the within-country distances, not the disk formula. In per-crop files a journey missing from the checkpoint is a `not_computed` row, distinct from `no_path`.
 
-**Undecidable pairs:** `journey_undecidable_reason` is `no_path` when a country point is farther than `MAX_SNAP_APPROACH_KM` from the main network (see [../explanation/routing.md](../explanation/routing.md)); in the 2026-09-24 centroid run that was Botswana, Canada and Turkmenistan (8,784 rows, all pairs of those three; Canada is 498 km from a road, and now enters at a sea node 164 km away at the centroid; the role points route properly). Note for readers of the CSVs: Namibia's ISO code `NA` is read as missing by pandas unless `keep_default_na=False`.
+**Undecidable pairs:** `journey_undecidable_reason` is `no_path` when a country point is farther than `MAX_SNAP_APPROACH_KM` from the main network (see [../explanation/routing.md](../explanation/routing.md)); the v1.0 run (2026-10-13) has none: every one of the 363,096 centroid rows and 1,452,384 role rows has a route. Canada's centroid is 498 km from a road and enters at a sea node 164 km away, an unrealistic route (see [../../ROADMAP.md](../../ROADMAP.md)); its role points route properly. Note for readers of the CSVs: Namibia's ISO code `NA` is read as missing by pandas unless `keep_default_na=False`.
 
 ## Committed inputs derived from rasters
 
@@ -60,7 +63,7 @@ The untagged legacy paths in `config.py` (`journeys_pairs.jsonl`, `journeys_raw.
 |---|---|---|
 | `data/raw/combined_graph_cache.pkl` (~109 MB) | any journey run | after changing the port/airport selection, inland-port coordinates or a `scgraph` dataset version - delete it. **Not** after changing a cost parameter, and not after changing `HUB_CONNECT_MAX_KM`, the waterway whitelist or the ferry routes/constants: the cache stores a fingerprint of all three and rebuilds itself. |
 | `data/raw/journeys_pairs_<class>.jsonl`, `journeys_raw_<class>.json` | `--stage journey` | after any change to the cost model or the graph: delete before resuming, the schema is not versioned. A sidecar `<checkpoint>.jsonl.meta.json` (`_cost.meta.json` in the per-crop shard folder) holds the fingerprint of the cost numbers; resuming with other numbers stops with an error. |
-| `data/raw/journeys_role_pairs.jsonl`, `journeys_role_raw.json` | `--legs roles` | same. |
+| `data/raw/journeys_role_pairs_<class>.jsonl`, `journeys_role_raw_<class>.json` | `--legs roles` | same; the sidecar also records the model version and network fingerprint, which `build_release.py` checks. |
 | `data/raw/journeys_role_crop/` | per-crop run | same; `_point_aliases.json` is merged across runs. |
 | `data/raw/journey_run_stats.json` | every `compute_all_journeys` | overwritten each run (elapsed time, pairs computed, workers, cost and parameter fingerprints). |
 | `data/external/` | you | third-party inputs and extracted rasters, see [../guides/setup.md](../guides/setup.md). |

@@ -9,11 +9,30 @@ data/raw/distances_pairs.jsonl
 data/raw/journeys_pairs.jsonl
 data/raw/journeys_role_pairs.jsonl
 data/raw/journeys_role_raw.json
+data/raw/journeys_role_pairs_*.jsonl
+data/raw/journeys_role_raw_*.json
 data/raw/journeys_pairs_*.jsonl
 data/raw/journeys_raw_*.json
 data/raw/*.meta.json
 data/raw/journeys_role_crop/
 data/raw/*.bak
+data/raw/old_checkpoints/
+
+# Release bundles (results, input snapshot, private archive): attached to a GitHub Release, not committed
+data/release/
+
+# The all-class role output is ~1.45 M rows (> 100 MB): distributed with the release, not in git
+data/output/transport_distances_by_role.csv
+
+# Third-party documents without a confirmed redistribution licence (docs/reference/data-licences.md)
+data/validation/Feedprint/
+data/validation/PEFCR Feed/
+data/external/Golden Inland Waterways*.pdf
+data/external/comext*.zip
+# Reference distances transcribed from PEFCR Feed / FeedPrint / AFP7: sources without a confirmed
+# redistribution licence. Rebuild with scripts/build_reference_distances.py from the workbook.
+data/validation/reference_distances.csv
+data/validation/reference_last_report.csv
 
 # Per-crop role output: one CSV per crop, ~4 GB in total - regenerable
 data/output/transport_distances_by_role_crop/

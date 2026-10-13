@@ -1,0 +1,88 @@
+# Releasing and reproducing a version
+
+> **What this is:** what a release is here, the version rule, the checklist to cut one, and how to recalculate an old version.
+> **Read this when:** you finish a run you want to keep, change anything that moves a number, or must reproduce a result from an older version.
+
+## What a release is
+
+A **git tag** (`v1.0.0`, one commit, never moved) plus a **GitHub Release** page that carries what git should not: the result files, a snapshot of the downloaded inputs and a manifest. The tag freezes code, cost parameters and curated inputs; the release freezes the rest.
+
+| Ingredient | Where it is frozen |
+|---|---|
+| Code, `data/params/cost_parameters.csv`, ferry routes, river whitelist, role points | the tag |
+| Python packages | `requirements-lock.txt` in the tag (`scgraph` pinned) |
+| World Port Index, OurAirports, UN/LOCODE (live downloads, no version) | `inputs_v<version>.zip` in the release |
+| the built graph (`combined_graph_cache.pkl`) and the waterway geojson | `private/` of the bundle, kept on ILVO storage (OpenStreetMap and HydroSHEDS terms, [data-licences](../reference/data-licences.md)) |
+| what was run with what | `MANIFEST.json`: commit, parameter / cost / network fingerprints, versions, sha256 of every file |
+
+## The version rule
+
+`MAJOR.MINOR.PATCH`, one source: `__version__` in `src/transport/__init__.py` (`pyproject.toml` reads it).
+
+| Bump | When | Example |
+|---|---|---|
+| MAJOR | the method changes | new cost structure, new definition of a role point |
+| MINOR | **any output number can change** | a parameter, a hub, a ferry link, a new input edition, a new class |
+| PATCH | results are identical | docs, refactor, webapp, a new column that does not alter existing ones |
+
+Never move or reuse a tag: a mistake in `v1.0.0` becomes `v1.0.1` or `v1.1.0`. Every checkpoint sidecar and `journey_run_stats.json` records `model_version` and the network fingerprint, so `scripts/build_release.py` can refuse a mix of old and new checkpoints.
+
+## Cut a release
+
+1. Change the model, bump `__version__`, add the entry to [CHANGELOG.md](../../CHANGELOG.md), `python -m pytest -q`, commit.
+2. Run the full run (long; you start it, [running.md](running.md)). Move the old checkpoints aside first (`--no-resume` appends, it does not empty them):
+   ```
+   New-Item -ItemType Directory -Force data/raw/old_checkpoints; Move-Item data/raw/journeys_* data/raw/old_checkpoints/
+   python scripts/run_pipeline.py --stage journey --legs all --product-class all --workers 4
+   python scripts/run_pipeline.py --stage postprocess --legs all --product-class all
+   ```
+3. Score it: `python scripts/validate_model.py` and `python scripts/validate_reference.py`; put the numbers in the changelog entry; commit the regenerated `data/output/transport_distances_by_class.csv` and the changelog.
+4. `python scripts/build_release.py --version 1.0.0` verifies and writes `data/release/v1.0.0/`. It fails, naming the cause, on a dirty tree, an incomplete checkpoint or a fingerprint that is not the current one.
+5. Tag and publish (outward-facing, so by hand):
+   ```
+   git tag -a v1.0.0 -m "transport model v1.0.0"
+   git push origin main v1.0.0
+   gh release create v1.0.0 data/release/v1.0.0/*.gz data/release/v1.0.0/*.zip data/release/v1.0.0/MANIFEST.json --title "transport v1.0.0" --notes-file <notes>
+   ```
+   Never upload `private/`; copy it to ILVO storage under the version name.
+
+## Recalculate an old version
+
+Use a second working copy of the tag, so `main` stays as it is:
+
+```
+git worktree add ../transport-v1.0.0 v1.0.0
+cd ../transport-v1.0.0
+python -m venv .venv && .venv/Scripts/activate
+pip install -r requirements-lock.txt && pip install -e .
+```
+
+Then put the inputs where the tag expects them: unzip `inputs_v1.0.0.zip` into `data/external/` and, to skip the 10-12 minute graph build and every download, copy `private/combined_graph_cache_v1.0.0.pkl` to `data/raw/combined_graph_cache.pkl` (and the waterway geojson into `data/external/extracted/`). Without the private bundle the graph is rebuilt from `scgraph` and HydroRIVERS v1.0 (fixed editions), which is slower and depends on those downloads still existing.
+
+Run the same command as the release, or a few origins only, and check against the released file:
+
+```
+python scripts/compare_outputs.py transport_distances_by_class_v1.0.0.csv.gz data/output/transport_distances_by_class.csv
+```
+
+It exits 0 when no km, cost or mode sequence differs beyond the tolerance. The same command between two versions is how you see what a change did.
+
+## History sweep before the repository goes public
+
+Gitignoring a file does not remove it from earlier commits. Sweep of all 37 commits (2026-10-13):
+
+| Finding | Where in history | Severity |
+|---|---|---|
+| Reference distances transcribed from PEFCR Feed / FeedPrint / AFP7, and the per-lane report derived from them | `data/validation/reference_distances.csv`, `reference_last_report.csv`; commits `ff683bd`, `c82261f` | licence not confirmed (AFP7), now untracked |
+| Ecobalyse transport distances and the diff report against them | `data/external/transports.json`, `data/raw/ecobalyse_diff_report.csv`; added in `ecc8dc9`, removed in `442f49f` | low: the Ecobalyse repositories list an MIT licence, the file itself is unconfirmed |
+| Local path with the Windows user name in the lock file | `requirements-lock.txt`, every commit (the `-e c:\users\...` line; removed in the working tree) | personal detail, and it breaks `pip install -r` elsewhere |
+| Author metadata: the ILVO e-mail address in all commits, a laptop host name in one (`2d6d970`) | commit headers | personal detail that becomes public with the repository |
+| Old result CSVs, up to 44 MB each | `data/output/*` | size only (pack is 76 MiB), not a licence issue |
+| Secrets, tokens, e-mail addresses in files; PDFs, spreadsheets, zips or rasters | none found | clean |
+
+**Cleanup option (recommended while the repository is private, and before tagging `v1.0.0`, because a rewrite changes every commit hash and a tag pins one):** `git filter-repo` removing the four paths above, replacing the lock-file path text, and a mailmap for the host-name author, then a force push. The cost is that all clones must be re-cloned. Not done: it needs your explicit go.
+
+## Open before the repository goes public
+
+- Confirm the copyright holder in `CITATION.cff` and the README (done: Alexander Peeters, ILVO), and the open items in [data-licences](../reference/data-licences.md).
+- Decide on the history cleanup above.

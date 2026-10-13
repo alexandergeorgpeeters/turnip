@@ -18,6 +18,8 @@ sum |model - reference| / sum reference, with air km counted fully as error. It 
 fixes that). Pure helpers, no heavy imports; the live routing needs the real graph.
 """
 
+from pathlib import Path
+
 import pandas as pd
 
 from transport import observed
@@ -52,6 +54,13 @@ def row_kind(truck, train, inland_ship, sea, domestic):
 
 
 def load_reference(path=REFERENCE_CSV):
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"{path} not found. The reference distances are not in the repository (third-party sources without a "
+            f"redistribution licence, docs/reference/data-licences.md): put the PEFCR/FeedPrint/AFP7 workbook in "
+            f"data/validation/Feedprint/ and run scripts/build_reference_distances.py."
+        )
     return pd.read_csv(path, keep_default_na=False, na_values=[""], dtype={"exclude": str}).fillna({"exclude": ""})
 
 

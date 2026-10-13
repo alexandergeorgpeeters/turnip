@@ -1,6 +1,8 @@
 import csv
 import json
 
+import pandas as pd
+
 from transport import config, postprocess
 
 
@@ -99,8 +101,9 @@ def test_role_rows_cover_all_legs_transpose_p_to_c_and_use_within_country_table(
 
     rows, missing = postprocess.build_role_rows(lookup, nested, within)
 
-    assert missing == [("AA", "cultivation", "BB", "processing")] or missing == []
+    assert missing == []
     assert len(rows) == 4 * 2 * 2  # 4 ordered role pairs x 2 x 2 countries
+    assert {r["product_class"] for r in rows} == {config.DEFAULT_PRODUCT_CLASS}
     by = {(r["origin_iso2"], r["origin_role"], r["destination_iso2"], r["destination_role"]): r for r in rows}
 
     # P->C is C->P read backwards: AA processing -> BB cultivation == BB cultivation -> AA processing, reversed
@@ -122,8 +125,32 @@ def test_role_rows_report_missing_network_journeys():
         "BB": {"alpha_3": "BBB", "name": "B", "area_km2": 100.0},
     }
     rows, missing = postprocess.build_role_rows(lookup, {}, {})
-    assert ("AA", "cultivation", "BB", "processing") in missing
+    assert ("AA", "cultivation", "BB", "processing", config.DEFAULT_PRODUCT_CLASS) in missing
     assert all(r["journey_total_km"] is None for r in rows if r["distance_source"] == "network")
+
+
+def test_role_rows_price_same_country_legs_with_the_requested_class():
+    lookup = {"AA": {"alpha_3": "AAA", "name": "A", "area_km2": 100000.0}}
+    within = {("AA", "cultivation", "processing"): {"mean_gc_km": 400.0, "source": "raster"}}
+    cost = {}
+    for cls in ("slow_ambient", "fast_refrigerated"):
+        rows, _ = postprocess.build_role_rows(lookup, {}, within, cls)
+        row = next(r for r in rows if r["origin_role"] == "cultivation" and r["destination_role"] == "processing")
+        assert row["product_class"] == cls
+        cost[cls] = row["journey_total_cost_eur_per_tonne"]
+    assert cost["fast_refrigerated"] > cost["slow_ambient"]
+
+
+def test_write_role_outputs_appends_without_repeating_the_header(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "OUTPUT_DIR", tmp_path)
+    monkeypatch.setattr(config, "OUTPUT_ROLE_CSV", tmp_path / "roles.csv")
+    lookup = {"AA": {"alpha_3": "AAA", "name": "A", "area_km2": 100.0}}
+    for i, cls in enumerate(("slow_ambient", "fast_ambient")):
+        rows, _ = postprocess.build_role_rows(lookup, {}, {}, cls)
+        postprocess.write_role_outputs(rows, append=i > 0)
+    df = pd.read_csv(tmp_path / "roles.csv")
+    assert list(df["product_class"].unique()) == ["slow_ambient", "fast_ambient"]
+    assert len(df) == 2 * 4  # 4 ordered role pairs, one same-country row each
 
 
 def test_class_rows_cover_every_product_class_and_country_pair():

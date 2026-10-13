@@ -10,7 +10,9 @@ Context for coding agents working in this repository. Humans: start at [README.m
 python -m pytest -q                                   # ~160 tests, synthetic data, seconds; run before committing
 python scripts/run_pipeline.py --stage journey --product-class all --workers 4   # centroid legs, all 6 classes (long)
 python scripts/run_pipeline.py --stage postprocess --product-class all           # -> data/output/transport_distances_by_class.csv
-python scripts/run_pipeline.py --stage journey --legs roles --workers 2          # role legs (long)
+python scripts/run_pipeline.py --stage journey --legs roles --product-class all --workers 4   # role legs x 6 classes (long)
+python scripts/run_pipeline.py --stage journey --legs all --product-class all --workers 4     # the v1.0 run: centroid + role legs, all classes (long)
+python scripts/build_release.py --version 1.0.0                                  # verify a finished run and bundle it (guides/releasing.md)
 python scripts/spike_road_rest_time.py --pairs NG-AE,NG-SA                       # routes + costs of chosen pairs, real graph, minutes
 python scripts/plot_product_class_comparison_figure.py --pair all                # figures (need the cached graph)
 python scripts/fetch_data.py; python -m webapp                                   # graph inputs, then the local map app (guides/webapp.md)
@@ -75,4 +77,6 @@ Flow: inputs -> `build_combined_graph` (real km, cached) -> `scale_combined_grap
 | Role points / per-crop | [role-legs](docs/explanation/role-legs.md), decision 0014 |
 | Why is X like this / was Y tried | [decisions](docs/decisions/README.md) |
 | Score the model against real trade data, or judge a parameter change | [validation](docs/explanation/validation.md), decision 0019 |
+| Cut a release, recalculate an old version, bump the version | [releasing](docs/guides/releasing.md) (any change that moves an output number is a MINOR bump) |
+| Which input may be redistributed / licences | [data-licences](docs/reference/data-licences.md) |
 | What is open | [ROADMAP.md](ROADMAP.md) |

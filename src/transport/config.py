@@ -295,6 +295,14 @@ FERRY_ROAD_CONNECT_MAX_KM = 50
 # every real island network (Malta 169, Iceland 47); Torshavn (Faroe, 36 nodes far away) is
 # the one terminal left with nothing in reach.
 FERRY_MIN_ROAD_COMPONENT_NODES = 30
+# A ferry sails over water: each link follows the shortest path over the sea network
+# (SEA_JOURNEY_DATASET_NAME) between the two terminals' nearest sea nodes, instead of one
+# straight chord that may cross land. A terminal farther than this from a usable sea node
+# keeps the straight edge (with a warning). The sea network is coarse, hence the loose cap.
+FERRY_SEA_SNAP_MAX_KM = 100
+# A sea path more than this many times the great circle is taken as the wrong basin or a
+# strait the network does not cross; the link keeps the straight edge (with a warning).
+FERRY_SEA_MAX_DETOUR = 2.5
 
 # --- raster inputs for role-specific representative points (see rasters.py) ---
 # Raw downloads (gitignored, re-fetch per README). Each role's weight grid is
@@ -422,10 +430,11 @@ ROLE_LEGS = (
     ("processing", "consumption"),
     ("cultivation", "consumption"),
 )
-# Separate checkpoint/raw files from the centroid run's, so the two runs never
-# mix keys and the committed centroid output stays reproducible.
-ROLE_JOURNEYS_PAIRS_JSONL = RAW_DIR / "journeys_role_pairs.jsonl"
-ROLE_JOURNEYS_RAW_JSON = RAW_DIR / "journeys_role_raw.json"
+# Separate checkpoint/raw files per product class (and from the centroid run's),
+# so runs never mix keys or cost numbers. One shared long-format output CSV,
+# tagged with product_class like OUTPUT_CLASS_CSV.
+CLASS_ROLE_JOURNEYS_PAIRS_JSONL = {c: RAW_DIR / f"journeys_role_pairs_{c}.jsonl" for c in PRODUCT_CLASSES}
+CLASS_ROLE_JOURNEYS_RAW_JSON = {c: RAW_DIR / f"journeys_role_raw_{c}.json" for c in PRODUCT_CLASSES}
 OUTPUT_ROLE_CSV = OUTPUT_DIR / "transport_distances_by_role.csv"
 
 # Per-crop role run (--legs roles --cultivation by-crop): only the legs that

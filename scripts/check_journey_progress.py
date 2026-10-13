@@ -9,7 +9,7 @@ Read-only - safe to run repeatedly from a second terminal while
 
 Usage: python scripts/check_journey_progress.py                              # config.DEFAULT_PRODUCT_CLASS
        python scripts/check_journey_progress.py --product-class slow_ambient
-       python scripts/check_journey_progress.py --legs roles                 # cultivation/processing/consumption run
+       python scripts/check_journey_progress.py --legs roles --product-class fast_ambient   # role run of one class
        python scripts/check_journey_progress.py --legs roles --cultivation by-crop   # per-crop run (sharded)
 """
 
@@ -45,11 +45,11 @@ def main_by_crop():
 
 def main(legs="centroid", product_class=None):
     n = len(country_list.load_countries())
+    product_class = product_class or config.DEFAULT_PRODUCT_CLASS
     if legs == "roles":
         # one journey per ordered country pair a != b for each role leg
-        total_pairs, jsonl = len(config.ROLE_LEGS) * n * (n - 1), config.ROLE_JOURNEYS_PAIRS_JSONL
+        total_pairs, jsonl = len(config.ROLE_LEGS) * n * (n - 1), config.CLASS_ROLE_JOURNEYS_PAIRS_JSONL[product_class]
     else:
-        product_class = product_class or config.DEFAULT_PRODUCT_CLASS
         total_pairs, jsonl = n * (n - 1) // 2, config.CLASS_JOURNEYS_PAIRS_JSONL[product_class]
 
     if not jsonl.exists():

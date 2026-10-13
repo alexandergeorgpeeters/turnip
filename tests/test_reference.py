@@ -97,3 +97,8 @@ def test_table_means_cells_not_lanes_and_parts_add_up():
     assert head["mode_choice"] + head["geometry"] == pytest.approx(head["error"])
     small = reference.headline(table, min_lanes=11)  # only the 12-lane cell counts
     assert small["error"] == 0
+
+
+def test_load_reference_explains_where_the_gitignored_file_comes_from(tmp_path):
+    with pytest.raises(FileNotFoundError, match="build_reference_distances"):
+        reference.load_reference(tmp_path / "missing.csv")

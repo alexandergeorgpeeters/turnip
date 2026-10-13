@@ -65,4 +65,8 @@ Full index: [docs/README.md](docs/README.md). Agents: [AGENTS.md](AGENTS.md).
 
 ## Data sources
 
-Road, rail and maritime networks: [`scgraph`](https://pypi.org/project/scgraph/) (OpenStreetMap, marnet). Ports: NGA World Port Index; inland ports: UN/LOCODE (UNECE). Airports: OurAirports. Rivers: HydroRIVERS v1.0. Cropland: CROPGRIDS v1.08 (Tang et al. 2024, CC BY 4.0). Population and non-residential built-up surface: GHS-POP R2023A and EMC/GHS-BUILT-S R2025A - European Commission, Joint Research Centre, reuse authorised with source acknowledgement. Boundaries: Natural Earth. Countries: `pycountry`, `countryinfo`. Download locations and licences: [setup guide](docs/guides/setup.md).
+Road, rail and maritime networks: [`scgraph`](https://pypi.org/project/scgraph/) (OpenStreetMap, marnet). Ports: NGA World Port Index; inland ports: UN/LOCODE (UNECE). Airports: OurAirports. Rivers: HydroRIVERS v1.0. Cropland: CROPGRIDS v1.08 (Tang et al. 2024, CC BY 4.0). Population and non-residential built-up surface: GHS-POP R2023A and EMC/GHS-BUILT-S R2025A - European Commission, Joint Research Centre, reuse authorised with source acknowledgement. Boundaries: Natural Earth. Countries: `pycountry`, `countryinfo`. Download locations and licences: [setup guide](docs/guides/setup.md); what may be redistributed: [data licences](docs/reference/data-licences.md).
+
+## Licence and citation
+
+Code and documentation: [EUPL-1.2](LICENSE). Result files of a release: CC BY 4.0. Please cite the release version you used; [CITATION.cff](CITATION.cff) has the details (GitHub shows it under "Cite this repository"). Releases and how to recalculate one: [releasing](docs/guides/releasing.md), [CHANGELOG](CHANGELOG.md).

@@ -91,6 +91,6 @@ Instead of one all-crops cultivation point per country, one point per **country 
 | 20,000 | ~26 h | ~3.3 h |
 | 42,000 (all real) | ~54 h | ~7 h |
 
-Plus ~1-6 h for the points computation and ~15-25 min to write the CSVs; ~1.2-5 GB of checkpoints and ~3.8 GB of output. Combining with the six product classes would multiply the journey part by 6 (role legs take no `cost_factors` yet).
+Plus ~1-6 h for the points computation and ~15-25 min to write the CSVs; ~1.2-5 GB of checkpoints and ~3.8 GB of output. The all-crops role legs run under all six product classes (one checkpoint per class); the per-crop run does not yet: it would multiply the journey part by 6.
 
 **A per-crop preview exists** in `scripts/plot_product_journey_figure.py` (coffee: Minas Gerais, 547 km from the all-crops point; also cocoa, orange, cotton), each routed under its own product class (`config.CROP_PRODUCT_CLASSES`); see [worked-examples.md](worked-examples.md). One finding from there is still open: rail can beat a short sea leg (Rotterdam -> Genoa).

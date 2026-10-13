@@ -3,6 +3,7 @@ import json
 import pytest
 from scgraph.geograph import GeoGraph
 
+import transport
 from transport import config, journey, network_graph
 
 
@@ -232,6 +233,8 @@ def test_write_run_stats_writes_expected_fields(tmp_path, monkeypatch):
     assert stats["workers"] == 4
     assert stats["total_pairs_in_checkpoint"] == 2  # de-duplicated (from, to) key count
     assert "completed_at" in stats
+    assert stats["model_version"] == transport.__version__
+    assert "network_fingerprint" in stats and "scgraph_version" in stats
 
 
 def test_repeated_queries_from_same_origin_return_correct_distinct_results():

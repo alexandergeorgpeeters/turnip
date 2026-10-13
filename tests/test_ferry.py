@@ -100,6 +100,8 @@ def test_fingerprint_follows_the_csv_the_tiers_and_the_constants(tmp_path):
     assert before != ferry.fingerprint(path, tiers=(1, 2), circuity=1.2)
     assert before != ferry.fingerprint(path, tiers=(1, 2), max_road_km=10)
     assert before != ferry.fingerprint(path, tiers=(1, 2), min_road_nodes=999)
+    assert before != ferry.fingerprint(path, tiers=(1, 2), sea_snap_km=10)
+    assert before != ferry.fingerprint(path, tiers=(1, 2), sea_detour=1.5)
     path.write_text(path.read_text(encoding="utf-8") + "b-c,2,S,B,0,1,C,0,2,,,\n", encoding="utf-8")
     assert before != ferry.fingerprint(path, tiers=(1, 2))
 
@@ -119,11 +121,15 @@ def _two_coasts():
     return GeoGraph(graph=graph, nodes=nodes), ranges
 
 
-def _ferry_graph(km=110.0):
+def _ferry_graph(km=110.0, sea_routes=None):
     combined, ranges = _two_coasts()
     terminals = [{"name": "A", "lat": 0.0, "lon": 0.05}, {"name": "B", "lat": 0.0, "lon": 1.0}]
-    graph = journey.add_ferry_network(combined, ranges, terminals, [(0, 1, km)], min_road_nodes=2)
+    graph = journey.add_ferry_network(combined, ranges, terminals, [(0, 1, km)], min_road_nodes=2, sea_routes=sea_routes)
     return graph, ranges, journey._compute_hub_type_ranges(ranges, n_port_coords=0)
+
+
+# a sea path that bows north of the straight chord: terminal A -> two waypoints -> terminal B
+_BOWED = {(0, 1): {"waypoints": [[0.5, 0.3], [0.5, 0.7]], "edge_km": [60.0, 40.0, 40.0]}}
 
 
 _FACTORS = {
@@ -207,9 +213,89 @@ def test_no_terminals_leaves_the_graph_and_ranges_alone():
     assert len(ranges) == 2
 
 
+def test_a_sea_routed_link_becomes_a_chain_of_ferry_nodes_priced_as_ferry():
+    graph, ranges, hub_types = _ferry_graph(sea_routes=_BOWED)
+
+    assert len(graph.nodes) == 5 + 4 + 2  # connectors, terminals, then the two waypoints
+    assert [(r.mode, r.end - r.start) for r in ranges[-2:]] == [("connector", 2), ("ferry", 4)]
+    g = graph.graph_object.graph
+    ferry_a, ferry_b, way_1, way_2 = 7, 8, 9, 10
+    assert ferry_b not in g[ferry_a]  # no chord any more
+    assert g[ferry_a][way_1] == g[way_1][ferry_a] == 60.0
+    assert g[way_1][way_2] == 40.0 and g[way_2][ferry_b] == g[ferry_b][way_2] == 40.0
+    assert graph.nodes[way_1] == [0.5, 0.3]
+
+    scaled = journey.scale_combined_graph(graph, ranges, _FACTORS, hub_types)
+    result = journey.journey_for_pair(
+        scaled, ranges, journey.compute_components(scaled.graph_object.graph), 0.0, 0.0, 0.0, 1.05, _FACTORS, hub_types
+    )
+    assert result["mode_sequence"] == "road,ferry,road"
+    assert result["ferry_km"] == pytest.approx(140.0, abs=0.2)  # the sea path, not the 110 km chord
+    assert result["sea_km"] == 0  # the waypoints are ferry nodes: never the sea rate or the port hold
+
+
+def test_a_sea_route_chain_runs_from_the_lower_terminal_index_to_the_higher():
+    """links are (i, j) with i < j and edge_km lists the legs from terminal i to terminal j."""
+    combined, ranges = _two_coasts()
+    terminals = [{"name": "A", "lat": 0.0, "lon": 0.05}, {"name": "B", "lat": 0.0, "lon": 1.0}]
+    routes = {(0, 1): {"waypoints": [[0.5, 0.3]], "edge_km": [10.0, 20.0]}}
+    graph = journey.add_ferry_network(combined, ranges, terminals, [(0, 1, 110.0)], min_road_nodes=2, sea_routes=routes)
+    g = graph.graph_object.graph
+    assert g[7][9] == 10.0 and g[9][8] == 20.0  # terminal A (7) -> waypoint (9) -> terminal B (8)
+
+
+# --- sailing over the sea network ---
+
+
+def _sea_with_a_peninsula():
+    """Three sea nodes forming a bay: s0 (0, 0) and s2 (0, 1) are only joined through s1 (1, 0.5)
+    to the north, as a headland blocks the direct way. s3 is an unconnected pond."""
+    nodes = [[0.0, 0.0], [1.0, 0.5], [0.0, 1.0], [5.0, 5.0]]
+    d01 = ferry._great_circle_km(0.0, 0.0, 1.0, 0.5)
+    graph = [{1: d01}, {0: d01, 2: d01}, {1: d01}, {}]
+    return graph, nodes, d01
+
+
+def test_a_link_follows_the_sea_path_round_the_headland_not_the_chord():
+    graph, nodes, d01 = _sea_with_a_peninsula()
+    terminals = [{"name": "A", "lat": 0.0, "lon": 0.0}, {"name": "B", "lat": 0.0, "lon": 1.0}]
+
+    routes, problems = ferry.route_links_over_sea(terminals, [(0, 1, 111.0)], graph, nodes)
+
+    assert problems == []
+    route = routes[(0, 1)]
+    assert route["waypoints"] == [[0.0, 0.0], [1.0, 0.5], [0.0, 1.0]]
+    assert sum(route["edge_km"]) == pytest.approx(2 * d01, rel=1e-6)  # both terminals sit on a sea node
+    assert sum(route["edge_km"]) > 111.0
+
+
+def test_a_terminal_off_the_sea_network_adds_its_snap_leg_and_a_far_one_is_reported():
+    graph, nodes, d01 = _sea_with_a_peninsula()
+    terminals = [{"name": "A", "lat": 0.0, "lon": 0.1}, {"name": "B", "lat": 0.0, "lon": 1.0}]  # A: 11 km from s0
+    near, _ = ferry.route_links_over_sea(terminals, [(0, 1, 111.0)], graph, nodes, max_detour=5)
+    snap_km = ferry._great_circle_km(0.0, 0.1, 0.0, 0.0)
+    assert near[(0, 1)]["edge_km"][0] == pytest.approx(snap_km * config.CONNECTOR_CIRCUITY)
+
+    far, problems = ferry.route_links_over_sea(terminals, [(0, 1, 111.0)], graph, nodes, max_snap_km=5)
+    assert far == {} and "km from the sea network" in problems[0] and "A - B" in problems[0]
+
+
+def test_an_unreachable_or_absurd_sea_path_is_reported_and_left_to_the_straight_edge():
+    graph, nodes, _ = _sea_with_a_peninsula()
+    pond = [{"name": "A", "lat": 0.0, "lon": 0.0}, {"name": "Pond", "lat": 5.0, "lon": 5.0}]
+    routes, problems = ferry.route_links_over_sea(pond, [(0, 1, 800.0)], graph, nodes)
+    # the pond node has no edges, so it is not a usable sea node: the terminal snaps to the bay, 700+ km away
+    assert routes == {} and problems
+
+    terminals = [{"name": "A", "lat": 0.0, "lon": 0.0}, {"name": "B", "lat": 0.0, "lon": 1.0}]
+    routes, problems = ferry.route_links_over_sea(terminals, [(0, 1, 111.0)], graph, nodes, max_detour=1.1)
+    assert routes == {} and "sea path" in problems[0]
+
+
 @pytest.mark.parametrize("class_name", sorted(config.PRODUCT_CLASSES))
-def test_fast_engine_prices_the_ferry_edges_like_scgraph(class_name):
-    graph, ranges, hub_types = _ferry_graph()
+@pytest.mark.parametrize("routed", [False, True])
+def test_fast_engine_prices_the_ferry_edges_like_scgraph(class_name, routed):
+    graph, ranges, hub_types = _ferry_graph(sea_routes=_BOWED if routed else None)
     bundle = config.PRODUCT_CLASSES[class_name]
     fast = routing_engine.FastGraph(graph, ranges, hub_types)
     weights = fast.weights(bundle)

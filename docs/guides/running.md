@@ -22,8 +22,9 @@ Role-specific legs (method: [../explanation/role-legs.md](../explanation/role-le
 
 ```
 python scripts/run_pipeline.py --stage points                            # rasters -> the two small CSVs (~5 min; needs requirements-raster.txt)
-python scripts/run_pipeline.py --stage journey --legs roles --workers 2  # 180,810 journeys, live tqdm bar
-python scripts/run_pipeline.py --stage postprocess --legs roles          # -> data/output/transport_distances_by_role.csv
+python scripts/run_pipeline.py --stage journey --legs roles --workers 2  # one class (the default): 180,810 journeys, live tqdm bar
+python scripts/run_pipeline.py --stage journey --legs roles --product-class all --workers 4   # all 6 classes: 6 x 180,810 journeys
+python scripts/run_pipeline.py --stage postprocess --legs roles --product-class all          # -> data/output/transport_distances_by_role.csv (all classes appended)
 python scripts/check_journey_progress.py --legs roles                    # progress from a second terminal
 python scripts/plot_role_points_figure.py [--preset in_br_ng]            # docs/figures/role_points_*.png (+ .svg)
 python scripts/plot_product_journey_figure.py --journey all             # docs/figures/*_journey_*.png (+ .svg)
@@ -55,8 +56,18 @@ python scripts/run_pipeline.py --stage journey --product-class all --workers 8  
 python scripts/run_pipeline.py --stage postprocess --product-class all           # -> data/output/transport_distances_by_class.csv
 ```
 
+**The v1.0 run** (centroid legs and role legs, all six classes, so everything in one go; the release steps are in [releasing.md](releasing.md)):
+
+```
+New-Item -ItemType Directory -Force data/raw/old_checkpoints; Move-Item data/raw/journeys_* data/raw/old_checkpoints/   # PowerShell: old checkpoints aside
+python scripts/run_pipeline.py --stage journey --legs all --product-class all --workers 4
+python scripts/run_pipeline.py --stage postprocess --legs all --product-class all
+```
+
+(`--no-resume` does not empty an existing checkpoint, it appends to it, so moving the old files aside is the clean start; an interrupted run is then resumed by repeating the same command.) A postprocess with `--legs roles` and a single class rewrites `transport_distances_by_role.csv` with only that class: use `--product-class all` for the full file.
+
 `journey` is resumable — it checkpoints every pair to
-`data/raw/journeys_pairs_<class>.jsonl` (one file per product class; `journeys_role_pairs.jsonl` for role legs) as it goes, and skips already-computed pairs
+`data/raw/journeys_pairs_<class>.jsonl` (one file per product class; `journeys_role_pairs_<class>.jsonl` for role legs) as it goes, and skips already-computed pairs
 on restart (`--no-resume` to force a clean recompute). The checkpoint's
 schema isn't versioned — if `journey.py`'s output shape changes, back
 up/remove the checkpoint first rather than resuming into a
@@ -77,7 +88,7 @@ count, cost and parameter fingerprints) written by `journey.compute_all_journeys
 The full 30,135-unordered-pair matrix (one product class) originally took **~3 hours serial**. After the
 efficiency work (see [../decisions/0001-shared-real-km-graph-cache.md](../decisions/0001-shared-real-km-graph-cache.md)) a full run takes **minutes**: measured
 **6.6 min with `--workers 2`** on the current graph (~3.4 min with 8 workers
-on the earlier, smaller one). These figures are for one class; six classes take about six times as long (checkpoints are per class, so classes can be run one at a time), and the six-class run has not been re-timed.
+on the earlier, smaller one). These figures are for one class. The v1.0 run (centroid and role legs, all six classes, 4 workers, 2026-10-13) took about 2 hours in total: 3-14 minutes per class for the centroid matrix (the first includes the cold graph build) and 7-12 minutes per class for the role legs.
 
 Current graph, measured by `scripts/spike_graph_scale_check.py`:
 

@@ -5,7 +5,7 @@ What is open and next. What shipped, what was tried and rejected, and why: the [
 ## Status
 
 - **Shipped:** the unified graph and generalized cost model (six product classes), road rest time, air per-flight cost, role points from rasters, minutes-scale runs, the point snap onto the road network and hub connector caps ([0016](docs/decisions/0016-point-snap-and-connector-caps.md)), the navigable-river whitelist ([0017](docs/decisions/0017-navigable-river-whitelist.md)), now exactly the 34 Golden Inland Waterways ([0020](docs/decisions/0020-golden-inland-waterways.md)), and the Ro-Ro ferry mode ([0021](docs/decisions/0021-ro-ro-ferry-mode.md)). Centroid coverage: Canada (498 km from a road) enters at a sea node 164 km away, an unrealistic centroid route; its role points route properly.
-- **Committed outputs are stale relative to the model:** `data/output/transport_distances_by_class.csv` (the 2026-09-24 rerun) predates the point snap, the connector caps, the waterway whitelist, the Golden Inland Waterways list and the ferry mode; `transport_distances_by_role.csv` also predates the road rest-time rule, the air per-flight cost and the cost column. Regenerate (delete the per-class checkpoints first; the graph cache rebuilds itself, about 10-12 minutes). See [outputs](docs/reference/outputs.md).
+- **Outputs are current (v1.0, run of 2026-10-13):** `data/output/transport_distances_by_class.csv` is committed; the role file (six classes, 1,452,384 rows) ships with the release ([releasing](docs/guides/releasing.md), [outputs](docs/reference/outputs.md)). Scores of that run: Comext 89.9% of tonnes (holdout 87.5%), corridors 13/21, reference mode-choice error 0.56 and geometry 0.39.
 - **Built, never run on real data:** per-crop cultivation (173 crops x 246 countries), all three phases ([decision 0014](docs/decisions/0014-per-crop-cultivation.md), [design and estimates](docs/explanation/role-legs.md)). Next steps in order: `spike_cultivation_by_crop_diagnostic.py` (minutes; gives `R`), `compute_cultivation_by_crop.py` (hours), a `--crops coffee` smoke run, then the full sharded run.
 
 ## Open findings (from the cost-model work)
@@ -25,7 +25,7 @@ What is open and next. What shipped, what was tried and rejected, and why: the [
 
 ## Future work
 
-- **Product classes x role legs.** Role legs use the default class's cost factors. Combining both is 3 role legs x 6 classes = 18 journey computations instead of 4; do it after a full real run has sanity-checked the parameters. `CROP_PRODUCT_CLASSES` maps only 4 of 173 crops.
+- **Product classes x per-crop role legs.** All-crops role legs now run under all six classes (v1.0). The per-crop run still uses one class; `CROP_PRODUCT_CLASSES` maps only 4 of 173 crops.
 - **More than one representative point per country and role (K>1).** Spike first: K=1 vs K=5 on the ~20 largest countries, adopt only where distances move (the US, Russia, Brazil, Australia have medoids 400-3,200 km from the centroid).
 - **Nearest-match (earth mover's) within-country distance** as the lower bound next to the independent-pairing mean.
 - **A better processing proxy.** Non-residential built-up correlates strongly with population and includes retail and offices; an industrial food-processing proxy would be an upgrade.

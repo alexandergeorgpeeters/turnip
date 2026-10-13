@@ -169,7 +169,7 @@ def build_expanded_rows(countries_lookup, journeys_nested=None, cost_factors=Non
 # --- role-specific (cultivation / processing / consumption) legs ---
 
 ROLE_ID_COLUMNS = ["origin_iso2", "origin_iso3", "origin_role", "destination_iso2", "destination_iso3", "destination_role"]
-ROLE_WIDE_COLUMNS = ROLE_ID_COLUMNS + WIDE_COLUMNS[len(ID_COLUMNS):] + ["distance_source"]
+ROLE_WIDE_COLUMNS = ROLE_ID_COLUMNS + ["product_class"] + WIDE_COLUMNS[len(ID_COLUMNS):] + ["distance_source"]
 
 # Ordered role pairs in the output: the computed legs plus P->C (fertilizer:
 # processed, then used as an input to cultivation), which is C->P read backwards.
@@ -196,12 +196,16 @@ def within_country_journey(alpha_2, role_a, role_b, within, area_km2, cost_facto
     )
 
 
-def build_role_rows(countries_lookup, journeys_nested, within):
+def build_role_rows(countries_lookup, journeys_nested, within, product_class=None):
     """Long-format rows, one per (origin country, destination country, ordered
-    role pair in ROLE_OUTPUT_LEGS): between-country legs come from the role
-    journeys ("XX|role" keys - get_journey already looks a pair up in either
-    direction and reverses mode_sequence, which is exactly the P->C
-    transposition), same-country legs from the within-country table."""
+    role pair in ROLE_OUTPUT_LEGS) for ONE product class: between-country legs
+    come from the role journeys ("XX|role" keys - get_journey already looks a
+    pair up in either direction and reverses mode_sequence, which is exactly
+    the P->C transposition), same-country legs from the within-country table,
+    priced with that class's cost factors. product_class=None is the default
+    class."""
+    product_class = product_class or config.DEFAULT_PRODUCT_CLASS
+    cost_factors = config.PRODUCT_CLASSES[product_class]
     codes = sorted(countries_lookup)
     rows, missing = [], []
     for role_from, role_to in ROLE_OUTPUT_LEGS:
@@ -209,13 +213,13 @@ def build_role_rows(countries_lookup, journeys_nested, within):
             for destination in codes:
                 if origin == destination:
                     j, source = within_country_journey(
-                        origin, role_from, role_to, within, countries_lookup[origin]["area_km2"]
+                        origin, role_from, role_to, within, countries_lookup[origin]["area_km2"], cost_factors
                     )
                 else:
                     j = get_journey(journeys_nested, f"{origin}|{role_from}", f"{destination}|{role_to}")
                     source = "network"
                     if j is None:
-                        missing.append((origin, role_from, destination, role_to))
+                        missing.append((origin, role_from, destination, role_to, product_class))
                         j = JOURNEY_UNDECIDABLE_FIELDS
                 rows.append(
                     {
@@ -225,6 +229,7 @@ def build_role_rows(countries_lookup, journeys_nested, within):
                         "destination_iso2": destination,
                         "destination_iso3": countries_lookup[destination]["alpha_3"],
                         "destination_role": role_to,
+                        "product_class": product_class,
                         "journey_mode_sequence": j["mode_sequence"],
                         "journey_road_km": j["road_km"],
                         "journey_rail_km": j["rail_km"],
@@ -242,10 +247,12 @@ def build_role_rows(countries_lookup, journeys_nested, within):
     return rows, missing
 
 
-def write_role_outputs(rows):
+def write_role_outputs(rows, append=False):
+    """append=True adds one class's rows to an existing file (no header): the
+    1.45 M-row all-class file is written class by class instead of held whole."""
     config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     df = pd.DataFrame(rows, columns=ROLE_WIDE_COLUMNS)
-    df.to_csv(config.OUTPUT_ROLE_CSV, index=False)
+    df.to_csv(config.OUTPUT_ROLE_CSV, index=False, mode="a" if append else "w", header=not append)
     return df
 
 
