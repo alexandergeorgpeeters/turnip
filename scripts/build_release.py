@@ -50,6 +50,15 @@ def file_entry(path):
     return {"name": path.name, "bytes": path.stat().st_size, "sha256": sha256(path)}
 
 
+def relative_to_repo(path):
+    """Repo-relative path for the manifest: it is published, an absolute path would carry the user name."""
+    path = Path(path).resolve()
+    try:
+        return path.relative_to(REPO.resolve()).as_posix()
+    except ValueError:
+        return path.name
+
+
 def git(*args):
     return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
 
@@ -172,7 +181,7 @@ def main():
         "git_commit": git("rev-parse", "HEAD"),
         "git_tag_expected": f"v{v}",
         "params_fingerprint": config.DEFAULT_COST_PARAMS.fingerprint(),
-        "params_file": str(config.COST_PARAMS_FILE or config.COST_PARAMETERS_CSV),
+        "params_file": relative_to_repo(config.COST_PARAMS_FILE or config.COST_PARAMETERS_CSV),
         "cost_fingerprints": {c: journey.cost_factors_fingerprint(f) for c, f in config.PRODUCT_CLASSES.items()},
         "network_fingerprint": network,
         "python_version": platform.python_version(),
