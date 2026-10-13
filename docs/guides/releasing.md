@@ -57,7 +57,7 @@ python -m venv .venv && .venv/Scripts/activate
 pip install -r requirements-lock.txt && pip install -e .
 ```
 
-Then put the inputs where the tag expects them: unzip `inputs_v1.0.0.zip` into `data/external/` and, to skip the 10-12 minute graph build and every download, copy `private/combined_graph_cache_v1.0.0.pkl` to `data/raw/combined_graph_cache.pkl` (and the waterway geojson into `data/external/extracted/`). Without the private bundle the graph is rebuilt from `scgraph` and HydroRIVERS v1.0 (fixed editions), which is slower and depends on those downloads still existing.
+Then put the inputs where the tag expects them: unzip `inputs_v1.0.0.zip` into `data/external/` and, to skip the 10-12 minute graph build and every download, copy `private/combined_graph_cache.pkl` to `data/raw/combined_graph_cache.pkl` (and the waterway geojson into `data/external/extracted/`). Without the private bundle the graph is rebuilt from `scgraph` and HydroRIVERS v1.0 (fixed editions), which is slower and depends on those downloads still existing.
 
 Run the same command as the release, or a few origins only, and check against the released file:
 
