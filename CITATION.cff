@@ -1,6 +1,6 @@
 cff-version: 1.2.0
-message: "If you use the model code, cite it as below. If you use the results, cite the dataset (Zenodo, doi:10.5281/zenodo.24717011) listed under references."
-title: "TURNIP: Transport Using Rasters, Networks & Intermodal Pathfinding. Multi-modal transport distances and generalized costs between 246 countries"
+message: "If you use the model code, cite it as below. If you use the results, cite the dataset (Zenodo, doi:10.5281/zenodo.24717011; all versions: doi:10.5281/zenodo.24717010) listed under references."
+title: "TURNIP: Transport Using Rasters, Networks & Intermodal Pathfinding"
 type: software
 version: 1.1.0
 license: EUPL-1.2
@@ -9,6 +9,10 @@ authors:
   - family-names: Peeters
     given-names: Alexander
     orcid: "https://orcid.org/0009-0005-3571-8682"
+    affiliation: "Flanders Research Institute for Agriculture, Fisheries and Food (ILVO)"
+  - family-names: Van linden
+    given-names: Veerle
+    orcid: "https://orcid.org/0000-0002-2264-550X"
     affiliation: "Flanders Research Institute for Agriculture, Fisheries and Food (ILVO)"
 keywords:
   - transport
@@ -29,3 +33,6 @@ references:
       - family-names: Peeters
         given-names: Alexander
         orcid: "https://orcid.org/0009-0005-3571-8682"
+      - family-names: Van linden
+        given-names: Veerle
+        orcid: "https://orcid.org/0000-0002-2264-550X"

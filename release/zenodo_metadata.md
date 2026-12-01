@@ -7,9 +7,9 @@ Paste from here into the Zenodo upload form (zenodo.org -> New upload). Steps: [
 | Resource type | Dataset |
 | Title | TURNIP: multi-modal transport distances between 246 countries, by supply-chain role |
 | Version | 1.1.0 |
-| DOI (reserved) | 10.5281/zenodo.24717011 |
+| DOI | v1.1.0: 10.5281/zenodo.24717011; all versions (concept): 10.5281/zenodo.24717010. Next version: "New version" on this record |
 | Publication date | the day you publish |
-| Creators | Peeters, Alexander. ORCID: 0009-0005-3571-8682. Affiliation: Flanders Research Institute for Agriculture, Fisheries and Food (ILVO) |
+| Creators | Peeters, Alexander. ORCID: 0009-0005-3571-8682. Van linden, Veerle. ORCID: 0000-0002-2264-550X. Affiliation (both): Flanders Research Institute for Agriculture, Fisheries and Food (ILVO) |
 | Licence | Creative Commons Attribution 4.0 International (CC-BY-4.0) |
 | Keywords | TURNIP; transport; freight; life cycle assessment; food; multi-modal; supply chain; generalized cost; country pairs |
 | Languages | English |

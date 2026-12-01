@@ -4,7 +4,7 @@ title: "TURNIP: multi-modal transport distances between 246 countries, by supply
 
 <!-- Template: scripts/build_release.py fills the {{...}} fields and renders a PDF. Keep it at two pages. -->
 
-**Alexander Peeters** (ORCID 0009-0005-3571-8682), Flanders Research Institute for Agriculture, Fisheries and Food (ILVO). Version {{version}}, {{date}}. DOI {{doi}}. Licence CC BY 4.0. Model: **TURNIP** (Transport Using Rasters, Networks & Intermodal Pathfinding). Code: <https://github.com/alexandergeorgpeeters/turnip> (tag `v{{version}}`).
+**Alexander Peeters** (ORCID 0009-0005-3571-8682) and **Veerle Van linden** (ORCID 0000-0002-2264-550X), Flanders Research Institute for Agriculture, Fisheries and Food (ILVO). Version {{version}}, {{date}}. DOI {{doi}}. Licence CC BY 4.0. Model: **TURNIP** (Transport Using Rasters, Networks & Intermodal Pathfinding). Code: <https://github.com/alexandergeorgpeeters/turnip> (tag `v{{version}}`).
 
 ## 1. How to use the file
 
@@ -83,8 +83,8 @@ Full list: `docs/explanation/limitations.md`.
 
 **More.** Code, documentation, decision log and the steps to reproduce this version: <https://github.com/alexandergeorgpeeters/turnip/tree/v{{version}}>. Provenance (commit `{{commit}}`, parameter and network fingerprints, file hashes) is in `MANIFEST.json`.
 
-**Cite as:** Peeters, A. ({{year}}). *TURNIP: multi-modal transport distances between 246 countries, by supply-chain role* (v{{version}}) [Data set]. Zenodo. {{doi}}
+**Cite as:** Peeters, A., & Van linden, V. ({{year}}). *TURNIP: multi-modal transport distances between 246 countries, by supply-chain role* (v{{version}}) [Data set]. Zenodo. {{doi}}
 
-**Funding.** Funded by the European Union under grant agreement No 101182220 (FOODTURE). Views and opinions expressed are those of the author only and do not necessarily reflect those of the European Union, which cannot be held responsible for them.
+**Funding.** Funded by the European Union under grant agreement No 101182220 (FOODTURE). Views and opinions expressed are those of the authors only and do not necessarily reflect those of the European Union, which cannot be held responsible for them.
 
 **Data sources and attribution.** Contains information from OpenStreetMap, © OpenStreetMap contributors, available under the Open Database Licence (ODbL). Other sources: searoute/marnet sea lanes; NGA World Port Index; UN/LOCODE (UNECE); OurAirports; HydroRIVERS v1.0 (Lehner & Grill 2013); CROPGRIDS v1.08 (Tang et al. 2024, CC BY 4.0); GHS-POP R2023A and GHS-BUILT-S R2025A (European Commission, Joint Research Centre); Natural Earth; Golden Inland Waterways (Wang et al. 2020); Eurostat Comext (validation only).

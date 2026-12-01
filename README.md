@@ -2,7 +2,7 @@
 
 **Transport Using Rasters, Networks & Intermodal Pathfinding**
 
-[![Dataset DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24717011.svg)](https://doi.org/10.5281/zenodo.24717011)
+[![Dataset DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24717010.svg)](https://doi.org/10.5281/zenodo.24717010)
 
 How far does food travel between countries, and by what means: truck, train, ship, barge or plane? TURNIP answers that for every pair of 246 countries. For each pair it picks one realistic freight route and reports the kilometres travelled by each mode. Multiply those kilometres by emission factors and you have the transport part of a food life-cycle assessment (LCA).
 
@@ -12,7 +12,7 @@ How far does food travel between countries, and by what means: truck, train, shi
 
 ## The dataset
 
-The results are published on Zenodo: **[doi.org/10.5281/zenodo.24717011](https://doi.org/10.5281/zenodo.24717011)** (CC BY 4.0). You do not need this code to use them.
+The results are published on Zenodo: **[doi.org/10.5281/zenodo.24717010](https://doi.org/10.5281/zenodo.24717010)** (CC BY 4.0; this link always opens the latest version, v1.1.0 is [10.5281/zenodo.24717011](https://doi.org/10.5281/zenodo.24717011)). You do not need this code to use them.
 
 - **Every pair of 246 countries, in both directions, including journeys within one country.**
 - **Between supply-chain roles:** from where crops are grown, to where food is processed, to where people live. For example, "Brazilian farms -> Italian processing" or "Italian processing -> Canadian consumers".
@@ -56,18 +56,20 @@ What is planned next: [ROADMAP](ROADMAP.md). Coding agents start at [AGENTS.md](
 
 If you use the **results**, cite the dataset:
 
-> Peeters, A. (2026). *TURNIP: multi-modal transport distances between 246 countries, by supply-chain role* (v1.1.0) [Data set]. Zenodo. https://doi.org/10.5281/zenodo.24717011
+> Peeters, A., & Van linden, V. (2026). *TURNIP: multi-modal transport distances between 246 countries, by supply-chain role* (v1.1.0) [Data set]. Zenodo. https://doi.org/10.5281/zenodo.24717011
+
+To cite the dataset without a version, use the concept DOI https://doi.org/10.5281/zenodo.24717010 instead.
 
 If you use or adapt the **model code**, cite the software:
 
-> Peeters, A. (2026). *TURNIP: Transport Using Rasters, Networks & Intermodal Pathfinding* (v1.1.0) [Computer software]. https://github.com/alexandergeorgpeeters/turnip
+> Peeters, A., & Van linden, V. (2026). *TURNIP: Transport Using Rasters, Networks & Intermodal Pathfinding* (v1.1.0) [Computer software]. https://github.com/alexandergeorgpeeters/turnip
 
 <details>
 <summary>BibTeX</summary>
 
 ```bibtex
 @dataset{peeters_turnip_data_2026,
-  author    = {Peeters, Alexander},
+  author    = {Peeters, Alexander and Van linden, Veerle},
   title     = {{TURNIP}: multi-modal transport distances between 246 countries, by supply-chain role},
   version   = {1.1.0},
   year      = {2026},
@@ -77,7 +79,7 @@ If you use or adapt the **model code**, cite the software:
 }
 
 @software{peeters_turnip_code_2026,
-  author  = {Peeters, Alexander},
+  author  = {Peeters, Alexander and Van linden, Veerle},
   title   = {{TURNIP}: Transport Using Rasters, Networks \& Intermodal Pathfinding},
   version = {1.1.0},
   year    = {2026},
@@ -93,7 +95,7 @@ GitHub's "Cite this repository" button reads [CITATION.cff](CITATION.cff).
 
 Code and documentation: [EUPL-1.2](LICENSE). Results: CC BY 4.0.
 
-Funded by the European Union under grant agreement No 101182220 ([FOODTURE](https://cordis.europa.eu/project/id/101182220)). Views and opinions expressed are those of the author only and do not necessarily reflect those of the European Union, which cannot be held responsible for them.
+Funded by the European Union under grant agreement No 101182220 ([FOODTURE](https://cordis.europa.eu/project/id/101182220)). Views and opinions expressed are those of the authors only and do not necessarily reflect those of the European Union, which cannot be held responsible for them.
 
 Built on open data:
 - Road and rail: OpenStreetMap (© OpenStreetMap contributors, ODbL), via [`scgraph`](https://pypi.org/project/scgraph/).
