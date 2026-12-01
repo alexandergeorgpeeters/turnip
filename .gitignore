@@ -17,6 +17,7 @@ data/raw/*.meta.json
 data/raw/journeys_role_crop/
 data/raw/*.bak
 data/raw/old_checkpoints/
+data/raw/old_checkpoints_*/
 
 # Release bundles (results, input snapshot, private archive): attached to a GitHub Release, not committed
 data/release/

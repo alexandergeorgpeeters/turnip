@@ -82,9 +82,9 @@ Gitignoring a file does not remove it from earlier commits. Sweep of all 37 comm
 | Old result CSVs, up to 44 MB each | `data/output/*` | size only (pack is 76 MiB), not a licence issue |
 | Secrets, tokens, e-mail addresses in files; PDFs, spreadsheets, zips or rasters | none found | clean |
 
-**Cleanup option (recommended while the repository is private, and before tagging `v1.0.0`, because a rewrite changes every commit hash and a tag pins one):** `git filter-repo` removing the four paths above, replacing the lock-file path text, and a mailmap for the host-name author, then a force push. The cost is that all clones must be re-cloned. Not done: it needs your explicit go.
+**Done (2026-10-13, before `v1.0.0` was tagged):** the history was rewritten and force-pushed. The four paths, the lock-file path and the host-name commit are not in any reachable commit (checked 2026-12-01 with `git grep` over `git rev-list --all`). The old commits survive only as unreachable objects in older local clones; a push never sends them. If they were ever pushed to GitHub, ask GitHub support to purge cached views before going public. Commits authored as `alexanderpeeters` are merged under one name by `.mailmap` (no rewrite).
 
 ## Open before the repository goes public
 
 - Confirm the copyright holder in `CITATION.cff` and the README (done: Alexander Peeters, ILVO), and the open items in [data-licences](../reference/data-licences.md).
-- Decide on the history cleanup above.
+- History cleanup: done (above).
