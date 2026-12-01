@@ -5,7 +5,7 @@
 
 ## What a release is
 
-A **git tag** (`v1.0.0`, one commit, never moved) plus a **GitHub Release** page that carries what git should not: the result files, a snapshot of the downloaded inputs and a manifest. The tag freezes code, cost parameters and curated inputs; the release freezes the rest.
+A **git tag** (`v1.0.0`, one commit, never moved) plus a **GitHub Release** page that carries what git should not: the centroid result file, a snapshot of the downloaded inputs, the dataset README and the manifest. The role file is too large for a release asset; it lives only on Zenodo, and the release notes link the DOI. The tag freezes code, cost parameters and curated inputs; the release freezes the rest.
 
 | Ingredient | Where it is frozen |
 |---|---|
@@ -43,7 +43,7 @@ Never move or reuse a tag: a mistake in `v1.0.0` becomes `v1.0.1` or `v1.1.0`. E
    ```
    git tag -a v1.1.0 -m "TURNIP v1.1.0"
    git push origin main v1.1.0
-   gh release create v1.1.0 data/release/v1.1.0/*.gz data/release/v1.1.0/*.zip data/release/v1.1.0/README_v1.1.0.* data/release/v1.1.0/MANIFEST.json --title "TURNIP v1.1.0" --notes-file <notes>
+   gh release create v1.1.0 data/release/v1.1.0/transport_distances_by_class_v1.1.0.csv.gz data/release/v1.1.0/*.zip data/release/v1.1.0/README_v1.1.0.* data/release/v1.1.0/MANIFEST.json --title "TURNIP v1.1.0" --notes-file <notes>
    ```
    Never upload `private/`; copy it to ILVO storage under the version name.
 6. **Publish on Zenodo** (by hand): New upload -> Dataset; reserve the DOI first and rebuild with `--doi` (step 4). Upload `transport_distances_by_role_v<version>.csv.gz`, `README_v<version>.pdf`, `README_v<version>.md` and `MANIFEST.json`, and fill the form from [release/zenodo_metadata.md](../../release/zenodo_metadata.md). For the next version use "New version" on the same record, so all versions share one concept DOI.
