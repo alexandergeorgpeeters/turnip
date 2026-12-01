@@ -1,4 +1,6 @@
-# Documentation index
+# TURNIP documentation index
+
+TURNIP: Transport Using Rasters, Networks & Intermodal Pathfinding.
 
 > **What this is:** the map of all documentation, by what you want to do and by kind. Start at the repository [README](../README.md) for the overview; agents also read [AGENTS.md](../AGENTS.md).
 > Layout follows the four kinds of documentation (how-to, explanation, reference, decisions): a page is one kind, and links to the others instead of repeating them.

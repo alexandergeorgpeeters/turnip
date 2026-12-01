@@ -3,7 +3,7 @@
 Context for coding agents working in this repository. Humans: start at [README.md](README.md). Kept short on purpose - depth lives in [docs/](docs/README.md); open a doc only when the task needs it.
 
 ## What this is
-`transport` decides one realistic multi-modal journey (road, rail, sea, inland waterway, air) for every ordered pair of 246 countries, for food-LCA transport emissions. One cheapest-**cost** search over a unified graph; cost is a generalized cost in EUR per tonne (money + time value). Python >= 3.10, `scgraph` for graphs.
+**TURNIP** (Transport Using Rasters, Networks & Intermodal Pathfinding; Python package `transport`) decides one realistic multi-modal journey (road, rail, sea, inland waterway, air) for every ordered pair of 246 countries, for food-LCA transport emissions. One cheapest-**cost** search over a unified graph; cost is a generalized cost in EUR per tonne (money + time value). Python >= 3.10, `scgraph` for graphs.
 
 ## Commands
 ```

@@ -1,10 +1,10 @@
 cff-version: 1.2.0
 message: "If you use this model or its results, please cite it as below (and the release version you used)."
-title: "transport: multi-modal transport distances and generalized costs between 246 countries"
+title: "TURNIP: Transport Using Rasters, Networks & Intermodal Pathfinding. Multi-modal transport distances and generalized costs between 246 countries"
 type: software
 version: 1.1.0
 license: EUPL-1.2
-repository-code: "https://github.com/alexandergeorgpeeters/foodture_transport"
+repository-code: "https://github.com/alexandergeorgpeeters/turnip"
 authors:
   - family-names: Peeters
     given-names: Alexander

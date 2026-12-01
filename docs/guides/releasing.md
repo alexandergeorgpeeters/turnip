@@ -41,9 +41,9 @@ Never move or reuse a tag: a mistake in `v1.0.0` becomes `v1.0.1` or `v1.1.0`. E
 4. `python scripts/build_release.py --version 1.1.0 --doi 10.5281/zenodo.<n>` verifies and writes `data/release/v1.1.0/`, including the dataset README (Markdown, and a PDF when pandoc and Chrome/Edge are found). It fails, naming the cause, on a dirty tree, an incomplete checkpoint, a checkpoint written by another model version, or a fingerprint that is not the current one. A resumed run keeps the old sidecars, so after a version bump the checkpoints must be rebuilt (step 2), even if only postprocess changed. Reserve the DOI on Zenodo first (step 6); without `--doi` the README says "to be assigned".
 5. Tag and publish (outward-facing, so by hand):
    ```
-   git tag -a v1.0.0 -m "transport model v1.0.0"
-   git push origin main v1.0.0
-   gh release create v1.0.0 data/release/v1.0.0/*.gz data/release/v1.0.0/*.zip data/release/v1.0.0/MANIFEST.json --title "transport v1.0.0" --notes-file <notes>
+   git tag -a v1.1.0 -m "TURNIP v1.1.0"
+   git push origin main v1.1.0
+   gh release create v1.1.0 data/release/v1.1.0/*.gz data/release/v1.1.0/*.zip data/release/v1.1.0/README_v1.1.0.* data/release/v1.1.0/MANIFEST.json --title "TURNIP v1.1.0" --notes-file <notes>
    ```
    Never upload `private/`; copy it to ILVO storage under the version name.
 6. **Publish on Zenodo** (by hand): New upload -> Dataset; reserve the DOI first and rebuild with `--doi` (step 4). Upload `transport_distances_by_role_v<version>.csv.gz`, `README_v<version>.pdf`, `README_v<version>.md` and `MANIFEST.json`, and fill the form from [release/zenodo_metadata.md](../../release/zenodo_metadata.md). For the next version use "New version" on the same record, so all versions share one concept DOI.

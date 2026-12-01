@@ -4,7 +4,7 @@ Version rule and release steps: [docs/guides/releasing.md](docs/guides/releasing
 
 ## 1.1.0 - unreleased
 
-First public release (Zenodo, with the repository made public). Output numbers change for same-country role rows and a role pair is added, so MINOR.
+First public release (Zenodo, with the repository made public), under the name **TURNIP** (Transport Using Rasters, Networks & Intermodal Pathfinding); the GitHub repository becomes `turnip`. Output numbers change for same-country role rows and a role pair is added, so MINOR.
 
 **Results**
 - New role pair **processing -> processing** (two processing steps, e.g. cocoa grinding -> chocolate), within and between countries: `transport_distances_by_role.csv` goes from 4 to 5 role pairs, 1,815,480 rows (6 x 5 x 246^2). Between countries one journey per unordered pair, read either way (30,135 per class).

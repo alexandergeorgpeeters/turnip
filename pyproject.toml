@@ -4,6 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "transport"
+description = "TURNIP: Transport Using Rasters, Networks & Intermodal Pathfinding"
 dynamic = ["version"]
 requires-python = ">=3.10"
 

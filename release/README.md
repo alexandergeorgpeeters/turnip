@@ -1,10 +1,10 @@
 ---
-title: "Multi-modal transport distances between 246 countries, by supply-chain role (v{{version}})"
+title: "TURNIP: multi-modal transport distances between 246 countries, by supply-chain role (v{{version}})"
 ---
 
 <!-- Template: scripts/build_release.py fills the {{...}} fields and renders a PDF. Keep it at two pages. -->
 
-**Alexander Peeters** (ORCID 0009-0005-3571-8682), Flanders Research Institute for Agriculture, Fisheries and Food (ILVO). Version {{version}}, {{date}}. DOI {{doi}}. Licence CC BY 4.0. Code: <https://github.com/alexandergeorgpeeters/foodture_transport> (tag `v{{version}}`).
+**Alexander Peeters** (ORCID 0009-0005-3571-8682), Flanders Research Institute for Agriculture, Fisheries and Food (ILVO). Version {{version}}, {{date}}. DOI {{doi}}. Licence CC BY 4.0. Model: **TURNIP** (Transport Using Rasters, Networks & Intermodal Pathfinding). Code: <https://github.com/alexandergeorgpeeters/turnip> (tag `v{{version}}`).
 
 ## 1. How to use the file
 
@@ -56,10 +56,6 @@ leg = df.query("origin_iso2=='BR' and origin_role=='cultivation' and destination
                "and destination_role=='processing' and product_class=='slow_ambient'")
 ```
 
-```r
-df <- readr::read_csv("{{csv_name}}", na = "")
-```
-
 \newpage
 
 ## 2. Method in short
@@ -85,9 +81,9 @@ df <- readr::read_csv("{{csv_name}}", na = "")
 
 Full list: `docs/explanation/limitations.md`.
 
-**More.** Code, documentation, decision log and the steps to reproduce this version: <https://github.com/alexandergeorgpeeters/foodture_transport/tree/v{{version}}>. Provenance (commit `{{commit}}`, parameter and network fingerprints, file hashes) is in `MANIFEST.json`.
+**More.** Code, documentation, decision log and the steps to reproduce this version: <https://github.com/alexandergeorgpeeters/turnip/tree/v{{version}}>. Provenance (commit `{{commit}}`, parameter and network fingerprints, file hashes) is in `MANIFEST.json`.
 
-**Cite as:** Peeters, A. ({{year}}). *Multi-modal transport distances between 246 countries, by supply-chain role* (v{{version}}) [Data set]. Zenodo. {{doi}}
+**Cite as:** Peeters, A. ({{year}}). *TURNIP: multi-modal transport distances between 246 countries, by supply-chain role* (v{{version}}) [Data set]. Zenodo. {{doi}}
 
 **Funding.** Funded by the European Union under grant agreement No 101182220 (FOODTURE). Views and opinions expressed are those of the author only and do not necessarily reflect those of the European Union, which cannot be held responsible for them.
 

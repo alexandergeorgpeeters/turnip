@@ -1,6 +1,6 @@
-# transport
+# TURNIP
 
-For every pair of ISO 3166-1 countries, decides one realistic multi-modal **journey** - e.g. "France -> Brazil: 42 km road + 8,400 km sea + 15 km road" - for use in Foodture's food-LCA transport-emission calculations. It runs a single cheapest-*cost* search over one graph that combines real road, rail, sea, inland-waterway and air networks, instead of leaving mode selection to a downstream consumer.
+**TURNIP: Transport Using Rasters, Networks & Intermodal Pathfinding.** For every pair of ISO 3166-1 countries, TURNIP decides one realistic multi-modal **journey** - e.g. "France -> Brazil: 42 km road + 8,400 km sea + 15 km road" - for use in Foodture's food-LCA transport-emission calculations. It runs a single cheapest-*cost* search over one graph that combines real road, rail, sea, inland-waterway and air networks, instead of leaving mode selection to a downstream consumer.
 
 ![Journey of a coffee: grown in Brazil, processed in Italy, consumed in Canada](docs/figures/coffee_journey_br_it_ca.png)
 

@@ -8,7 +8,7 @@ from transport import config, data_sources
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Local webapp for the transport model")
+    parser = argparse.ArgumentParser(description="Local webapp for TURNIP")
     parser.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to serve your network (no authentication!)")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--no-browser", action="store_true")

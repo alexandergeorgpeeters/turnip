@@ -41,7 +41,7 @@ def default_role(index, n_stops):
 
 
 def create_app(state):
-    app = FastAPI(title="Transport model", docs_url="/api/docs", openapi_url="/api/openapi.json")
+    app = FastAPI(title="TURNIP", docs_url="/api/docs", openapi_url="/api/openapi.json")
     defaults = config.DEFAULT_COST_PARAMS
 
     def parse_params(payload):
