@@ -3,7 +3,7 @@ import json
 
 import pandas as pd
 
-from transport import config, postprocess
+from turnip import config, postprocess
 
 
 def test_self_distance_scales_with_area():

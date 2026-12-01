@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from transport import data_sources  # noqa: E402
+from turnip import data_sources  # noqa: E402
 
 CHUNK = 1 << 20
 USER_AGENT = "transport-model-fetch/1.0 (+https://github.com/)"

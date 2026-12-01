@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from transport import config, country_points
+from turnip import config, country_points
 
 ID_COLUMNS = [
     "origin_iso2",
@@ -344,7 +344,7 @@ def write_role_crop_outputs(countries_lookup, cultivation_by_crop, alias, within
     (distinct from a routed-but-unreachable "no_path") and is counted.
 
     Returns {"rows", "crops", "missing", "missing_examples"}."""
-    from transport import journey  # lazy: keeps this module free of the scgraph stack until a per-crop write
+    from turnip import journey  # lazy: keeps this module free of the scgraph stack until a per-crop write
 
     codes = sorted(countries_lookup)
     wanted = None if crops is None else set(crops)

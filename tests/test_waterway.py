@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from transport import waterway
+from turnip import waterway
 
 pytest.importorskip("geopandas")
 

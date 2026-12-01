@@ -18,7 +18,7 @@ A **git tag** (`v1.0.0`, one commit, never moved) plus a **GitHub Release** page
 
 ## The version rule
 
-`MAJOR.MINOR.PATCH`, one source: `__version__` in `src/transport/__init__.py` (`pyproject.toml` reads it).
+`MAJOR.MINOR.PATCH`, one source: `__version__` in `src/turnip/__init__.py` (`pyproject.toml` reads it).
 
 | Bump | When | Example |
 |---|---|---|

@@ -1,6 +1,6 @@
 import csv
 
-from transport import airports
+from turnip import airports
 
 FIELDNAMES = [
     "id", "ident", "type", "name", "latitude_deg", "longitude_deg", "elevation_ft",

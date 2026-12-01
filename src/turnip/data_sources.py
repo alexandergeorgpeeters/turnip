@@ -7,7 +7,7 @@ but the raster regeneration.
 """
 from dataclasses import dataclass
 
-from transport import config
+from turnip import config
 
 
 @dataclass(frozen=True)

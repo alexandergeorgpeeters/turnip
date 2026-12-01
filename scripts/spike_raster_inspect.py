@@ -25,7 +25,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
-from transport import country_list, rasters  # noqa: E402
+from turnip import country_list, rasters  # noqa: E402
 
 MIN_CELLS = 5
 AREA_CHECK = ["US", "RU", "CN", "BR", "AU", "CA", "IN", "ID", "FR", "GB", "NL", "NO", "IT", "JP", "CL", "EG", "GF", "RE", "MT", "SG", "HK", "PR", "PS"]

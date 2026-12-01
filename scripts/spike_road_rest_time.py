@@ -22,7 +22,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 import plot_product_class_comparison_figure as cmp_fig  # noqa: E402  (load_context)
 import plot_product_journey_figure as pjf  # noqa: E402  (route_leg)
-from transport import config, journey  # noqa: E402
+from turnip import config, journey  # noqa: E402
 
 
 def main(classes, pairs):

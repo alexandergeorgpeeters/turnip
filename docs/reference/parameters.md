@@ -1,6 +1,6 @@
 # Parameter index
 
-> **What this is:** the tunable constants of the model, in one table with meaning, unit and where they act. The cost parameters have their own registry, `data/params/cost_parameters.csv` (value, plausible range, unit, source); for everything else `src/transport/config.py` is the source of truth and carries the reasoning in comments. This page is the index.
+> **What this is:** the tunable constants of the model, in one table with meaning, unit and where they act. The cost parameters have their own registry, `data/params/cost_parameters.csv` (value, plausible range, unit, source); for everything else `src/turnip/config.py` is the source of truth and carries the reasoning in comments. This page is the index.
 > **Read this when:** you want to retune something and need to know what else it touches, and whether a cache or checkpoint goes stale.
 
 The webapp edits the cost parameters at run time without touching any file (`cost_model.CostParams`, validated; [webapp guide](../guides/webapp.md)); a value you like there is made permanent in `data/params/cost_parameters.csv`.

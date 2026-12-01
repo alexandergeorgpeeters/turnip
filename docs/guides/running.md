@@ -9,7 +9,7 @@
 python scripts/run_pipeline.py --stage all
 ```
 
-Or stage by stage (each stage is also runnable as `python -m transport.<module>`):
+Or stage by stage (each stage is also runnable as `python -m turnip.<module>`):
 
 ```
 python scripts/run_pipeline.py --stage country_list

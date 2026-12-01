@@ -11,7 +11,7 @@ _SPEC = importlib.util.spec_from_file_location("plot_product_journey_figure", _S
 fig = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(fig)  # matplotlib is imported lazily inside main()
 
-from transport import config  # noqa: E402
+from turnip import config  # noqa: E402
 
 _SPEC_CMP = importlib.util.spec_from_file_location(
     "plot_product_class_comparison_figure", _SCRIPTS / "plot_product_class_comparison_figure.py"

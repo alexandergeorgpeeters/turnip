@@ -33,7 +33,7 @@ Source: https://raw.githubusercontent.com/datasets/un-locode/master/data/code-li
 
 import csv
 
-from transport import config, geo
+from turnip import config, geo
 
 
 def parse_unlocode_coordinates(raw):
@@ -120,7 +120,7 @@ def load_inland_ports(waterway_geograph=None, existing_ports=None, snap_km=None,
     if snap_km is None:
         snap_km = config.INLAND_PORT_SNAP_KM
     if waterway_geograph is None:
-        from transport import network_graph
+        from turnip import network_graph
 
         waterway_geograph = network_graph.load_waterway_geograph()
 

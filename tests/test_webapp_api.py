@@ -7,7 +7,7 @@ pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
 from scgraph.geograph import GeoGraph  # noqa: E402
 
-from transport import config, journey, route_service  # noqa: E402
+from turnip import config, journey, route_service  # noqa: E402
 from webapp import app as app_module, labels, schema, state as state_module  # noqa: E402
 
 

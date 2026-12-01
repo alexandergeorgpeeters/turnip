@@ -37,7 +37,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 import plot_product_journey_figure as pjf  # noqa: E402  (route_leg and the drawing primitives)
 import plot_role_points_figure as base  # noqa: E402  (colour tokens, FIG_DIR)
-from transport import airports, config, country_list, country_points, inland_ports, journey, ports  # noqa: E402
+from turnip import airports, config, country_list, country_points, inland_ports, journey, ports  # noqa: E402
 
 # main_crs: projection shared by all six panels; land_boxes: lon/lat boxes the land is cut to before
 # projecting; *_labels: (dx, dy, ha) offsets in points from the stop / port marker.

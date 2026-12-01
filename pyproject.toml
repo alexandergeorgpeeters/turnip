@@ -3,13 +3,13 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "transport"
+name = "turnip"
 description = "TURNIP: Transport Using Rasters, Networks & Intermodal Pathfinding"
 dynamic = ["version"]
 requires-python = ">=3.10"
 
 [tool.setuptools.dynamic]
-version = {attr = "transport.__version__"}
+version = {attr = "turnip.__version__"}
 
 [tool.setuptools.packages.find]
 where = ["src"]

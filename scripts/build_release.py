@@ -13,7 +13,7 @@ to the current code, parameters and network, then writes data/release/v<version>
     private/                                         graph cache and the waterway geojson: NOT uploaded
 
 It refuses (non-zero exit, nothing written) when the git tree has uncommitted changes to tracked
-files, the version does not match transport.__version__, a checkpoint is incomplete, or a
+files, the version does not match turnip.__version__, a checkpoint is incomplete, or a
 checkpoint sidecar lacks, or disagrees with, the current cost / network fingerprint.
 """
 
@@ -32,8 +32,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
-import transport  # noqa: E402
-from transport import config, country_list, journey  # noqa: E402
+import turnip  # noqa: E402
+from turnip import config, country_list, journey  # noqa: E402
 
 REPO = Path(__file__).parents[1]
 PUBLIC_INPUTS = (config.WORLD_PORT_INDEX_JSON, config.OURAIRPORTS_CSV, config.UNLOCODE_CSV)
@@ -87,8 +87,8 @@ def check_checkpoint(jsonl_path, expected_pairs, cost_factors, network, errors):
                       f"{journey.cost_factors_fingerprint(cost_factors)}")
     if meta.get("network_fingerprint") != network:
         errors.append(f"{label}: network fingerprint missing or different from the current graph inputs")
-    if meta.get("model_version") != transport.__version__:
-        errors.append(f"{label}: built by model version {meta.get('model_version')}, code is {transport.__version__}")
+    if meta.get("model_version") != turnip.__version__:
+        errors.append(f"{label}: built by model version {meta.get('model_version')}, code is {turnip.__version__}")
 
 
 def summarize_csv(path, class_column="product_class"):
@@ -111,14 +111,14 @@ def gzip_copy(src, dst):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--version", required=True, help="e.g. 1.0.0 - must equal transport.__version__")
+    parser.add_argument("--version", required=True, help="e.g. 1.0.0 - must equal turnip.__version__")
     parser.add_argument("--out-dir", default=None, help="default data/release/v<version>")
     parser.add_argument("--doi", default=None, help="Zenodo DOI (reserve it first) for the dataset README")
     args = parser.parse_args()
     errors = []
 
-    if args.version != transport.__version__:
-        errors.append(f"--version {args.version} but transport.__version__ is {transport.__version__}")
+    if args.version != turnip.__version__:
+        errors.append(f"--version {args.version} but turnip.__version__ is {turnip.__version__}")
     dirty = git("status", "--porcelain", "--untracked-files=no")
     if dirty:
         errors.append("uncommitted changes to tracked files (commit first, the manifest records the commit):\n"
@@ -280,7 +280,7 @@ def render_pdf(md, pdf):
 
 def journey_role_pairs():
     """The ordered role pairs of the output (the computed legs plus P->C) - from postprocess."""
-    from transport import postprocess
+    from turnip import postprocess
 
     return postprocess.ROLE_OUTPUT_LEGS
 

@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from transport import airports, config, country_list, country_points, inland_ports, journey, ports, route_service  # noqa: E402
+from turnip import airports, config, country_list, country_points, inland_ports, journey, ports, route_service  # noqa: E402
 
 
 def parse_edit(text):

@@ -3,7 +3,7 @@
 import os
 import pathlib
 
-from transport import cost_model
+from turnip import cost_model
 
 REPO_ROOT = pathlib.Path(__file__).parents[2]
 DATA_DIR = REPO_ROOT / "data"

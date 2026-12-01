@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import validate_model  # noqa: E402  (live_service, load_lanes)
-from transport import config, cost_model, observed, optimization as opt, reference, validation  # noqa: E402
+from turnip import config, cost_model, observed, optimization as opt, reference, validation  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 CONSTRAINTS_CSV = config.PARAMS_DIR / "ordering_constraints.csv"

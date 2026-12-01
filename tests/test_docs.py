@@ -9,7 +9,7 @@ ROOT = Path(__file__).parents[1]
 DOC_FILES = [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "ROADMAP.md", *sorted((ROOT / "docs").rglob("*.md"))]
 
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
-CODE_PATH = re.compile(r"`((?:scripts|src/transport|tests|docs)/[A-Za-z0-9_./\-]+)`")
+CODE_PATH = re.compile(r"`((?:scripts|src/turnip|tests|docs)/[A-Za-z0-9_./\-]+)`")
 FENCE = re.compile(r"```.*?```", re.DOTALL)
 
 

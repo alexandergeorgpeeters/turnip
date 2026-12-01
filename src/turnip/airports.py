@@ -17,7 +17,7 @@ davidmegginson/ourairports-data (data/external/ourairports_airports.csv).
 
 import csv
 
-from transport import config, geo
+from turnip import config, geo
 
 HUB_TYPES = {"large_airport"}
 SPOKE_TYPES = {"medium_airport"}

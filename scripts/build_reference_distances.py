@@ -18,7 +18,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from transport import country_list, country_points, reference  # noqa: E402
+from turnip import country_list, country_points, reference  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKBOOK = ROOT / "data" / "validation" / "Feedprint" / "Transport_distances_PEFCR+Feedprint+AFP7.xlsx"

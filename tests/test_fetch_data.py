@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from transport import config, data_sources
+from turnip import config, data_sources
 
 _spec = importlib.util.spec_from_file_location("fetch_data", Path(__file__).parents[1] / "scripts" / "fetch_data.py")
 fetch_data = importlib.util.module_from_spec(_spec)

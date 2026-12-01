@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from transport import config, cost_model, optimization as opt
+from turnip import config, cost_model, optimization as opt
 
 CONSTRAINTS = [("money_per_tkm.sea", "money_per_tkm.road", True), ("transfer_hours.ferry_terminal", "transfer_hours.hub", True)]
 

@@ -34,7 +34,7 @@ import numpy as np
 REPO_ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from transport import config, country_list, country_points, geo, rasters  # noqa: E402
+from turnip import config, country_list, country_points, geo, rasters  # noqa: E402
 
 FIG_DIR = REPO_ROOT / "docs" / "figures"
 

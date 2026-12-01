@@ -1,6 +1,6 @@
 import numpy as np
 
-from transport import country_points, geo, rasters
+from turnip import country_points, geo, rasters
 
 ROWS = 40  # synthetic grids only need the top rows of the world grid (lat ~90..88)
 

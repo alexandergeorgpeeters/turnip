@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
 import geopy.distance  # noqa: E402
 
-from transport import config, journey, waterway  # noqa: E402
+from turnip import config, journey, waterway  # noqa: E402
 
 # Systems that are NOT Golden Inland Waterways (label, lat, lon): they pass the discharge filter
 # or the old UNECE/USACE lists but are not in Wang et al. 2020 SM Table 4 (decision 0020).

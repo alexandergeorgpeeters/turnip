@@ -1,4 +1,4 @@
-from transport import config, country_list
+from turnip import config, country_list
 
 
 def test_resolves_almost_all_iso_countries():

@@ -14,7 +14,7 @@ from collections import OrderedDict, deque
 
 import numpy as np
 
-from transport import config, cost_model, journey
+from turnip import config, cost_model, journey
 
 CHECK_TOLERANCE_EUR = 0.05  # journey totals are rounded to 0.01; a few rounded terms add up
 UNSCALED_EDGE_EUR_PER_KM = 1.0  # what an edge no mode scaled costs: its real km (scale_combined_graph, FastGraph.weights)
@@ -211,7 +211,7 @@ class RouteService:
         self._priced = OrderedDict()  # bundle key -> routing_engine.PricedGraph, or (scaled graph, origins with a tree)
         self._fast = None
         if engine == "fast":
-            from transport import routing_engine  # scipy is only needed by this engine
+            from turnip import routing_engine  # scipy is only needed by this engine
 
             self._routing_engine = routing_engine
             self._fast = routing_engine.FastGraph(combined_km, mode_ranges, hub_type_ranges)

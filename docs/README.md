@@ -35,4 +35,4 @@ TURNIP: Transport Using Rasters, Networks & Intermodal Pathfinding.
 
 ## Conventions
 
-Every page starts with a one-line purpose and "read this when". The cost parameters live in `data/params/cost_parameters.csv`, the other constants in `src/transport/config.py`; pages link to them and, where they must quote a measurement, say what it was measured on. `tests/test_docs.py` fails if a link or a referenced script/module path no longer exists.
+Every page starts with a one-line purpose and "read this when". The cost parameters live in `data/params/cost_parameters.csv`, the other constants in `src/turnip/config.py`; pages link to them and, where they must quote a measurement, say what it was measured on. `tests/test_docs.py` fails if a link or a referenced script/module path no longer exists.

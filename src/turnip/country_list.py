@@ -12,7 +12,7 @@ import json
 import pycountry
 from countryinfo import CountryInfo, CountryNotFoundError, all_countries
 
-from transport import config
+from turnip import config
 
 
 def _lookup_countryinfo(alpha_2):

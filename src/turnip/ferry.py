@@ -17,7 +17,7 @@ import csv
 import hashlib
 import heapq
 
-from transport import config, geo
+from turnip import config, geo
 
 REQUIRED_COLUMNS = ("id", "tier", "from_name", "from_lat", "from_lon", "to_name", "to_lat", "to_lon", "km")
 # A stated sailing km below this share of the great circle is a typo, not a shortcut.

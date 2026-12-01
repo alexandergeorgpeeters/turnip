@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
-from transport import airports, country_list, journey, ports  # noqa: E402
+from turnip import airports, country_list, journey, ports  # noqa: E402
 
 # Same pairs spot-checked earlier in the project (pre-algorithm-switch), so
 # results are directly comparable against known-good prior output.

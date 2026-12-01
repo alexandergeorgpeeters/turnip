@@ -4,7 +4,7 @@ import sys
 import threading
 import webbrowser
 
-from transport import config, data_sources
+from turnip import config, data_sources
 
 
 def main():

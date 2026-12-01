@@ -20,8 +20,8 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 
-from transport import journey
-from transport.cost_model import MODES  # one tuple for both engines: a mode added there is priced here
+from turnip import journey
+from turnip.cost_model import MODES  # one tuple for both engines: a mode added there is priced here
 
 _CONNECTOR = len(MODES)
 _NO_PREDECESSOR = -9999  # scipy's marker

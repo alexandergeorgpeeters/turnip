@@ -33,7 +33,7 @@ import geopy.distance
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
-from transport import config, waterway  # noqa: E402
+from turnip import config, waterway  # noqa: E402
 
 # (label, (lat, lon)) pairs on known commercial inland-waterway corridors -
 # not exact port coordinates, just "on/near the river".

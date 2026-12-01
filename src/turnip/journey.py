@@ -39,7 +39,7 @@ from geokdtree import GeoKDTree
 from scgraph.geograph import GeoGraph
 from tqdm import tqdm
 
-from transport import config, ferry, network_graph, waterway
+from turnip import config, ferry, network_graph, waterway
 
 _NOT_CONNECTED_MARKER = "not connected"
 
@@ -494,7 +494,7 @@ def load_or_build_km_graph(
     cached = None
     if use_cache and cache_path.exists():
         with open(cache_path, "rb") as f:
-            cached = pickle.load(f)
+            cached = _CacheUnpickler(f).load()
         if "hub_type_ranges" not in cached:
             cached = None  # pre-generalized-cost cache format - treat as a miss
         elif cached.get("network_fingerprint") != fingerprint:
@@ -522,6 +522,16 @@ def _network_fingerprint():
         "waterway": waterway.selection_fingerprint(),
         "ferry": ferry.fingerprint(),
     }
+
+
+class _CacheUnpickler(pickle.Unpickler):
+    """Reads caches written before the package was renamed transport -> turnip (v1.1.0):
+    their ModeRange / HubTypeRange tuples point at `transport.journey`."""
+
+    def find_class(self, module, name):
+        if module == "transport" or module.startswith("transport."):
+            module = "turnip" + module[len("transport"):]
+        return super().find_class(module, name)
 
 
 def _write_graph_cache(cache_path, combined_km, mode_ranges, component_of, hub_type_ranges, fingerprint):
@@ -1344,7 +1354,7 @@ def run_provenance():
     import sys
     from importlib import metadata
 
-    from transport import __version__
+    from turnip import __version__
 
     try:
         network = _network_fingerprint()

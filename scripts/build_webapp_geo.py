@@ -20,7 +20,7 @@ import geopandas as gpd  # noqa: E402
 import shapely  # noqa: E402
 from shapely.geometry import mapping  # noqa: E402
 
-from transport import config, country_list  # noqa: E402
+from turnip import config, country_list  # noqa: E402
 
 OUTPUT = config.REPO_ROOT / "webapp" / "static" / "data" / "countries.json"
 CODE_COLUMNS = ("SU_A3", "GU_A3", "ISO_A3", "ADM0_A3")  # most specific unit code first

@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
-from transport import config, country_list, country_points, rasters  # noqa: E402
+from turnip import config, country_list, country_points, rasters  # noqa: E402
 
 SCRIPT_START = time.time()
 

@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 from scgraph.geograph import GeoGraph
 
-from transport import config, ferry, journey, routing_engine, validation
+from turnip import config, ferry, journey, routing_engine, validation
 
 HEADER = "id,tier,sea,from_name,from_lat,from_lon,to_name,to_lat,to_lon,km,operators,note"
 

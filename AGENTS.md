@@ -3,7 +3,7 @@
 Context for coding agents working in this repository. Humans: start at [README.md](README.md). Kept short on purpose - depth lives in [docs/](docs/README.md); open a doc only when the task needs it.
 
 ## What this is
-**TURNIP** (Transport Using Rasters, Networks & Intermodal Pathfinding; Python package `transport`) decides one realistic multi-modal journey (road, rail, sea, inland waterway, air) for every ordered pair of 246 countries, for food-LCA transport emissions. One cheapest-**cost** search over a unified graph; cost is a generalized cost in EUR per tonne (money + time value). Python >= 3.10, `scgraph` for graphs.
+**TURNIP** (Transport Using Rasters, Networks & Intermodal Pathfinding; Python package `turnip`) decides one realistic multi-modal journey (road, rail, sea, inland waterway, air) for every ordered pair of 246 countries, for food-LCA transport emissions. One cheapest-**cost** search over a unified graph; cost is a generalized cost in EUR per tonne (money + time value). Python >= 3.10, `scgraph` for graphs.
 
 ## Commands
 ```
@@ -29,7 +29,7 @@ All stages, flags, resume and runtime: [docs/guides/running.md](docs/guides/runn
 - Cost-model changes make checkpoints (`data/raw/journeys_pairs_<class>.jsonl`) and committed outputs stale; say so in the summary rather than silently leaving them. A checkpoint records the cost fingerprint it was built with (`<name>.jsonl.meta.json`) and a resume with other numbers stops with an error; checkpoints older than that sidecar only warn.
 - On Windows, piped Python stdout is buffered (use `flush=True` in scripts); keep open file handles < 512.
 
-## Layout (`src/transport/`)
+## Layout (`src/turnip/`)
 | Module | Responsibility |
 |---|---|
 | `config.py` | All constants and file paths; loads the cost parameters from `data/params/cost_parameters.csv`; `PRODUCT_CLASSES` |

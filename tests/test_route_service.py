@@ -1,7 +1,7 @@
 import pytest
 from scgraph.geograph import GeoGraph
 
-from transport import config, cost_model, journey, route_service
+from turnip import config, cost_model, journey, route_service
 
 DEFAULTS = config.DEFAULT_COST_PARAMS
 SEA_HOLD = DEFAULTS.transfer_hours["sea_port"]

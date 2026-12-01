@@ -28,7 +28,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 import plot_product_class_comparison_figure as cmp_fig  # noqa: E402  (load_context)
 import plot_product_journey_figure as pjf  # noqa: E402  (route_leg)
-from transport import config, ferry, journey  # noqa: E402
+from turnip import config, ferry, journey  # noqa: E402
 
 DEFAULT_PAIRS = "GB-IE,IE-NL,IE-FR,NL-GB,FR-GB,DK-SE,SE-DE,MA-ES,ES-MA,TR-IT,TN-IT,GR-IT,IT-MT,NG-AE,DE-CN"
 # (label, terminal name at one end, terminal name at the other end): ferry crossings whose two ends a

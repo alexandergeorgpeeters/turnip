@@ -29,7 +29,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
-from transport import airports, config, country_list, country_points, geo, journey, ports, postprocess, rasters  # noqa: E402
+from turnip import airports, config, country_list, country_points, geo, journey, ports, postprocess, rasters  # noqa: E402
 
 SHOW = ["US", "RU", "CN", "BR", "AU", "CA", "IN", "ID", "JP", "CL", "NO", "IT", "EG", "FR", "DE", "ES", "MT", "SG", "MC", "GF", "RE"]
 CIRCUITY_COUNTRIES = ["US", "RU", "CN", "BR", "AU", "CA", "IN", "AR", "KZ", "DE", "FR", "ES", "TR", "MX", "ZA", "CD"]

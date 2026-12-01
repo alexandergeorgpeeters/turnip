@@ -38,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
 
 def _export_params_argument(argv):
-    """--params must reach transport.config before it is imported (it builds PRODUCT_CLASSES at
+    """--params must reach turnip.config before it is imported (it builds PRODUCT_CLASSES at
     import, here and again in every spawned worker), so it is read from argv and handed over as
     an environment variable, which the workers inherit."""
     for i, arg in enumerate(argv):
@@ -50,7 +50,7 @@ def _export_params_argument(argv):
 
 _export_params_argument(sys.argv[1:])
 
-from transport import airports, config, country_list, country_points, inland_ports, journey, ports, postprocess  # noqa: E402
+from turnip import airports, config, country_list, country_points, inland_ports, journey, ports, postprocess  # noqa: E402
 
 
 def run_country_list():
@@ -70,7 +70,7 @@ def run_points(use_cache):
     are committed and are all the journey stage needs."""
     import time
 
-    from transport import rasters
+    from turnip import rasters
 
     t = time.time()
     countries = country_list.load_countries()

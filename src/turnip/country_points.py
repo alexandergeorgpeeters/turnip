@@ -25,7 +25,7 @@ import csv
 
 import numpy as np
 
-from transport import config, geo, rasters
+from turnip import config, geo, rasters
 
 ROLE_POINTS_COLUMNS = ["alpha_2", "role", "lat", "lon", "n_cells", "total_weight", "source", "shift_km"]
 WITHIN_COLUMNS = ["alpha_2", "role_a", "role_b", "mean_gc_km", "se_km", "source"]

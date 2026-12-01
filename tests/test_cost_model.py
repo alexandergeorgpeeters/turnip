@@ -1,6 +1,6 @@
 import pytest
 
-from transport import config, cost_model
+from turnip import config, cost_model
 
 DEFAULTS = config.DEFAULT_COST_PARAMS
 

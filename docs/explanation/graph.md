@@ -13,8 +13,8 @@ requiring a curated "representative port per country" table.
 
 ## The networks and how they are merged
 
-**How the graph is built** (`src/transport/network_graph.py`,
-`src/transport/journey.py`):
+**How the graph is built** (`src/turnip/network_graph.py`,
+`src/turnip/journey.py`):
 - **Road**: `scgraph`'s `world_highways` geograph (real OSM road topology).
 - **Rail**: `scgraph`'s `world_railways` (real OSM rail topology, validated
   via `scripts/spike_rail_graph.py`: 787 real disconnected components, not

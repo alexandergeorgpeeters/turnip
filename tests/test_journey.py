@@ -3,8 +3,8 @@ import json
 import pytest
 from scgraph.geograph import GeoGraph
 
-import transport
-from transport import config, journey, network_graph
+import turnip
+from turnip import config, journey, network_graph
 
 
 def _line_graph(coords, edge_km):
@@ -233,7 +233,7 @@ def test_write_run_stats_writes_expected_fields(tmp_path, monkeypatch):
     assert stats["workers"] == 4
     assert stats["total_pairs_in_checkpoint"] == 2  # de-duplicated (from, to) key count
     assert "completed_at" in stats
-    assert stats["model_version"] == transport.__version__
+    assert stats["model_version"] == turnip.__version__
     assert "network_fingerprint" in stats and "scgraph_version" in stats
 
 
@@ -1382,3 +1382,13 @@ def test_compute_all_journeys_will_not_resume_a_checkpoint_priced_with_other_num
     with pytest.raises(RuntimeError, match="cost fingerprint"):
         run({**_IDENTITY_COST_FACTORS, "road": 2.0})
     assert len(jsonl_path.read_text(encoding="utf-8").splitlines()) == 1  # nothing was appended
+
+
+def test_graph_cache_written_under_old_package_name_still_loads():
+    import io
+    import pickle
+
+    obj = {"mode_ranges": [journey.ModeRange(0, 3, "road")], "hub_type_ranges": [journey.HubTypeRange(3, 4, "hub")]}
+    old = pickle.dumps(obj, protocol=0).replace(b"turnip.journey", b"transport.journey")
+    assert b"transport.journey" in old
+    assert journey._CacheUnpickler(io.BytesIO(old)).load() == obj

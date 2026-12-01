@@ -32,7 +32,7 @@ import json
 import geopy.distance
 import pycountry
 
-from transport import config, geo
+from turnip import config, geo
 
 PRIMARY_PORT_SIZES = {"Major", "Minor"}
 SECONDARY_PORT_SIZES = {"Small"}
@@ -138,7 +138,7 @@ def load_ports(
     provided.
     """
     if countries is None:
-        from transport import country_list
+        from turnip import country_list
 
         countries = country_list.load_countries()
     countries_by_alpha2 = {c["alpha_2"]: c for c in countries}

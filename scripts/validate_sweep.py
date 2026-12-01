@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import validate_model  # noqa: E402  (load_lanes, live_service)
-from transport import config, observed, validation  # noqa: E402
+from turnip import config, observed, validation  # noqa: E402
 
 
 def parse_grid(specs):

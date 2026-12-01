@@ -33,7 +33,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 import numpy as np  # noqa: E402
 
 import plot_product_class_comparison_figure as cmp_fig  # noqa: E402  (load_context)
-from transport import config, country_points, journey  # noqa: E402
+from turnip import config, country_points, journey  # noqa: E402
 
 MOTIVATING_ORIGINS = ["GE", "AO", "KG", "GN", "ML", "CF", "IS", "AE"]
 DESTINATIONS = ["BE", "US", "CN"]

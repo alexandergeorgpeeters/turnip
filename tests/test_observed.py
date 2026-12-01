@@ -3,7 +3,7 @@ import zipfile
 import pandas as pd
 import pytest
 
-from transport import observed
+from turnip import observed
 
 
 def _write_zip(path, rows):

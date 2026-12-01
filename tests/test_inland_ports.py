@@ -1,4 +1,4 @@
-from transport import inland_ports
+from turnip import inland_ports
 
 UNLOCODE_HEADER = "Change,Country,Location,Name,NameWoDiacritics,Subdivision,Status,Function,Date,IATA,Coordinates,Remarks"
 

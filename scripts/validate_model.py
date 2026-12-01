@@ -32,7 +32,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from transport import config, observed, validation  # noqa: E402
+from turnip import config, observed, validation  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 LANES_CSV = observed.VALIDATION_DIR / "observed_lanes.csv"
@@ -64,7 +64,7 @@ def live_service():
     """The webapp's RouteService on the cached real graph, plus role points and areas."""
     from tqdm import tqdm
 
-    from transport import airports, country_list, country_points, inland_ports, journey, ports, route_service
+    from turnip import airports, country_list, country_points, inland_ports, journey, ports, route_service
 
     countries = country_list.load_countries()
     port_list = ports.load_ports(countries=countries)

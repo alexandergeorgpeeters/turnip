@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
-from transport import airports, journey, ports  # noqa: E402
+from turnip import airports, journey, ports  # noqa: E402
 
 # (label, lat, lon) - real country centroids from country_list.csv, plus a
 # couple of specific well-known city points for readability.

@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from scgraph.geograph import GeoGraph
 
-from transport import config, journey, routing_engine
+from turnip import config, journey, routing_engine
 
 
 def _every_edge_kind():

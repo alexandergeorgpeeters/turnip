@@ -27,4 +27,4 @@ Headline error 0.80 (mode choice 0.41, geometry 0.39, floor 0.38); sea-only rows
 Domestic rows compare a point-to-point distance with an average and are not a fair target; do not fit them. Optimising on this score must keep Comext as a guardrail (A and B lose on this score while winning on Comext).
 
 ## Links
-[validation](../explanation/validation.md), `src/transport/reference.py`, `scripts/validate_reference.py`, [0019](0019-validation-against-comext.md)
+[validation](../explanation/validation.md), `src/turnip/reference.py`, `scripts/validate_reference.py`, [0019](0019-validation-against-comext.md)

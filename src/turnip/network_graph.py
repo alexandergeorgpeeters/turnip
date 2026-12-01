@@ -13,7 +13,7 @@ import copy
 import numpy as np
 from scgraph.geograph import GeoGraph
 
-from transport import config, geo
+from turnip import config, geo
 
 
 def load_sea_geograph():
@@ -43,7 +43,7 @@ def load_waterway_geograph(use_cache=True):
     load_{sea,road,rail,waterway}_geograph stay symmetric; the heavy
     geopandas import lives in waterway.py, not at this module's import time
     (requirements.txt doesn't include it - see requirements-raster.txt)."""
-    from transport import waterway
+    from turnip import waterway
 
     return waterway.build_waterway_geograph(use_cache=use_cache)
 

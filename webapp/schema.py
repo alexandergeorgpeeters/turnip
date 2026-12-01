@@ -3,7 +3,7 @@ units, validity limits and plain-language help. The default VALUES are never rep
 here - they come from config.DEFAULT_COST_PARAMS - and neither are the plausible
 ranges: `low`/`high` come from the registry (config.COST_PARAM_META), None where the
 registry has none yet. `min`/`max` are the wide limits of what the input accepts."""
-from transport import config
+from turnip import config
 
 MODE_LABELS = {"road": "Road", "rail": "Rail", "sea": "Sea", "air": "Air", "waterway": "Inland waterway", "ferry": "Ro-Ro ferry"}
 HUB_LABELS = {"sea_port": "Seaport", "hub": "Airport or inland port", "ferry_terminal": "Ferry terminal"}

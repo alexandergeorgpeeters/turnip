@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import validate_model  # noqa: E402  (live_service)
-from transport import config, observed, reference, validation  # noqa: E402
+from turnip import config, observed, reference, validation  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORT_CSV = observed.VALIDATION_DIR / "reference_last_report.csv"

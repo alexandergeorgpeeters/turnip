@@ -1,6 +1,6 @@
 import pytest
 
-from transport import config, cost_model, journey
+from turnip import config, cost_model, journey
 
 
 def test_every_product_class_has_all_six_modes_and_transfer_fee():

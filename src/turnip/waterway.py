@@ -31,7 +31,7 @@ import csv
 import hashlib
 import zipfile
 
-from transport import config
+from turnip import config
 
 
 def ensure_extracted():

@@ -1,7 +1,7 @@
 """Display names for the hubs a route passes through."""
 import numpy as np
 
-from transport import geo
+from turnip import geo
 
 LABEL_MAX_KM = 30.0
 _SMALL_WORDS = {"de", "da", "do", "dos", "das", "del", "of", "the", "la", "le", "el", "y", "and"}
