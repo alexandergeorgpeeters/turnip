@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use this model or its results, please cite it as below (and the release version you used)."
+message: "If you use the model code, cite it as below. If you use the results, cite the dataset (Zenodo, doi:10.5281/zenodo.24717011) listed under references."
 title: "TURNIP: Transport Using Rasters, Networks & Intermodal Pathfinding. Multi-modal transport distances and generalized costs between 246 countries"
 type: software
 version: 1.1.0
@@ -16,3 +16,16 @@ keywords:
   - food
   - multi-modal
   - generalized cost
+references:
+  - type: data
+    title: "TURNIP: multi-modal transport distances between 246 countries, by supply-chain role"
+    version: 1.1.0
+    doi: 10.5281/zenodo.24717011
+    url: "https://doi.org/10.5281/zenodo.24717011"
+    publisher:
+      name: Zenodo
+    license: CC-BY-4.0
+    authors:
+      - family-names: Peeters
+        given-names: Alexander
+        orcid: "https://orcid.org/0009-0005-3571-8682"

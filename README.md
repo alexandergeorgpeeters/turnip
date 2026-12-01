@@ -1,74 +1,108 @@
 # TURNIP
 
-**TURNIP: Transport Using Rasters, Networks & Intermodal Pathfinding.** For every pair of ISO 3166-1 countries, TURNIP decides one realistic multi-modal **journey** - e.g. "France -> Brazil: 42 km road + 8,400 km sea + 15 km road" - for use in Foodture's food-LCA transport-emission calculations. It runs a single cheapest-*cost* search over one graph that combines real road, rail, sea, inland-waterway and air networks, instead of leaving mode selection to a downstream consumer.
+**Transport Using Rasters, Networks & Intermodal Pathfinding**
+
+[![Dataset DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24717011.svg)](https://doi.org/10.5281/zenodo.24717011)
+
+How far does food travel between countries, and by what means: truck, train, ship, barge or plane? TURNIP answers that for every pair of 246 countries. For each pair it picks one realistic freight route and reports the kilometres travelled by each mode. Multiply those kilometres by emission factors and you have the transport part of a food life-cycle assessment (LCA).
 
 ![Journey of a coffee: grown in Brazil, processed in Italy, consumed in Canada](docs/figures/coffee_journey_br_it_ca.png)
 
-*A coffee grown in Brazil, processed in Italy, consumed in Canada: the route the pipeline decides for each leg. More in [worked examples](docs/explanation/worked-examples.md).*
+*Coffee grown in Brazil, roasted in Italy and drunk in Canada. Farm to roaster: 1,309 km by road and 9,572 km by sea. Roaster to consumer: 461 km by road and 9,131 km by sea. More in the [worked examples](docs/explanation/worked-examples.md).*
 
-## What you get
+## The dataset
 
-`data/output/transport_distances_by_class.csv`: one row per ordered country pair and product class, with the mode sequence, km per mode, total km, and a generalized cost in EUR per tonne:
+The results are published on Zenodo: **[doi.org/10.5281/zenodo.24717011](https://doi.org/10.5281/zenodo.24717011)** (CC BY 4.0). You do not need this code to use them.
 
-```
-origin_iso2,...,destination_iso2,...,product_class,journey_mode_sequence,journey_road_km,...,journey_total_km,journey_total_cost_eur_per_tonne
-AD,...,AE,...,slow_ambient,"road,sea,rail",209.8,...,7905.4,336.86
-```
+- **Every pair of 246 countries, in both directions, including journeys within one country.**
+- **Between supply-chain roles:** from where crops are grown, to where food is processed, to where people live. For example, "Brazilian farms -> Italian processing" or "Italian processing -> Canadian consumers".
+- **For six kinds of product.** Grain can wait for a ship; cut flowers cannot. The classes combine three levels of urgency (slow, medium, fast) with ambient or refrigerated transport.
+- **Per journey:** the modes in order (e.g. road, sea, road) and the km on each.
 
-Also role-specific legs (cultivation, processing, consumption points derived from rasters instead of country centroids) and an optional per-crop extension. All files and columns: [outputs reference](docs/reference/outputs.md).
+The two-page README that comes with the dataset explains the columns and the common pitfalls.
 
-## How it works, in six lines
+## How it works
 
-1. **One graph.** Road, rail, sea, waterway and air networks are merged into one graph, connected only at real ports and airports, so port choice *emerges* from the search. [graph](docs/explanation/graph.md)
-2. **Cost, not distance.** Every edge costs `km x [money per km + value of time / speed]`, plus a transfer fee at each mode change; slow, medium and fast, ambient or refrigerated cargo each get their own weights (6 product classes). [cost model](docs/explanation/generalized-cost.md)
-3. **Realism rules.** Road rest time after 12 h of driving, a per-flight cost for air, no Northern Sea Route, no arbitrary small-port choice. [decisions](docs/decisions/README.md)
-4. **Fast enough to rerun.** One shortest-path tree per origin, a shared cached graph, parallel by origin country: minutes for the centroid matrix. [routing](docs/explanation/routing.md), [running](docs/guides/running.md)
-5. **Role points.** Cultivation, processing and consumption rarely sit at a country's centroid; representative points come from harvested-area, built-up and population rasters. [role legs](docs/explanation/role-legs.md)
-6. **Honest about limits.** [limitations](docs/explanation/limitations.md), [ROADMAP](ROADMAP.md).
+**One network of all transport modes.** Road and rail (OpenStreetMap), sea lanes, the main inland waterways, ferry links and air routes are joined into a single network. The modes connect only where goods really change mode: at seaports, river ports and airports. [More](docs/explanation/graph.md)
 
-## Quick start
+**Realistic start and end points.** A country's geographic centre is often far from its farms, factories or cities. TURNIP therefore picks one representative point per country for each role, from global maps:
+- cultivation: harvested area of crops
+- processing: built-up industrial and commercial surface
+- consumption: population
 
-```
-python -m venv .venv
-.venv/Scripts/activate      # or source .venv/bin/activate
-pip install -r requirements-lock.txt
-pip install -e .
-python -m pytest -q
-python scripts/run_pipeline.py --stage journey --product-class all --workers 4   # long; resumable, live progress bar
-python scripts/run_pipeline.py --stage postprocess --product-class all
-```
+[More](docs/explanation/role-legs.md)
 
-Input data to download first: [setup guide](docs/guides/setup.md) (`python scripts/fetch_data.py` fetches it). Every stage, flag and runtime: [running guide](docs/guides/running.md).
+**The least-cost route.** The route is the cheapest path through that network. Cost includes money and time: a slow ship is cheap, a plane is fast but expensive, and urgent or perishable goods put a higher value on time. Mode and port choice therefore follow from one search; they are not fixed in advance. A few rules keep routes realistic, for example truck drivers' rest and a fixed cost per flight. [More](docs/explanation/generalized-cost.md)
 
-**Look at a route, change the parameters:** a local webapp (map, three-country route bar, every cost parameter editable with instant recalculation):
+**Checked against real trade.** For EU imports, the mode TURNIP predicts matches the main mode recorded in Eurostat trade statistics for 90% of tonnes. [How it is checked](docs/explanation/validation.md) and [known limitations](docs/explanation/limitations.md).
 
-```
-pip install -r requirements-web.txt
-pip install -e .
-python scripts/fetch_data.py
-python -m webapp
-```
+## For modellers and developers
 
-Details and how to share it: [webapp guide](docs/guides/webapp.md).
+TURNIP is a Python package (`turnip`). Start here:
 
-## Documentation
-
-Full index: [docs/README.md](docs/README.md). Agents: [AGENTS.md](AGENTS.md).
-
-| | |
+| I want to... | Go to |
 |---|---|
-| **Guides** | [setup](docs/guides/setup.md), [running](docs/guides/running.md), [webapp](docs/guides/webapp.md) |
-| **Explanation** | [graph](docs/explanation/graph.md), [routing](docs/explanation/routing.md), [cost model](docs/explanation/generalized-cost.md), [role legs](docs/explanation/role-legs.md), [worked examples](docs/explanation/worked-examples.md), [limitations](docs/explanation/limitations.md) |
-| **Reference** | [outputs](docs/reference/outputs.md), [parameters](docs/reference/parameters.md), [scripts](docs/reference/scripts.md) |
-| **Why it is the way it is** | [decision log](docs/decisions/README.md) (includes what was tried and rejected) |
-| **What is next** | [ROADMAP](ROADMAP.md) |
+| Install it and get the input data | [setup guide](docs/guides/setup.md) |
+| Rerun the model, or rerun it with other parameters | [running guide](docs/guides/running.md), [parameters](docs/reference/parameters.md) |
+| Look at single routes on a map and change costs interactively | [webapp guide](docs/guides/webapp.md) |
+| Understand the output files | [outputs reference](docs/reference/outputs.md) |
+| Know why something is the way it is | [decision log](docs/decisions/README.md) |
+| See every document | [documentation index](docs/README.md) |
+| Rebuild a released version | [releasing guide](docs/guides/releasing.md), [CHANGELOG](CHANGELOG.md) |
 
-## Data sources
+What is planned next: [ROADMAP](ROADMAP.md). Coding agents start at [AGENTS.md](AGENTS.md).
 
-Road, rail and maritime networks: [`scgraph`](https://pypi.org/project/scgraph/) (OpenStreetMap, marnet). Ports: NGA World Port Index; inland ports: UN/LOCODE (UNECE). Airports: OurAirports. Rivers: HydroRIVERS v1.0. Cropland: CROPGRIDS v1.08 (Tang et al. 2024, CC BY 4.0). Population and non-residential built-up surface: GHS-POP R2023A and EMC/GHS-BUILT-S R2025A - European Commission, Joint Research Centre, reuse authorised with source acknowledgement. Boundaries: Natural Earth. Countries: `pycountry`, `countryinfo`. Download locations and licences: [setup guide](docs/guides/setup.md); what may be redistributed: [data licences](docs/reference/data-licences.md).
+## How to cite
 
-## Licence and citation
+If you use the **results**, cite the dataset:
 
-Funded by the European Union under grant agreement No 101182220 ([FOODTURE](https://cordis.europa.eu/project/id/101182220)).
+> Peeters, A. (2026). *TURNIP: multi-modal transport distances between 246 countries, by supply-chain role* (v1.1.0) [Data set]. Zenodo. https://doi.org/10.5281/zenodo.24717011
 
-Code and documentation: [EUPL-1.2](LICENSE). Result files of a release: CC BY 4.0. Please cite the release version you used; [CITATION.cff](CITATION.cff) has the details (GitHub shows it under "Cite this repository"). Releases and how to recalculate one: [releasing](docs/guides/releasing.md), [CHANGELOG](CHANGELOG.md).
+If you use or adapt the **model code**, cite the software:
+
+> Peeters, A. (2026). *TURNIP: Transport Using Rasters, Networks & Intermodal Pathfinding* (v1.1.0) [Computer software]. https://github.com/alexandergeorgpeeters/turnip
+
+<details>
+<summary>BibTeX</summary>
+
+```bibtex
+@dataset{peeters_turnip_data_2026,
+  author    = {Peeters, Alexander},
+  title     = {{TURNIP}: multi-modal transport distances between 246 countries, by supply-chain role},
+  version   = {1.1.0},
+  year      = {2026},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.24717011},
+  url       = {https://doi.org/10.5281/zenodo.24717011}
+}
+
+@software{peeters_turnip_code_2026,
+  author  = {Peeters, Alexander},
+  title   = {{TURNIP}: Transport Using Rasters, Networks \& Intermodal Pathfinding},
+  version = {1.1.0},
+  year    = {2026},
+  url     = {https://github.com/alexandergeorgpeeters/turnip}
+}
+```
+
+</details>
+
+GitHub's "Cite this repository" button reads [CITATION.cff](CITATION.cff).
+
+## Licence, funding and data sources
+
+Code and documentation: [EUPL-1.2](LICENSE). Results: CC BY 4.0.
+
+Funded by the European Union under grant agreement No 101182220 ([FOODTURE](https://cordis.europa.eu/project/id/101182220)). Views and opinions expressed are those of the author only and do not necessarily reflect those of the European Union, which cannot be held responsible for them.
+
+Built on open data:
+- Road and rail: OpenStreetMap (© OpenStreetMap contributors, ODbL), via [`scgraph`](https://pypi.org/project/scgraph/).
+- Sea lanes: marnet.
+- Ports: NGA World Port Index and UN/LOCODE (UNECE).
+- Airports: OurAirports.
+- Rivers: HydroRIVERS.
+- Cropland: CROPGRIDS (Tang et al. 2024).
+- Population and built-up surface: GHS-POP and GHS-BUILT-S (European Commission, Joint Research Centre).
+- Boundaries: Natural Earth.
+
+Full list and licences: [data licences](docs/reference/data-licences.md).
