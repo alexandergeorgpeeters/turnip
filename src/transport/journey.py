@@ -1042,9 +1042,11 @@ def role_leg_pairs(points, legs=None):
     """Ordered (origin_point, destination_point) pairs for each (role_from,
     role_to) leg in `legs` (default config.ROLE_LEGS), across DIFFERENT
     countries only - a leg inside one country is not routed on the network but
-    taken from the within-country table. Origins of a leg (and, across legs,
-    the same origin point) are contiguous, so _group_pairs_by_origin builds one
-    task, hence one shortest-path tree, per origin point."""
+    taken from the within-country table. A same-role leg (P->P) keeps one
+    direction only (a["country"] < b["country"]): the graph is undirected and
+    postprocess.get_journey reads the pair either way. Origins of a leg (and,
+    across legs, the same origin point) are contiguous, so _group_pairs_by_origin
+    builds one task, hence one shortest-path tree, per origin point."""
     legs = config.ROLE_LEGS if legs is None else legs
     by_role = {}
     for p in points:
@@ -1054,8 +1056,17 @@ def role_leg_pairs(points, legs=None):
         for role_from, role_to in legs
         for a in by_role.get(role_from, [])
         for b in by_role.get(role_to, [])
-        if a["country"] != b["country"]
+        if (a["country"] < b["country"] if role_from == role_to else a["country"] != b["country"])
     ]
+
+
+def expected_role_pair_count(n_countries, legs=None):
+    """Number of between-country journeys role_leg_pairs yields for
+    n_countries countries with one point per role: n(n-1) per leg between two
+    different roles, n(n-1)/2 per same-role leg."""
+    legs = config.ROLE_LEGS if legs is None else legs
+    n = n_countries
+    return sum(n * (n - 1) // 2 if a == b else n * (n - 1) for a, b in legs)
 
 
 def replace_unroutable_points(points, countries, combined, mode_ranges, road_kdtree, component_of):

@@ -4,4 +4,4 @@ Version rule (docs/guides/releasing.md): MAJOR when the method changes, MINOR wh
 changes, PATCH when results are identical. pyproject.toml reads this value.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"

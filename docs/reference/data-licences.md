@@ -14,6 +14,8 @@ Rule used: where a licence or redistribution term could not be confirmed, the fi
 | Code, docs (`LICENSE`) | EUPL-1.2 | keep notices and attribution; a redistributed modified version stays under EUPL or a compatible licence |
 | Result files of a release | CC BY 4.0 | credit the source; the citation request is in `CITATION.cff` and the README |
 
+The km in the result files are a *Produced Work* of OpenStreetMap-derived networks (ODbL section 4.3): it may carry its own licence (CC BY 4.0 here), but must show the notice "Contains information from OpenStreetMap, © OpenStreetMap contributors, available under the ODbL". The dataset README (`release/README.md`) and the Zenodo description carry it. The networks themselves (the graph cache) are a Derivative Database and stay private.
+
 ## Third-party inputs
 
 | Input | What we found | In git | In the public release |

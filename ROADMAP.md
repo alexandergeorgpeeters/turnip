@@ -5,41 +5,12 @@ What is open and next. What shipped, what was tried and rejected, and why: the [
 ## Status
 
 - **Shipped:** the unified graph and generalized cost model (six product classes), road rest time, air per-flight cost, role points from rasters, minutes-scale runs, the point snap onto the road network and hub connector caps ([0016](docs/decisions/0016-point-snap-and-connector-caps.md)), the navigable-river whitelist ([0017](docs/decisions/0017-navigable-river-whitelist.md)), now exactly the 34 Golden Inland Waterways ([0020](docs/decisions/0020-golden-inland-waterways.md)), and the Ro-Ro ferry mode ([0021](docs/decisions/0021-ro-ro-ferry-mode.md)). Centroid coverage: Canada (498 km from a road) enters at a sea node 164 km away, an unrealistic centroid route; its role points route properly.
-- **Outputs are current (v1.0, run of 2026-10-13):** `data/output/transport_distances_by_class.csv` is committed; the role file (six classes, 1,452,384 rows) ships with the release ([releasing](docs/guides/releasing.md), [outputs](docs/reference/outputs.md)). Scores of that run: Comext 89.9% of tonnes (holdout 87.5%), corridors 13/21, reference mode-choice error 0.56 and geometry 0.39.
+- **Outputs of v1.0 (run of 2026-10-13; v1.1.0 is built, its run pending):** `data/output/transport_distances_by_class.csv` is committed; the role file (six classes, 1,452,384 rows) ships with the release ([releasing](docs/guides/releasing.md), [outputs](docs/reference/outputs.md)). Scores of that run: Comext 89.9% of tonnes (holdout 87.5%), corridors 13/21, reference mode-choice error 0.56 and geometry 0.39.
 - **Built, never run on real data:** per-crop cultivation (173 crops x 246 countries), all three phases ([decision 0014](docs/decisions/0014-per-crop-cultivation.md), [design and estimates](docs/explanation/role-legs.md)). Next steps in order: `spike_cultivation_by_crop_diagnostic.py` (minutes; gives `R`), `compute_cultivation_by_crop.py` (hours), a `--crops coffee` smoke run, then the full sharded run.
 
-## v1.1 (planned): within-country legs - soft cap and processing -> processing
+## v1.1.0: within-country soft cap and processing -> processing (built, run pending)
 
-Agreed 2026-10-29, not implemented yet. Background: [role-legs](docs/explanation/role-legs.md) (within-country method).
-
-**Why.** v1.0 already gives every same-country row of the role file a distance: the raster-weighted mean pairwise great-circle distance (`data/raw/within_country_distances.csv`) x `ROAD_CIRCUITY` 1.25, priced as road in `postprocess.within_country_journey`. Two gaps:
-1. **No cap.** Large countries reach 1,500-2,300 road km (CA, RU, US, AU, BR, CN, ID); no single domestic leg should be that long.
-2. **No processing -> processing (P->P)** leg for chains with two processing steps (e.g. cocoa grinding -> chocolate), neither within nor between countries.
-
-**Decisions.**
-- Keep the independent-pairing mean (no nearest-match, no calibration factor). The PEFCR/FeedPrint domestic distances are another methodology, not a target: they are not used to fit anything.
-- **Soft cap on road km:** smooth-min `d = x / (1 + (x/C)^p)^(1/p)` with C = 500 km, p = 4. Below ~200 km it is the identity (BE 109 -> 109, DE 395 -> 364, FR 484 -> 414, US 2,042 -> 500); 227 of 626 raster rows move > 5%. Not `C(1 - e^(-x/C))`: that one shrinks every row (DE -30%, BE -10%), a calibration factor in disguise. p -> infinity is the hard cap.
-- **Add P->P only** (within and between countries); no C->C or U->U. Keep roles despite the processing proxy (non-residential built-up follows population, so C->P, P->U and C->U are within ~10% of each other per country): a documented limitation, not a reason to drop roles.
-- Out of scope: the centroid output (keeps the disk formula), the per-crop table (it is capped for free through the shared function, nothing recomputed), nearest-match.
-- Role file: 4 -> 5 role pairs, 6 x 5 x 246^2 = 1,815,480 rows. Output numbers move, so this is **v1.1.0** (MINOR).
-
-**Implementation.**
-1. *Cap (postprocess only).* `WITHIN_COUNTRY_CAP_KM = 500` and `WITHIN_COUNTRY_CAP_SHARPNESS = 4` in `src/transport/config.py` next to `ROAD_CIRCUITY` - not in the cost registry: the cap acts after routing and must not change the cost fingerprint or stale the checkpoints. A pure `soft_cap_km` in `src/transport/postprocess.py`, applied in `within_country_journey` to the road km after circuity and before `compute_self_cost`, for `within_raster` and `within_disk_fallback` rows alike; round after capping.
-2. *P->P as a role leg.* Add `("processing", "processing")` to `config.ROLE_LEGS`; that feeds `country_points.WITHIN_ROLE_PAIRS`, `journey.role_leg_pairs` and `postprocess.ROLE_OUTPUT_LEGS` (`get_journey` already reads a pair in either direction). `CROP_ROLE_LEGS` stays as is.
-   - Within country (`country_points.compute_role_tables`): a same-role pair uses the role's own sample **excluding the diagonal** (self-pairs are zero distances; correct the mean by n/(n-1) or add an `exclude_self` option to `mean_pair_km`). No new RNG stream, so the medoids and the existing 738 rows stay bit-identical; 246 rows are added.
-   - Between countries (`journey.role_leg_pairs`): for a same-role leg keep only `a["country"] < b["country"]` (undirected graph, as the centroid matrix does); 30,135 pairs per class, all from existing processing origins. Checkpoint keys (`"BE|processing"`, `"FR|processing"`) are new and the cost fingerprint is unchanged, so `--resume` computes only the P->P pairs.
-   - One expected-count helper (`3 n(n-1) + n(n-1)/2`) for `scripts/build_release.py` and `scripts/check_journey_progress.py`, which now hardcode `len(config.ROLE_LEGS) * n * (n - 1)`.
-3. *Tests (synthetic).* `tests/test_postprocess.py`: `soft_cap_km` (identity at small km, monotone, below and tending to the cap), both row sources capped and priced on the capped km, P->P rows in `build_role_rows`. `tests/test_country_points.py`: same-role mean excludes self-pairs and matches a brute-force mean; existing pairs unchanged. `tests/test_journey.py`: P->P in `role_leg_pairs`, one direction only, count formula.
-4. *Docs.* A new decision record 0026 (cap form and numbers, why no calibration, P->P only, roles kept despite the proxy) plus its index entry; [role-legs](docs/explanation/role-legs.md) within-country section; [outputs](docs/reference/outputs.md) (row counts, role pairs, within CSV 984 rows); [limitations](docs/explanation/limitations.md) (large countries converge to ~500 km); `CHANGELOG.md`, this roadmap, `transport.__version__` and `CITATION.cff` -> 1.1.0.
-5. *Regenerate (the user runs these).* Needs the rasters in `data/external` and `requirements-raster.txt`.
-   ```
-   python scripts/run_pipeline.py --stage points                                              # within table +246 P->P rows
-   python scripts/run_pipeline.py --stage journey --legs roles --product-class all --workers 4   # resumes: P->P pairs only
-   python scripts/run_pipeline.py --stage postprocess --legs roles --product-class all
-   python scripts/build_release.py --version 1.1.0
-   ```
-
-**Verification.** `python -m pytest -q` green; after `--stage points`, `data/raw/country_role_points.csv` has no diff and the 738 old within rows are identical; route a few P->P pairs (BE-NL, BR-AR, CI-BE) both ways on the real graph before the full run; `build_release.py` accepts the new checkpoint and row counts; `validate_model.py` and `validate_reference.py` scores unchanged (they do not use same-country role rows).
+Implemented 2026-12-01 as agreed on 2026-10-29 ([decision 0026](docs/decisions/0026-within-country-soft-cap-and-p-to-p.md), CHANGELOG 1.1.0). Still to do: the fresh run, the release build, and publication on Zenodo together with making the repository public ([releasing](docs/guides/releasing.md)). After the run, check that `country_role_points.csv` has no diff, that the 738 old within-country rows are identical, and that the Comext and reference scores do not change.
 
 ## Open findings (from the cost-model work)
 

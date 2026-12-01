@@ -783,16 +783,32 @@ def test_prepare_role_run_with_cultivation_by_crop_routes_per_crop_points(monkey
 
 def test_role_leg_pairs_are_ordered_between_country_only_and_grouped_by_origin():
     pairs = journey.role_leg_pairs(_role_points())
-    # 3 legs x 3 origin countries x 2 other destination countries
-    assert len(pairs) == 3 * 3 * 2
+    # 3 legs between different roles x 3 origin countries x 2 other countries,
+    # plus P->P once per unordered country pair (3)
+    assert len(pairs) == 3 * 3 * 2 + 3
+    assert len(pairs) == journey.expected_role_pair_count(3)
     assert all(a["country"] != b["country"] for a, b in pairs)
     assert {(a["role"], b["role"]) for a, b in pairs} == set(config.ROLE_LEGS)
     # cultivation appears as an origin in two legs (C->P, C->U): one task per origin point
     tasks = journey._group_pairs_by_origin(pairs)
     by_origin = {origin["alpha_2"]: len(dests) for origin, dests in tasks}
     assert by_origin["AA|cultivation"] == 4  # processing + consumption of BB and CC
-    assert by_origin["AA|processing"] == 2  # only consumption of BB and CC
+    assert by_origin["AA|processing"] == 4  # consumption of BB and CC, processing of BB and CC
+    assert by_origin["CC|processing"] == 2  # consumption of AA and BB; P->P already covered from AA and BB
     assert "AA|consumption" not in by_origin  # consumption is never an origin
+
+
+def test_role_leg_pairs_same_role_leg_is_one_direction_only():
+    pairs = journey.role_leg_pairs(_role_points(), legs=(("processing", "processing"),))
+    keys = {(a["country"], b["country"]) for a, b in pairs}
+    assert keys == {("AA", "BB"), ("AA", "CC"), ("BB", "CC")}
+
+
+def test_expected_role_pair_count():
+    n = 246
+    assert journey.expected_role_pair_count(n, legs=(("cultivation", "processing"),)) == n * (n - 1)
+    assert journey.expected_role_pair_count(n, legs=(("processing", "processing"),)) == n * (n - 1) // 2
+    assert journey.expected_role_pair_count(n) == 3 * n * (n - 1) + n * (n - 1) // 2
 
 
 def test_cluster_origin_groups_by_node_merges_colliding_origins():

@@ -56,7 +56,18 @@ Computed per country from its land
   area — a simplification with no internal road/rail network detail, no
   floor for micro-states (Vatican's ~0.49km² area yields a self-distance of
   ~0.36km), and no adjustment for a country's actual shape or transport
-  network density.
+  network density. This is the centroid output; the role file uses the
+  raster-weighted mean instead (next item).
+- **Within-country role legs are a country-wide average, capped at ~500 km.**
+  The same-country rows of the role file are the mean distance between two
+  random units of the two roles, x 1.25 road circuity, so they ignore that
+  processing tends to sit near cultivation (an upper reference for a real
+  chain). A soft cap ([decision 0026](../decisions/0026-within-country-soft-cap-and-p-to-p.md))
+  leaves short legs alone (BE 109 km) but brings every large country to ~500
+  km (US, RU, CA, BR, AU, CN), so those rows say "a long domestic leg", not
+  how long. The processing point uses non-residential built-up surface as a
+  proxy, which follows population, so C->P, P->U and C->U differ by only
+  ~10% within one country.
 - **Rail coverage depends on OpenStreetMap tagging completeness**, not just
   real-world rail connectivity — e.g. Madrid↔Lisbon centroid-level routing
   succeeded in testing, but Madrid↔Lisbon by exact city coordinates failed

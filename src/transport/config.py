@@ -421,14 +421,25 @@ POINT_MIN_WEIGHTED_CELLS = 5
 # large land-connected countries (per-country medians 1.13-1.45; DR Congo 2.34
 # is an outlier from its sparse network).
 ROAD_CIRCUITY = 1.25
+# Soft cap on the road km of a within-country leg (after ROAD_CIRCUITY):
+# d = x / (1 + (x / CAP) ** SHARPNESS) ** (1 / SHARPNESS), a smooth minimum of
+# x and CAP. Below ~200 km it is the identity (BE 109 -> 109); large countries
+# converge to CAP (US 2,042 -> 500). Applied in postprocess after routing, so
+# it is not a cost parameter: changing it leaves the checkpoints valid
+# (decision 0026).
+WITHIN_COUNTRY_CAP_KM = 500
+WITHIN_COUNTRY_CAP_SHARPNESS = 4
 
 # Role legs that get their own between-country journeys, as (from_role,
-# to_role) with ONE journey per ordered country pair a != b. The graph is
-# undirected, so P->C is not computed: it is C->P transposed (postprocess).
+# to_role). A leg between two different roles has ONE journey per ordered
+# country pair a != b; a same-role leg (P->P) one per unordered pair, since the
+# graph is undirected (journey.role_leg_pairs). For the same reason P->C is not
+# computed: it is C->P transposed (postprocess).
 ROLE_LEGS = (
     ("cultivation", "processing"),
     ("processing", "consumption"),
     ("cultivation", "consumption"),
+    ("processing", "processing"),
 )
 # Separate checkpoint/raw files per product class (and from the centroid run's),
 # so runs never mix keys or cost numbers. One shared long-format output CSV,

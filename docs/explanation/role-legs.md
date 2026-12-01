@@ -41,9 +41,10 @@ grey dots.*
 3,000 cells drawn in proportion to the role's weight, and the drawn cell with
 the smallest mean great-circle distance to the others (not the weighted mean,
 which for Chile, Italy or Indonesia can land in the sea). It is snapped to the
-network exactly as a centroid is. Legs routed: C→P, P→U, C→U; **P→C is C→P
-read backwards** (e.g. fertilizer processed, then used in cultivation), so it
-costs no extra routing. A raster point that would be refused by the
+network exactly as a centroid is. Legs routed: C→P, P→U, C→U and P→P (two
+processing steps, e.g. cocoa grinding then chocolate making; one direction per
+country pair, read either way); **P→C is C→P read backwards** (e.g. fertilizer
+processed, then used in cultivation), so it costs no extra routing. A raster point that would be refused by the
 `MAX_SNAP_APPROACH_KM` cap (`journey.snap_point` decides, [routing.md](routing.md)) is replaced by its centroid (real case: DR Congo
 cultivation); a role with < 5 weighted cells in a country (Monaco, small
 islands: 71 of 738 points) also uses the centroid. Both are flagged.
@@ -63,11 +64,22 @@ values well above the old disk formula for long or island-shaped countries
 (Italy 540 vs 280 km, Japan 760 vs 310 km) and below it where the population is
 concentrated (Egypt 270-320 vs 510 km).
 
+P→P pairs the processing sample with itself, leaving out the diagonal (a point
+paired with itself would add zeros); no extra random draws, so the other rows
+do not move. Since v1.1 the road km then pass a **soft cap**, a smooth minimum
+of the distance and 500 km (`postprocess.soft_cap_km`, `d = x / (1 + (x/500)^4)^(1/4)`):
+the identity below ~200 km (BE 109 → 109), gently bent in the middle (DE 395 →
+364, FR 484 → 413) and ~500 km for large countries (US 2,042 → 500). A
+country-wide average reached 1,500-2,300 km in CA, RU, US, AU, BR, CN and ID;
+no single domestic leg should be that long. The cap applies to the disk
+fallback too and acts in postprocess, after routing
+([decision 0026](../decisions/0026-within-country-soft-cap-and-p-to-p.md)).
+
 `data/raw/country_role_points.csv` and `data/raw/within_country_distances.csv`
 hold the results (committed); the journey stage reads only these, so the
 rasters are needed just to regenerate them.
 
-**Not covered yet:** running the per-crop extension on real data (below), more than one representative point per country and role (K>1; big countries such as the US, Russia and Brazil are approximated by one point), and a nearest-match within-country variant - see [../../ROADMAP.md](../../ROADMAP.md).
+**Not covered yet:** running the per-crop extension on real data (below), more than one representative point per country and role (K>1; big countries such as the US, Russia and Brazil are approximated by one point), C→C and U→U legs, and a nearest-match within-country variant - see [../../ROADMAP.md](../../ROADMAP.md).
 
 ## Per-crop cultivation (built, not yet run against real data)
 

@@ -22,8 +22,8 @@ Role-specific legs (method: [../explanation/role-legs.md](../explanation/role-le
 
 ```
 python scripts/run_pipeline.py --stage points                            # rasters -> the two small CSVs (~5 min; needs requirements-raster.txt)
-python scripts/run_pipeline.py --stage journey --legs roles --workers 2  # one class (the default): 180,810 journeys, live tqdm bar
-python scripts/run_pipeline.py --stage journey --legs roles --product-class all --workers 4   # all 6 classes: 6 x 180,810 journeys
+python scripts/run_pipeline.py --stage journey --legs roles --workers 2  # one class (the default): 210,945 journeys, live tqdm bar
+python scripts/run_pipeline.py --stage journey --legs roles --product-class all --workers 4   # all 6 classes: 6 x 210,945 journeys
 python scripts/run_pipeline.py --stage postprocess --legs roles --product-class all          # -> data/output/transport_distances_by_role.csv (all classes appended)
 python scripts/check_journey_progress.py --legs roles                    # progress from a second terminal
 python scripts/plot_role_points_figure.py [--preset in_br_ng]            # docs/figures/role_points_*.png (+ .svg)

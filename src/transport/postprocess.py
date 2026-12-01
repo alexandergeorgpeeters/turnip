@@ -171,23 +171,35 @@ def build_expanded_rows(countries_lookup, journeys_nested=None, cost_factors=Non
 ROLE_ID_COLUMNS = ["origin_iso2", "origin_iso3", "origin_role", "destination_iso2", "destination_iso3", "destination_role"]
 ROLE_WIDE_COLUMNS = ROLE_ID_COLUMNS + ["product_class"] + WIDE_COLUMNS[len(ID_COLUMNS):] + ["distance_source"]
 
-# Ordered role pairs in the output: the computed legs plus P->C (fertilizer:
-# processed, then used as an input to cultivation), which is C->P read backwards.
+# Ordered role pairs in the output: the computed legs (P->P included) plus P->C
+# (fertilizer: processed, then used as an input to cultivation), which is C->P
+# read backwards.
 ROLE_OUTPUT_LEGS = tuple(config.ROLE_LEGS) + (("processing", "cultivation"),)
+
+
+def soft_cap_km(km, cap=None, sharpness=None):
+    """Smooth minimum of km and cap: km / (1 + (km / cap) ** p) ** (1 / p).
+    The identity for km well below cap, monotone, always below both km and cap
+    and tending to cap for large km; p -> infinity is the hard cap
+    (config.WITHIN_COUNTRY_CAP_KM / _SHARPNESS, decision 0026)."""
+    cap = config.WITHIN_COUNTRY_CAP_KM if cap is None else cap
+    p = config.WITHIN_COUNTRY_CAP_SHARPNESS if sharpness is None else sharpness
+    return km / (1.0 + (km / cap) ** p) ** (1.0 / p)
 
 
 def within_country_journey(alpha_2, role_a, role_b, within, area_km2, cost_factors=None):
     """(journey dict, distance_source) for a leg whose ends are in the SAME
     country: the raster-weighted mean great-circle distance x
     config.ROAD_CIRCUITY, or the old disk formula when the country had too few
-    weighted cells for one of the two roles (see country_points). Shaped like
+    weighted cells for one of the two roles (see country_points); either one
+    then soft-capped (soft_cap_km) before it is rounded and priced. Shaped like
     the self-distance rows of the centroid output (all road)."""
     cost_factors = cost_factors or config.PRODUCT_CLASSES[config.DEFAULT_PRODUCT_CLASS]
     entry = within.get(country_points.within_key(alpha_2, role_a, role_b))
     if entry and entry["mean_gc_km"] is not None:
-        km, source = round(entry["mean_gc_km"] * config.ROAD_CIRCUITY), "within_raster"
+        km, source = round(soft_cap_km(entry["mean_gc_km"] * config.ROAD_CIRCUITY)), "within_raster"
     else:
-        km, source = compute_self_distance(area_km2)["road"], "within_disk_fallback"
+        km, source = round(soft_cap_km(compute_self_distance(area_km2)["road"])), "within_disk_fallback"
     return (
         {"mode_sequence": "road", "road_km": km, "rail_km": 0.0, "sea_km": 0.0, "air_km": 0.0,
          "waterway_km": 0.0, "ferry_km": 0.0, "transfer_km": 0.0, "total_km": km,

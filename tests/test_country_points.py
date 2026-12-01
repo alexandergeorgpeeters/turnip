@@ -47,6 +47,19 @@ def test_mean_pair_km_known_distance_and_zero_error_for_constants():
     assert se == 0.0
 
 
+def test_mean_pair_km_exclude_self_matches_a_brute_force_off_diagonal_mean():
+    rng = np.random.default_rng(11)
+    pts = np.column_stack([rng.uniform(40, 50, 37), rng.uniform(0, 10, 37)])
+    d = geo.haversine_km_matrix(pts, pts)
+    off_diagonal = d[~np.eye(len(pts), dtype=bool)].mean()
+    mean_km, se = country_points.mean_pair_km(pts, pts, chunk=10, exclude_self=True)
+    assert abs(mean_km - off_diagonal) < 1e-9
+    assert se > 0
+    # with the zero diagonal included the mean is lower by exactly (n - 1) / n
+    with_self, _ = country_points.mean_pair_km(pts, pts, chunk=10)
+    assert abs(with_self - off_diagonal * (len(pts) - 1) / len(pts)) < 1e-9
+
+
 def test_uniform_disk_reproduces_the_old_disk_formula():
     # Uniform weights over a disk of radius r: the mean distance between two
     # independent points is (128 / (45 pi)) r ~= 0.9054 r - the closed form the
@@ -86,7 +99,7 @@ def _synthetic_tables(**kwargs):
 def test_compute_role_tables_points_and_fallbacks():
     countries, grids, (points, within) = _synthetic_tables()
     by_key = {(r["alpha_2"], r["role"]): r for r in points}
-    assert len(points) == 6 and len(within) == 6
+    assert len(points) == 6 and len(within) == 8  # 2 countries x 4 role pairs (P->P included)
 
     cult, proc = by_key[("AA", "cultivation")], by_key[("AA", "processing")]
     assert cult["source"] == "raster_medoid" and proc["source"] == "raster_medoid"
@@ -103,6 +116,20 @@ def test_compute_role_tables_points_and_fallbacks():
     assert cp["source"] == "raster" and cp["mean_gc_km"] > cu["mean_gc_km"]  # far-apart roles > overlapping roles
     assert within_by_key[("BB", "cultivation", "processing")]["source"] == "disk_fallback"
     assert within_by_key[("BB", "cultivation", "processing")]["mean_gc_km"] is None
+
+    # P->P: the processing sample against itself without the diagonal - a
+    # 50-cell-wide block, so well below the C->P distance across the country
+    pp = within_by_key[("AA", "processing", "processing")]
+    assert pp["source"] == "raster" and 0 < pp["mean_gc_km"] < cp["mean_gc_km"]
+    assert within_by_key[("BB", "processing", "processing")]["source"] == "disk_fallback"
+
+
+def test_compute_role_tables_p_to_p_leaves_the_other_rows_unchanged(monkeypatch):
+    _, _, (points, within) = _synthetic_tables()
+    monkeypatch.setattr(country_points, "WITHIN_ROLE_PAIRS", tuple(p for p in country_points.WITHIN_ROLE_PAIRS if p[0] != p[1]))
+    _, _, (points_old, within_old) = _synthetic_tables()
+    assert points == points_old
+    assert [r for r in within if r["role_a"] != r["role_b"]] == within_old
 
 
 def test_compute_role_tables_is_reproducible():

@@ -94,15 +94,17 @@ def test_role_rows_cover_all_legs_transpose_p_to_c_and_use_within_country_table(
         "BB": {"alpha_3": "BBB", "name": "B", "area_km2": 10000.0},
     }
     ok = {"mode_sequence": "road,sea", "road_km": 10.0, "rail_km": 0.0, "sea_km": 90.0, "air_km": 0.0, "waterway_km": 0.0, "transfer_km": 0.0, "total_km": 100.0, "undecidable_reason": None}
-    nested = {"AA|cultivation": {"BB|processing": ok, "BB|consumption": ok}, "AA|processing": {"BB|consumption": ok},
+    nested = {"AA|cultivation": {"BB|processing": ok, "BB|consumption": ok},
+              "AA|processing": {"BB|consumption": ok, "BB|processing": ok},  # P->P stored once, AA -> BB
               "BB|cultivation": {"AA|processing": ok, "AA|consumption": ok}, "BB|processing": {"AA|consumption": ok}}
     within = {("AA", "cultivation", "processing"): {"mean_gc_km": 100.0, "source": "raster"},
-              ("AA", "processing", "consumption"): {"mean_gc_km": None, "source": "disk_fallback"}}
+              ("AA", "processing", "consumption"): {"mean_gc_km": None, "source": "disk_fallback"},
+              ("AA", "processing", "processing"): {"mean_gc_km": 40.0, "source": "raster"}}
 
     rows, missing = postprocess.build_role_rows(lookup, nested, within)
 
     assert missing == []
-    assert len(rows) == 4 * 2 * 2  # 4 ordered role pairs x 2 x 2 countries
+    assert len(rows) == 5 * 2 * 2  # 5 ordered role pairs x 2 x 2 countries
     assert {r["product_class"] for r in rows} == {config.DEFAULT_PRODUCT_CLASS}
     by = {(r["origin_iso2"], r["origin_role"], r["destination_iso2"], r["destination_role"]): r for r in rows}
 
@@ -117,6 +119,42 @@ def test_role_rows_cover_all_legs_transpose_p_to_c_and_use_within_country_table(
     fb = by[("AA", "processing", "AA", "consumption")]
     assert fb["distance_source"] == "within_disk_fallback"
     assert fb["journey_total_km"] == postprocess.compute_self_distance(10000.0)["road"]
+
+    # P->P: within the country from the table, between countries read either way
+    assert by[("AA", "processing", "AA", "processing")]["journey_total_km"] == round(40.0 * config.ROAD_CIRCUITY)
+    assert by[("BB", "processing", "AA", "processing")]["journey_mode_sequence"] == "sea,road"
+    assert by[("AA", "processing", "BB", "processing")]["journey_mode_sequence"] == "road,sea"
+
+
+def test_soft_cap_km_is_identity_below_and_tends_to_the_cap():
+    assert abs(postprocess.soft_cap_km(100.0, cap=500, sharpness=4) - 100.0) < 0.2
+    xs = [50.0, 200.0, 400.0, 500.0, 800.0, 2000.0, 20000.0]
+    ys = [postprocess.soft_cap_km(x, cap=500, sharpness=4) for x in xs]
+    assert all(b > a for a, b in zip(ys, ys[1:]))  # monotone
+    assert all(y < min(x, 500.0) for x, y in zip(xs, ys))  # below both the input and the cap
+    assert 499.0 < ys[-1] < 500.0
+    # the numbers quoted in decision 0026 and the roadmap
+    assert round(postprocess.soft_cap_km(395, cap=500, sharpness=4)) == 364
+    assert round(postprocess.soft_cap_km(2042, cap=500, sharpness=4)) == 500
+
+
+def test_within_country_rows_are_capped_for_raster_and_disk_fallback():
+    big = 16_000_000.0  # disk formula gives ~2,000 km
+    lookup = {"AA": {"alpha_3": "AAA", "name": "A", "area_km2": big}}
+    within = {("AA", "cultivation", "processing"): {"mean_gc_km": 1600.0, "source": "raster"}}
+    rows, _ = postprocess.build_role_rows(lookup, {}, within, "slow_ambient")
+    by = {(r["origin_role"], r["destination_role"]): r for r in rows}
+    cap = config.WITHIN_COUNTRY_CAP_KM
+    raster = by[("cultivation", "processing")]
+    assert raster["distance_source"] == "within_raster"
+    assert raster["journey_road_km"] == round(postprocess.soft_cap_km(1600.0 * config.ROAD_CIRCUITY)) <= cap
+    disk = by[("processing", "consumption")]
+    assert disk["distance_source"] == "within_disk_fallback"
+    assert postprocess.compute_self_distance(big)["road"] > 1500
+    assert disk["journey_road_km"] <= cap
+    # priced on the capped km
+    factors = config.PRODUCT_CLASSES["slow_ambient"]
+    assert raster["journey_total_cost_eur_per_tonne"] == postprocess.compute_self_cost(raster["journey_road_km"], factors)
 
 
 def test_role_rows_report_missing_network_journeys():
@@ -150,7 +188,7 @@ def test_write_role_outputs_appends_without_repeating_the_header(tmp_path, monke
         postprocess.write_role_outputs(rows, append=i > 0)
     df = pd.read_csv(tmp_path / "roles.csv")
     assert list(df["product_class"].unique()) == ["slow_ambient", "fast_ambient"]
-    assert len(df) == 2 * 4  # 4 ordered role pairs, one same-country row each
+    assert len(df) == 2 * 5  # 5 ordered role pairs, one same-country row each
 
 
 def test_class_rows_cover_every_product_class_and_country_pair():

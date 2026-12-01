@@ -69,4 +69,6 @@ Road, rail and maritime networks: [`scgraph`](https://pypi.org/project/scgraph/)
 
 ## Licence and citation
 
+Funded by the European Union under grant agreement No 101182220 ([FOODTURE](https://cordis.europa.eu/project/id/101182220)).
+
 Code and documentation: [EUPL-1.2](LICENSE). Result files of a release: CC BY 4.0. Please cite the release version you used; [CITATION.cff](CITATION.cff) has the details (GitHub shows it under "Cite this repository"). Releases and how to recalculate one: [releasing](docs/guides/releasing.md), [CHANGELOG](CHANGELOG.md).

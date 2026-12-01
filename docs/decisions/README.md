@@ -32,3 +32,4 @@ Format: Context, Decision, Alternatives rejected, Consequences, Links. Status is
 | [0023](0023-urgency-classes-by-shelf-life.md) | Urgency classes by how long the cargo keeps | accepted | validation, cost model |
 | [0024](0024-cycle2-parameter-adoption.md) | Cycle 2 parameter adoption | accepted; conflicts with the reference distances on slow VOT | cost model, validation |
 | [0025](0025-urgency-rename.md) | Urgencies renamed slow / medium / fast | accepted | cost model, validation, webapp |
+| [0026](0026-within-country-soft-cap-and-p-to-p.md) | Within-country soft cap (500 km) and a processing -> processing leg | accepted (v1.1.0) | role legs, outputs |

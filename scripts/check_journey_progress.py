@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
-from transport import config, country_list  # noqa: E402
+from transport import config, country_list, journey  # noqa: E402
 
 
 def main_by_crop():
@@ -47,8 +47,8 @@ def main(legs="centroid", product_class=None):
     n = len(country_list.load_countries())
     product_class = product_class or config.DEFAULT_PRODUCT_CLASS
     if legs == "roles":
-        # one journey per ordered country pair a != b for each role leg
-        total_pairs, jsonl = len(config.ROLE_LEGS) * n * (n - 1), config.CLASS_ROLE_JOURNEYS_PAIRS_JSONL[product_class]
+        # ordered pairs a != b per leg, unordered for a same-role leg (P->P)
+        total_pairs, jsonl = journey.expected_role_pair_count(n), config.CLASS_ROLE_JOURNEYS_PAIRS_JSONL[product_class]
     else:
         total_pairs, jsonl = n * (n - 1) // 2, config.CLASS_JOURNEYS_PAIRS_JSONL[product_class]
 

@@ -33,7 +33,7 @@ CULTIVATION_BY_CROP_COLUMNS = ["alpha_2", "crop", "lat", "lon", "n_cells", "tota
 WITHIN_BY_CROP_COLUMNS = ["alpha_2", "crop", "role_b", "mean_gc_km", "se_km", "source"]
 
 # Unordered role pairs that get a within-country distance (symmetric, so P->C
-# reuses C->P) - the same three legs as the between-country journeys.
+# reuses C->P) - the same legs as the between-country journeys, P->P included.
 WITHIN_ROLE_PAIRS = config.ROLE_LEGS
 
 _ROLE_SEED_OFFSET = {role: i for i, role in enumerate(rasters.ROLES)}
@@ -68,14 +68,25 @@ def medoid_index(points, candidates=None):
     return int(candidates[int(np.argmin(mean_km))])
 
 
-def mean_pair_km(points_a, points_b, chunk=500):
+def mean_pair_km(points_a, points_b, chunk=500, exclude_self=False):
     """(mean, standard error) of the great-circle km between every a and every b.
     Chunked over rows so the working set stays a few MB. The standard error is
     over the per-chunk row means - an honest, if slightly rough, Monte Carlo
-    error for the sampled draws."""
+    error for the sampled draws.
+
+    exclude_self=True is for a same-role pair (points_a is points_b): the
+    diagonal (a point paired with itself, 0 km) is left out, so each row mean
+    is over the n - 1 other points."""
     row_means = []
+    n_b = len(points_b)
     for start in range(0, len(points_a), chunk):
-        row_means.append(geo.haversine_km_matrix(points_a[start : start + chunk], points_b).mean(axis=1))
+        d = geo.haversine_km_matrix(points_a[start : start + chunk], points_b)
+        if exclude_self:
+            rows = np.arange(len(d))
+            d[rows, start + rows] = 0.0
+            row_means.append(d.sum(axis=1) / (n_b - 1))
+        else:
+            row_means.append(d.mean(axis=1))
     row_means = np.concatenate(row_means)
     return float(row_means.mean()), float(row_means.std(ddof=1) / np.sqrt(len(row_means)))
 
@@ -137,7 +148,10 @@ def compute_role_tables(countries, grids, sample_size=None, candidate_size=None,
             if role_a in samples and role_b in samples:
                 # Independent draws: A and B come from separate RNG streams, so
                 # a cell that is heavy for both roles is not paired with itself.
-                mean_km, se_km = mean_pair_km(samples[role_a], samples[role_b])
+                # A same-role pair (P->P) reuses the role's one sample without
+                # its diagonal: no new RNG stream, so the other rows and the
+                # medoids stay bit-identical.
+                mean_km, se_km = mean_pair_km(samples[role_a], samples[role_b], exclude_self=role_a == role_b)
                 within_rows.append(
                     dict(alpha_2=country["alpha_2"], role_a=role_a, role_b=role_b,
                          mean_gc_km=mean_km, se_km=se_km, source="raster")

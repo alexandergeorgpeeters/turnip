@@ -2,9 +2,23 @@
 
 Version rule and release steps: [docs/guides/releasing.md](docs/guides/releasing.md). Newest first.
 
-## 1.0.0 - unreleased
+## 1.1.0 - unreleased
 
-First release. One run covers everything.
+First public release (Zenodo, with the repository made public). Output numbers change for same-country role rows and a role pair is added, so MINOR.
+
+**Results**
+- New role pair **processing -> processing** (two processing steps, e.g. cocoa grinding -> chocolate), within and between countries: `transport_distances_by_role.csv` goes from 4 to 5 role pairs, 1,815,480 rows (6 x 5 x 246^2). Between countries one journey per unordered pair, read either way (30,135 per class).
+- **Within-country role legs are soft-capped** at ~500 road km: `d = x / (1 + (x/500)^4)^(1/4)` after the 1.25 circuity, on raster and disk-fallback rows alike. Short legs do not change (BE 109 km); large countries go from 1,500-2,300 km to ~500 (US 2,042 -> 500). 226 of 626 raster rows move by more than 5%. [0026](docs/decisions/0026-within-country-soft-cap-and-p-to-p.md)
+- Between-country rows of the four existing role pairs and the centroid file `transport_distances_by_class.csv` do not change.
+
+**Tooling**
+- `journey.expected_role_pair_count`, used by `build_release.py` and `check_journey_progress.py`.
+
+**Validation** (to fill in from the v1.1.0 run): Comext and reference scores are expected to stay the same, since neither uses same-country role rows.
+
+## 1.0.0 - 2026-10-13 (tagged, never published)
+
+First release. One run covers everything. Superseded by 1.1.0 before it was made public.
 
 **Results**
 - Centroid journeys for every ordered pair of 246 countries under six product classes (slow / medium / fast x ambient / refrigerated): `transport_distances_by_class.csv`, 363,096 rows.

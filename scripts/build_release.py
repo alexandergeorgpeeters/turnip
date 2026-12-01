@@ -7,6 +7,7 @@ to the current code, parameters and network, then writes data/release/v<version>
 
     transport_distances_by_class_v<version>.csv.gz   public
     transport_distances_by_role_v<version>.csv.gz    public
+    README_v<version>.md / .pdf                      dataset README for Zenodo (from release/README.md)
     inputs_v<version>.zip                            public-domain graph inputs (see data_sources.py)
     MANIFEST.json                                    versions, fingerprints, sha256 of every file, row counts
     private/                                         graph cache and the waterway geojson: NOT uploaded
@@ -22,6 +23,7 @@ import gzip
 import hashlib
 import json
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -111,6 +113,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--version", required=True, help="e.g. 1.0.0 - must equal transport.__version__")
     parser.add_argument("--out-dir", default=None, help="default data/release/v<version>")
+    parser.add_argument("--doi", default=None, help="Zenodo DOI (reserve it first) for the dataset README")
     args = parser.parse_args()
     errors = []
 
@@ -125,7 +128,7 @@ def main():
     network = journey._network_fingerprint()
     for cls, cost_factors in config.PRODUCT_CLASSES.items():
         check_checkpoint(config.CLASS_JOURNEYS_PAIRS_JSONL[cls], n * (n - 1) // 2, cost_factors, network, errors)
-        check_checkpoint(config.CLASS_ROLE_JOURNEYS_PAIRS_JSONL[cls], len(config.ROLE_LEGS) * n * (n - 1),
+        check_checkpoint(config.CLASS_ROLE_JOURNEYS_PAIRS_JSONL[cls], journey.expected_role_pair_count(n),
                          cost_factors, network, errors)
 
     outputs = {"class": config.OUTPUT_CLASS_CSV, "role": config.OUTPUT_ROLE_CSV}
@@ -165,6 +168,7 @@ def main():
         for path in PUBLIC_INPUTS:
             z.write(path, path.name)
     produced.append(inputs_zip)
+    produced += write_dataset_readme(out, v, args.doi, summaries["role"]["rows"], out / f"transport_distances_by_role_v{v}.csv.gz")
 
     # the waterway geojson's file name carries the whitelist hash (waterway.selection_fingerprint)
     waterway_hash = str(network["waterway"]).split(":")[-1]
@@ -197,6 +201,81 @@ def main():
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(f"release v{v} written to {out}\n  upload: everything in that folder except private/ (and MANIFEST.json)\n"
           f"  keep:   {private} on ILVO storage", flush=True)
+
+
+README_TEMPLATE = REPO / "release" / "README.md"
+
+
+def fill_readme(template, fields):
+    """Replaces every {{name}} in the template; refuses a field left unfilled."""
+    text = template
+    for name, value in fields.items():
+        text = text.replace("{{" + name + "}}", str(value))
+    leftover = sorted(set(re.findall(r"\{\{(\w+)\}\}", text)))
+    if leftover:
+        raise ValueError(f"README template fields not filled: {leftover}")
+    return text
+
+
+def write_dataset_readme(out, version, doi, role_rows, role_csv):
+    """README_v<version>.md from release/README.md, and a PDF of it when pandoc and a
+    Chromium browser are found (else a warning: render it by hand). Returns the files written."""
+    import datetime
+
+    today = datetime.date.today()
+    if not doi:
+        print("WARNING: no --doi given; the README says 'to be assigned'. Reserve the DOI on Zenodo and rebuild.",
+              flush=True)
+    text = fill_readme(README_TEMPLATE.read_text(encoding="utf-8"), {
+        "version": version, "date": today.isoformat(), "year": today.year,
+        "doi": f"https://doi.org/{doi}" if doi else "to be assigned",
+        "role_rows": f"{role_rows:,}", "csv_name": role_csv.name, "csv_sha256": sha256(role_csv),
+        "commit": git("rev-parse", "--short", "HEAD"),
+    })
+    md = out / f"README_v{version}.md"
+    md.write_text(text, encoding="utf-8")
+    written = [md]
+    pdf = render_pdf(md, out / f"README_v{version}.pdf")
+    if pdf:
+        written.append(pdf)
+    return written
+
+
+README_CSS = """
+@page { size: A4; margin: 14mm 15mm; }
+body { font-family: Calibri, Arial, sans-serif; font-size: 9.2pt; line-height: 1.3; max-width: none; margin: 0; }
+h1 { font-size: 13.5pt; margin: 0 0 4pt; } h2 { font-size: 11.5pt; margin: 8pt 0 3pt; }
+p, ul { margin: 3pt 0; } li { margin: 0; }
+table { border-collapse: collapse; margin: 3pt 0; font-size: 8.6pt; }
+th, td { border: 1px solid #bbb; padding: 1.5pt 5pt; text-align: left; vertical-align: top; }
+pre { font-size: 7.8pt; background: #f4f4f4; padding: 3pt 5pt; margin: 3pt 0; white-space: pre-wrap; }
+code { font-size: 8.4pt; } header#title-block-header p { display: none; }
+.pagebreak { break-before: page; }
+"""
+
+
+def render_pdf(md, pdf):
+    """md -> standalone HTML (pandoc) -> PDF (headless Chrome or Edge). None when a tool is missing."""
+    pandoc = shutil.which("pandoc")
+    browsers = [shutil.which(b) for b in ("chrome", "msedge", "chromium", "google-chrome")]
+    browsers += [p for p in (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe") if Path(p).exists()]
+    browser = next((b for b in browsers if b), None)
+    if not pandoc or not browser:
+        print(f"WARNING: PDF not rendered (pandoc: {bool(pandoc)}, browser: {bool(browser)}); render {md.name} by hand.",
+              flush=True)
+        return None
+    html = pdf.with_suffix(".html")
+    css = pdf.with_name("readme.css")
+    css.write_text(README_CSS, encoding="utf-8")
+    source = md.read_text(encoding="utf-8").replace("\\newpage", '<div class="pagebreak"></div>')
+    subprocess.run([pandoc, "-f", "markdown", "-t", "html5", "-s", "--css", css.name, "-o", str(html)],
+                   input=source, text=True, encoding="utf-8", check=True, cwd=pdf.parent)
+    subprocess.run([browser, "--headless", "--disable-gpu", "--no-pdf-header-footer",
+                    f"--print-to-pdf={pdf}", html.resolve().as_uri()], check=True, capture_output=True)
+    html.unlink()
+    css.unlink()
+    return pdf
 
 
 def journey_role_pairs():
