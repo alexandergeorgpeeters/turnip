@@ -14,7 +14,7 @@ First public release (Zenodo, with the repository made public), under the name *
 **Tooling**
 - `journey.expected_role_pair_count`, used by `build_release.py` and `check_journey_progress.py`.
 
-**Validation** (to fill in from the v1.1.0 run): Comext and reference scores are expected to stay the same, since neither uses same-country role rows.
+**Validation** (unchanged from 1.0.0, as expected: neither score uses same-country role rows; `history.csv`, 2026-12-01): Comext agreement 89.9% of tonnes on 469 lanes (holdout 87.5%), corridors 13/21. Reference distances (760 lanes): headline error 0.95 (mode choice 0.56, geometry 0.39), holdout 0.77; sea-only error 0.20 (PEFCR) and 0.21 (FeedPrint).
 
 ## 1.0.0 - 2026-10-13 (tagged, never published)
 

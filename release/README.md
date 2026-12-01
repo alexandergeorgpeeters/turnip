@@ -68,7 +68,7 @@ leg = df.query("origin_iso2=='BR' and origin_role=='cultivation' and destination
 
 **Same-country legs** (`within_*`) are not routed. They use the mean great-circle distance between a random unit of each role (independent weighted draws), x 1.25 road circuity (calibrated on the road graph), then a soft cap: `d = x / (1 + (x/500)^4)^(1/4)`. This leaves short legs unchanged (Belgium ~110 km) and brings large countries (US, Russia, Brazil) to ~500 km. When a role has too few cells, a disk formula on land area is used instead (`within_disk_fallback`).
 
-**Validation.** <!-- update with the v{{version}} run --> The predicted arrival mode matches the dominant mode in Eurostat Comext imports for 89.9% of tonnes on 469 EU lanes (87.5% on held-out lanes). Km per mode were also compared with PEFCR Feed and FeedPrint reference distances (`docs/explanation/validation.md`).
+**Validation.** The predicted arrival mode matches the dominant mode in Eurostat Comext imports for 89.9% of tonnes on 469 EU lanes (87.5% on held-out lanes). Km per mode were also compared with the default distances of PEFCR Feed and FeedPrint (760 lanes): on sea-only lanes about 80% of the reference km is on the same mode in the model; mixed-mode references follow a mode mix that no single route reproduces (`docs/explanation/validation.md`).
 
 **Main limitations.**
 

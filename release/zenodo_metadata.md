@@ -24,7 +24,7 @@ Computed with TURNIP (Transport Using Rasters, Networks & Intermodal Pathfinding
 
 Roles are cultivation (harvested area, CROPGRIDS), processing (non-residential built-up surface, GHS-BUILT-S) and consumption (population, GHS-POP), each represented by one raster-derived point per country. Role pairs are cultivation -> processing, processing -> cultivation, processing -> consumption, cultivation -> consumption and processing -> processing. Same-country legs are included. Each journey is computed for six product classes (slow / medium / fast urgency x ambient / refrigerated), because time-sensitive goods choose other modes.
 
-The route is the cheapest path through one graph that combines OpenStreetMap road and rail, sea lanes, the 34 main inland waterways, ferry links and air, connected at real ports and airports. Cost is a generalized cost: money plus value of time. Agreement with the dominant mode of EU imports (Eurostat Comext) is 89.9% of tonnes. <!-- update from the v1.1.0 run -->
+The route is the cheapest path through one graph that combines OpenStreetMap road and rail, sea lanes, the 34 main inland waterways, ferry links and air, connected at real ports and airports. Cost is a generalized cost: money plus value of time. Agreement with the dominant mode of EU imports (Eurostat Comext) is 89.9% of tonnes (87.5% on held-out lanes).
 
 The file has 1,815,480 rows (gzip CSV). See README_v1.1.0.pdf for the columns, pitfalls and a two-page method summary. Code and full documentation: https://github.com/alexandergeorgpeeters/turnip
 
